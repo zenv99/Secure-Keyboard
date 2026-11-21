@@ -680,7 +680,10 @@ def write_private_file(rel: str, content: str) -> str:
     adb("shell", "mkdir", "-p", parent)
     adb("push", str(local), target)
     uid = app_uid()
-    adb("shell", "chown", f"{uid}:{uid}", target)
+    # The app can only replace a cached dictionary when it can write the directory.
+    # mkdir as root leaves the parents owned by root, and then delete() fails.
+    adb("shell", "chown", "-R", f"{uid}:{uid}", f"/data/user_de/0/{PKG}/files")
+    adb("shell", "chmod", "-R", "u+rwX", f"/data/user_de/0/{PKG}/files")
     adb("shell", "chmod", "660", target)
     return target
 
