@@ -37,9 +37,12 @@ object DictationSendPolicy {
     }
 
     /**
-     * Which row of the routing table this field is. The row is the editor info, not the app.
-     * X 12.45.1 builds its fields with Compose [KeyboardOptions]; the per-screen constant is
-     * inlined, so compose and reply are the multiline Default shape and a DM is the Send shape.
+     * One row of the routing table. The row is the editor info, not the package name.
+     * WhatsApp, Telegram, Signal and SMS declare Send. Shopee declares nothing and consumes
+     * the enter key. X compose and reply are Compose's multiline Default (unspecified, and the
+     * no-enter flag), so Enter is a newline. A DM that declares Send uses the Send row.
+     * Chrome and Firefox address bars are Go or Search. A mail body (Gmail, K-9) declares no
+     * send action; the Send control is outside the field.
      */
     fun routeName(imeOptions: Int, inputType: Int, editorActionId: Int, hasActionLabel: Boolean): String {
         val declared = imeOptions and EditorInfo.IME_MASK_ACTION
@@ -174,7 +177,7 @@ object DictationSendPolicy {
         declaredAction: Int,
         snapshot: () -> String?,
         performAction: (Int) -> Boolean,
-        sendKey: (Int) -> Boolean,
+        sendKey: (Int, Int) -> Boolean,
         commitNewline: () -> Boolean,
         undoNewline: () -> Unit = {},
     ) {
@@ -193,25 +196,15 @@ object DictationSendPolicy {
                     ) return
                     if (changed(before, snapshot())) return
                 }
-                step.isEnter -> {
-                    sendKey(KeyEvent.KEYCODE_ENTER)
+                step.isEnter || step.isCtrlEnter || step.isNumpadEnter || step.isDpadCenter -> {
+                    sendKey(step.keyCode, step.meta)
                     val after = snapshot()
-                    // Multiline Default (X compose and reply) turns the enter key into a
-                    // newline. Put the text back. Shopee consumes the same key as send, so
-                    // the text is cleared or posted and this is not a newline-only change.
+                    // A newline is not a send. Put the text back and try the next step
+                    // (Ctrl+Enter, then the other keys). Shopee, and a chat that declares
+                    // Send and actually posts, change the text in some other way and stop.
                     if (onlyAddedNewline(before, after)) {
                         undoNewline()
-                        return
-                    }
-                    if (changed(before, after)) return
-                }
-                step.isDpadCenter -> {
-                    sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
-                    if (changed(before, snapshot())) return
-                }
-                step.isNumpadEnter -> {
-                    sendKey(KeyEvent.KEYCODE_NUMPAD_ENTER)
-                    if (changed(before, snapshot())) return
+                    } else if (changed(before, after)) return
                 }
                 step.isNewline -> {
                     if (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
@@ -231,7 +224,13 @@ object DictationSendPolicy {
     }
 
     private fun addKeyFallbacks(steps: MutableList<SendStep>, newline: Boolean) {
+        // Plain Enter, then Ctrl+Enter. AOSP and HeliBoard perform the editor action.
+        // FlorisBoard issue 3262: a committed newline is not a key event, so it is never
+        // the first try. Ctrl+Enter is the chord some multiline editors use for send
+        // when plain Enter is a newline (Unexpected Keyboard and the enter-sends option
+        // in Signal). A newline-only result is undone and the next step is tried.
         steps.add(SendStep.enter())
+        steps.add(SendStep.ctrlEnter())
         steps.add(SendStep.dpadCenter())
         steps.add(SendStep.numpadEnter())
         if (newline) steps.add(SendStep.newline())
@@ -240,13 +239,25 @@ object DictationSendPolicy {
     class SendStep private constructor(val actionId: Int) {
         val isEditorAction: Boolean get() = actionId >= 0
         val isEnter: Boolean get() = actionId == -KeyEvent.KEYCODE_ENTER
+        val isCtrlEnter: Boolean get() = actionId == CTRL_ENTER
         val isDpadCenter: Boolean get() = actionId == -KeyEvent.KEYCODE_DPAD_CENTER
         val isNumpadEnter: Boolean get() = actionId == -KeyEvent.KEYCODE_NUMPAD_ENTER
         val isNewline: Boolean get() = actionId == NEWLINE
+        val keyCode: Int
+            get() = when {
+                isEnter || isCtrlEnter -> KeyEvent.KEYCODE_ENTER
+                isDpadCenter -> KeyEvent.KEYCODE_DPAD_CENTER
+                isNumpadEnter -> KeyEvent.KEYCODE_NUMPAD_ENTER
+                else -> 0
+            }
+        val meta: Int
+            get() = if (isCtrlEnter) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0
         companion object {
             private const val NEWLINE = -2
+            private const val CTRL_ENTER = -3
             fun action(id: Int) = SendStep(id)
             fun enter() = SendStep(-KeyEvent.KEYCODE_ENTER)
+            fun ctrlEnter() = SendStep(CTRL_ENTER)
             fun dpadCenter() = SendStep(-KeyEvent.KEYCODE_DPAD_CENTER)
             fun numpadEnter() = SendStep(-KeyEvent.KEYCODE_NUMPAD_ENTER)
             fun newline() = SendStep(NEWLINE)

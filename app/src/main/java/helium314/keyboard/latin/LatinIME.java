@@ -1363,7 +1363,7 @@ public class LatinIME extends InputMethodService implements
                 ei.imeOptions,
                 () -> fieldSnapshot(ic),
                 actionId -> ic.performEditorAction(actionId),
-                keyCode -> sendDownUp(ic, keyCode),
+                (keyCode, meta) -> sendDownUp(ic, keyCode, meta),
                 () -> ic.commitText("\n", 1),
                 () -> {
                     // The policy already checked that this enter key added only a newline.
@@ -1381,10 +1381,10 @@ public class LatinIME extends InputMethodService implements
         return String.valueOf(before) + "\u0001" + String.valueOf(after);
     }
 
-    private static boolean sendDownUp(final android.view.inputmethod.InputConnection ic, final int keyCode) {
+    private static boolean sendDownUp(final android.view.inputmethod.InputConnection ic, final int keyCode, final int meta) {
         final long now = android.os.SystemClock.uptimeMillis();
-        ic.sendKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0));
-        ic.sendKeyEvent(new android.view.KeyEvent(now, now + 1, android.view.KeyEvent.ACTION_UP, keyCode, 0));
+        ic.sendKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0, meta));
+        ic.sendKeyEvent(new android.view.KeyEvent(now, now + 1, android.view.KeyEvent.ACTION_UP, keyCode, 0, meta));
         return true;
     }
 

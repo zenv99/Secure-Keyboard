@@ -116,7 +116,7 @@ class DictationSendPolicyTest {
             EditorInfo.IME_ACTION_SEND,
             snapshot = { "$text\u0001" },
             performAction = { id -> events.add("action:$id"); true },
-            sendKey = { code ->
+            sendKey = { code, _ ->
                 events.add("key:$code")
                 if (code == android.view.KeyEvent.KEYCODE_ENTER) text += "\n"
                 true
@@ -144,7 +144,7 @@ class DictationSendPolicyTest {
             EditorInfo.IME_ACTION_UNSPECIFIED,
             snapshot = { text + "\u0001" },
             performAction = { id -> events.add("action:$id"); false },
-            sendKey = { code ->
+            sendKey = { code, _ ->
                 events.add("key:$code")
                 if (code == android.view.KeyEvent.KEYCODE_ENTER) text += "\n"
                 true
@@ -189,7 +189,7 @@ class DictationSendPolicyTest {
                 action,
                 snapshot = { text },
                 performAction = { id -> events.add("action:$id"); true },
-                sendKey = { code ->
+                sendKey = { code, _ ->
                     events.add("key:$code")
                     if (code == android.view.KeyEvent.KEYCODE_ENTER) text += "\n"
                     true
@@ -256,6 +256,68 @@ class DictationSendPolicyTest {
         assertTrue(DictationSendPolicy.shouldPerformAction(input, options))
         assertEquals(EditorInfo.IME_ACTION_SEARCH, DictationSendPolicy.actionId(options, 0, false))
     }
+
+    @Test fun oneRouteTableCoversTheKnownApps() {
+        val chat = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val noEnter = EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        val rows = listOf(
+            // Declared Send. WhatsApp, Telegram, Signal and the AOSP Messages app all set this.
+            // X Chat does too when the composer asks for ImeAction.Send.
+            Row("WhatsApp", EditorInfo.IME_ACTION_SEND or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "declared-send", EditorInfo.IME_ACTION_SEND),
+            Row("Telegram", EditorInfo.IME_ACTION_SEND or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "declared-send", EditorInfo.IME_ACTION_SEND),
+            Row("Signal", EditorInfo.IME_ACTION_SEND or noEnter, chat, "declared-send", EditorInfo.IME_ACTION_SEND),
+            Row("SMS", EditorInfo.IME_ACTION_SEND, chat, "declared-send", EditorInfo.IME_ACTION_SEND),
+            Row("X DM", EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "declared-send", EditorInfo.IME_ACTION_SEND),
+            // No declared action. Shopee consumes Enter. X compose and reply, and a web textarea, turn Enter into a newline.
+            Row("Shopee", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("X compose", EditorInfo.IME_ACTION_UNSPECIFIED or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("X reply", EditorInfo.IME_ACTION_UNSPECIFIED or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("web textarea", EditorInfo.IME_ACTION_NONE or noEnter, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("Gmail body", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("K-9 body", EditorInfo.IME_ACTION_DONE or noEnter, chat, "done-as-send", EditorInfo.IME_ACTION_SEND),
+            Row("Chrome address", EditorInfo.IME_ACTION_GO, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, "go", EditorInfo.IME_ACTION_GO),
+            Row("Firefox address", EditorInfo.IME_ACTION_GO, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, "go", EditorInfo.IME_ACTION_GO),
+            Row("Chrome search", EditorInfo.IME_ACTION_SEARCH or noEnter, InputType.TYPE_CLASS_TEXT, "search", EditorInfo.IME_ACTION_SEARCH),
+            Row("email address", EditorInfo.IME_ACTION_NEXT, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, "email", EditorInfo.IME_ACTION_NEXT),
+            Row("password", EditorInfo.IME_ACTION_GO, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, "password", EditorInfo.IME_ACTION_GO),
+        )
+        for (row in rows) {
+            assertEquals(row.route, DictationSendPolicy.routeName(row.options, row.input, 0, false), row.name)
+            val plan = DictationSendPolicy.sendPlan(row.options, row.input, 0, false)
+            assertEquals(row.first, plan.first().actionId, row.name)
+            assertTrue(plan.none { it.isNewline }, row.name)
+            assertEquals(DictationSendPolicy.FACE_SEND, DictationSendPolicy.face(true))
+        }
+    }
+
+    @Test fun ctrlEnterSendsAfterPlainEnterWasOnlyANewline() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val plan = DictationSendPolicy.sendPlan(EditorInfo.IME_ACTION_NONE, input, 0, false)
+        assertTrue(plan.any { it.isCtrlEnter })
+        var text = "hi"
+        var ctrl = false
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_NONE,
+            snapshot = { "$text\u0001" },
+            performAction = { false },
+            sendKey = { code, meta ->
+                if (code == android.view.KeyEvent.KEYCODE_ENTER && meta == 0) text += "\n"
+                if (code == android.view.KeyEvent.KEYCODE_ENTER && meta != 0) {
+                    ctrl = true
+                    text = ""
+                }
+                true
+            },
+            commitNewline = { text += "\n"; true },
+            undoNewline = { if (text.endsWith("\n")) text = text.dropLast(1) },
+        )
+        assertTrue(ctrl)
+        assertEquals("", text)
+    }
+
+    private data class Row(val name: String, val options: Int, val input: Int, val route: String, val first: Int)
 
     @Test fun aPlainNoteFieldStillUsesNewlineOnTheEnterKey() {
         val info = editor(EditorInfo.IME_ACTION_NONE, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)

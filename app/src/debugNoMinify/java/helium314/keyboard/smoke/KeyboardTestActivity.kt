@@ -35,7 +35,7 @@ class KeyboardTestActivity : Activity() {
         super.onCreate(savedInstanceState)
         field = EditText(this).apply {
             when (intent.getStringExtra(EXTRA_FIELD)) {
-                FIELD_WHATSAPP -> {
+                FIELD_WHATSAPP, FIELD_TELEGRAM, FIELD_SIGNAL, FIELD_SMS -> {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 }
@@ -43,7 +43,7 @@ class KeyboardTestActivity : Activity() {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
                 }
-                FIELD_URL -> {
+                FIELD_URL, FIELD_FIREFOX -> {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                     imeOptions = EditorInfo.IME_ACTION_GO
                 }
@@ -85,6 +85,15 @@ class KeyboardTestActivity : Activity() {
                 FIELD_FLUTTER -> {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+                }
+                FIELD_GMAIL -> {
+                    // The message body declares no send action. Send is a toolbar button.
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+                }
+                FIELD_K9 -> {
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
                 }
                 FIELD_SHOPEE -> {
                     // React Native multiline chat and search: no action, and the no-enter flag
@@ -214,6 +223,12 @@ world</textarea>
         const val FIELD_SETTINGS_SEARCH = "settings-search"
         const val FIELD_SILENT = "silent"
         const val FIELD_SHOPEE = "shopee"
+        const val FIELD_TELEGRAM = "telegram"
+        const val FIELD_SIGNAL = "signal"
+        const val FIELD_SMS = "sms"
+        const val FIELD_GMAIL = "gmail"
+        const val FIELD_K9 = "k9"
+        const val FIELD_FIREFOX = "firefox"
         const val FIELD_UNSPECIFIED = "unspecified"
         @Volatile var instance: KeyboardTestActivity? = null
     }
