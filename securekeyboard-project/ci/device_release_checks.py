@@ -685,15 +685,21 @@ def write_private_file(rel: str, content: str) -> str:
     files = f"/data/user_de/0/{PKG}/files"
     adb("shell", "chown", "-R", f"{uid}:{uid}", files)
     adb("shell", "chmod", "-R", "u+rwX", files)
-    # Copy the app directory's label, including its categories. A bare app_data_file
-    # label is invisible to the app, so the upgrade cannot delete the cached dictionary.
-    adb(
-        "shell", "sh", "-c",
-        f"ctx=$(ls -ldZ {files} | awk '{{print $5}}'); chcon -R \"$ctx\" {files}/dicts",
-        check=False,
-    )
+    relabel_like_app(files)
     adb("shell", "chmod", "660", target)
     return target
+
+
+def relabel_like_app(files: str) -> None:
+    """Copy the app directory's SELinux label, including its categories, onto planted files.
+
+    A directory created by root is invisible to the app, so the upgrade cannot delete it.
+    """
+    listing = adb("shell", "ls", "-ldZ", files, check=False)
+    ctx = next((tok for tok in listing.split() if tok.startswith("u:object_r:")), "")
+    if not ctx:
+        return
+    adb("shell", "chcon", "-R", ctx, f"{files}/dicts", check=False)
 
 
 def read_private(rel: str) -> str:
