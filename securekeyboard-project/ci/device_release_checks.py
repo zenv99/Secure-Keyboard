@@ -750,13 +750,21 @@ def learned_data_survives_v107() -> None:
     # Package update itself must not clear private files.
     if "HISTORYKEEP" not in read_private("files/UserHistoryDictionary.en-US.dict"):
         raise RuntimeError("install -r removed the user history file")
-    adb("shell", "am", "start", "-n", f"{PKG}/helium314.keyboard.settings.SettingsActivity")
+    adb("shell", "am", "force-stop", PKG)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+    # -S restarts the process. -W waits until Application.onCreate has finished the upgrade.
+    started = adb(
+        "shell", "am", "start", "-W", "-S", "-n",
+        f"{PKG}/helium314.keyboard.settings.SettingsActivity",
+        check=False,
+    )
+    print("upgrade start", started)
     main_body = "OLDMAIN"
-    for _ in range(20):
-        time.sleep(1)
+    for _ in range(15):
         main_body = read_private("files/dicts/en_US/main.dict")
         if "OLDMAIN" not in main_body:
             break
+        time.sleep(1)
     adb("shell", "am", "force-stop", PKG)
     time.sleep(1)
     checks = {
