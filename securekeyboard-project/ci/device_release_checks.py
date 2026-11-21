@@ -685,9 +685,13 @@ def write_private_file(rel: str, content: str) -> str:
     files = f"/data/user_de/0/{PKG}/files"
     adb("shell", "chown", "-R", f"{uid}:{uid}", files)
     adb("shell", "chmod", "-R", "u+rwX", files)
-    # A directory created by root keeps the shell label, so the app cannot list or delete it.
-    adb("shell", "chcon", "-R", "u:object_r:app_data_file:s0", files, check=False)
-    adb("shell", "restorecon", "-R", files, check=False)
+    # Copy the app directory's label, including its categories. A bare app_data_file
+    # label is invisible to the app, so the upgrade cannot delete the cached dictionary.
+    adb(
+        "shell", "sh", "-c",
+        f"ctx=$(ls -ldZ {files} | awk '{{print $5}}'); chcon -R \"$ctx\" {files}/dicts",
+        check=False,
+    )
     adb("shell", "chmod", "660", target)
     return target
 
