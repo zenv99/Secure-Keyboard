@@ -50,6 +50,13 @@ object AcceptedTypedWords {
         write(dir)
     }
 
+    @JvmStatic
+    @Synchronized
+    fun reload(dir: File) {
+        loadedDir = null
+        ensureLoaded(dir)
+    }
+
     @Synchronized
     fun forgetIfLoadedFrom(dir: File) {
         if (loadedDir == dir) {
