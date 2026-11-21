@@ -35,13 +35,20 @@ class GestureFieldTest {
 
     @Test fun sendActionMatchesTheField() {
         expect(KeyboardTestActivity.FIELD_WHATSAPP, EditorInfo.IME_ACTION_SEND, "hello")
+        expect(KeyboardTestActivity.FIELD_TELEGRAM, EditorInfo.IME_ACTION_SEND, "hello")
+        expect(KeyboardTestActivity.FIELD_SIGNAL, EditorInfo.IME_ACTION_SEND, "hello")
+        expect(KeyboardTestActivity.FIELD_SMS, EditorInfo.IME_ACTION_SEND, "hello")
         expect(KeyboardTestActivity.FIELD_URL, EditorInfo.IME_ACTION_GO, "example.com")
+        expect(KeyboardTestActivity.FIELD_FIREFOX, EditorInfo.IME_ACTION_GO, "example.com")
         expect(KeyboardTestActivity.FIELD_SEARCH, EditorInfo.IME_ACTION_SEARCH, "kittens")
         expect(KeyboardTestActivity.FIELD_PLAIN, EditorInfo.IME_ACTION_SEND, "hello")
         expect(KeyboardTestActivity.FIELD_EMAIL, EditorInfo.IME_ACTION_NEXT, "a@b.co")
         expect(KeyboardTestActivity.FIELD_WEB, EditorInfo.IME_ACTION_SEND, "hello")
         expect(KeyboardTestActivity.FIELD_X, EditorInfo.IME_ACTION_SEND, "hello")
         expect(KeyboardTestActivity.FIELD_X_REPLY, EditorInfo.IME_ACTION_SEND, "hello", dropSelection = true)
+        expect(KeyboardTestActivity.FIELD_X_DM, EditorInfo.IME_ACTION_SEND, "hello")
+        expect(KeyboardTestActivity.FIELD_GMAIL, EditorInfo.IME_ACTION_SEND, "hello", keepText = true)
+        expect(KeyboardTestActivity.FIELD_K9, EditorInfo.IME_ACTION_SEND, "hello", keepText = true)
         expect(KeyboardTestActivity.FIELD_PASSWORD, EditorInfo.IME_ACTION_GO, "secret")
     }
 
@@ -129,7 +136,7 @@ class GestureFieldTest {
         assertEquals(listOf("Settings", "Undo", "Redo", "Left", "Right", "Numpad"), kept)
     }
 
-    private fun expect(field: String, action: Int, sample: String, dropSelection: Boolean = false) {
+    private fun expect(field: String, action: Int, sample: String, dropSelection: Boolean = false, keepText: Boolean = false) {
         open(field)
         val ime = LatinIME.instanceForTest ?: throw AssertionError("$field: keyboard service was not created")
         instrumentation.runOnMainSync {
@@ -148,26 +155,18 @@ class GestureFieldTest {
         println("GESTURE_FIELD $field actions=$actions shown=${shown(ime)}")
         assertEquals("$field", action, actions.firstOrNull())
         assertTrue("$field hid the keyboard", shown(ime))
+        if (keepText || field == KeyboardTestActivity.FIELD_X || field == KeyboardTestActivity.FIELD_X_REPLY) {
+            assertEquals("$field kept a newline", sample, text())
+        }
+        if (field == KeyboardTestActivity.FIELD_X_DM) {
+            assertEquals("$field did not post", "", text())
+        }
         close()
     }
 
     private fun open(field: String) {
-        KeyboardTestActivity.instance?.finish()
-        val context = instrumentation.targetContext
-        val intent = Intent().apply {
-            component = ComponentName(context.packageName, KeyboardTestActivity::class.java.name)
-            putExtra(KeyboardTestActivity.EXTRA_FIELD, field)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        }
-        instrumentation.startActivitySync(intent)
-        val pkg = context.packageName
-        val end = System.currentTimeMillis() + 20000
-        while (System.currentTimeMillis() < end) {
-            device.findObject(By.desc("smoke-field"))?.click()
-            if (device.wait(Until.findObject(By.res(pkg, "sk_voice_key")), 1500) != null
-                && LatinIME.instanceForTest != null) return
-        }
-        throw AssertionError("keyboard did not open for $field")
+        SmokeDevice.openKeyboard(device, field)
+        if (LatinIME.instanceForTest == null) throw AssertionError("keyboard service was not created for $field")
     }
 
     private fun text(): String {

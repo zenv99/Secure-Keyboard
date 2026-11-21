@@ -106,6 +106,9 @@ public class LatinIME extends InputMethodService implements
     final Settings mSettings;
     public final KeyboardActionListener mKeyboardActionListener;
     public final helium314.keyboard.voice.PushToTalkController mPushToTalk;
+    private final ComposeFieldReturn mComposeReturn = new ComposeFieldReturn();
+    /** True only while this keyboard has asked the system to hide. An app hide leaves it false. */
+    private boolean mHideRequestedByIme;
     private int mOriginalNavBarColor = 0;
     private int mOriginalNavBarFlags = 0;
 
@@ -784,6 +787,30 @@ public class LatinIME extends InputMethodService implements
             // found a better subtype using hint locales and saved-per-app subtype, that we should switch to.
             mHandler.postSwitchLanguage(subtypeForLocales);
         }
+        maybeShowAgainAfterAppHide(editorInfo);
+    }
+
+    /**
+     * The app hid the keyboard (WhatsApp does this for a voice note) and the same text field
+     * connected again. Ask to be shown. A hide this keyboard requested is left hidden.
+     */
+    private void maybeShowAgainAfterAppHide(final EditorInfo editorInfo) {
+        if (editorInfo == null) return;
+        final int variation = editorInfo.inputType & android.text.InputType.TYPE_MASK_VARIATION;
+        final int klass = editorInfo.inputType & android.text.InputType.TYPE_MASK_CLASS;
+        final boolean password = variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                || (klass == android.text.InputType.TYPE_CLASS_NUMBER
+                && variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        final String pkg = android.os.Build.VERSION.SDK_INT >= 23 ? editorInfo.packageName : null;
+        if (!mComposeReturn.onInputStarted(isInputViewShown(), password, android.os.SystemClock.uptimeMillis(), pkg))
+            return;
+        Log.i(TAG, "text field returned after the app hid the keyboard; showing it again");
+        mHandler.post(() -> {
+            if (!isInputViewShown() && mComposeReturn.stillWanted())
+                requestShowSelf(android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
     }
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
@@ -939,6 +966,7 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onWindowShown() {
         super.onWindowShown();
+        mComposeReturn.onWindowShown();
         if (isInputViewShown()) {
             mKeyboardSwitcher.onWindowShown();
             setNavigationBarColor();
@@ -1075,9 +1103,30 @@ public class LatinIME extends InputMethodService implements
         if (mSuggestionStripView != null) mSuggestionStripView.scrollToolbarTo(x);
     }
 
+    /** A very long clipboard chip, for the test that the big button stays on screen. */
+    public void showLongClipChipForTest(CharSequence text) {
+        if (mSuggestionStripView == null) return;
+        final android.view.View view = getLayoutInflater().inflate(R.layout.clipboard_suggestion, null);
+        final android.widget.TextView label = view.findViewById(R.id.clipboard_suggestion_text);
+        label.setText(text);
+        mSuggestionStripView.setExternalSuggestionView(view, false);
+    }
+
+    public void showClipboardHistoryForTest() {
+        mKeyboardSwitcher.setClipboardKeyboard();
+    }
+
+    public void setOneHandedForTest(boolean enabled) {
+        mKeyboardSwitcher.setOneHandedModeEnabled(enabled, true);
+    }
+
     @Override
     public void hideWindow() {
         hideWindowsForTest++;
+        final android.view.inputmethod.EditorInfo editor = getCurrentInputEditorInfo();
+        final String pkg = editor != null && android.os.Build.VERSION.SDK_INT >= 23 ? editor.packageName : null;
+        mComposeReturn.onWindowHidden(mHideRequestedByIme, android.os.SystemClock.uptimeMillis(), pkg);
+        mHideRequestedByIme = false;
         Log.i(TAG, "hideWindow");
         if (hasSuggestionStripView() && mSettings.getCurrent().mToolbarMode == ToolbarMode.EXPANDABLE)
             mSuggestionStripView.setToolbarVisibility(false);
@@ -1097,6 +1146,8 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void requestHideSelf(int flags) {
         hideRequestsForTest++;
+        mHideRequestedByIme = true;
+        mComposeReturn.onImeRequestedHide();
         super.requestHideSelf(flags);
         Log.i(TAG, "requestHideSelf: " + flags);
     }
@@ -1149,6 +1200,8 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void stopShowingInputView() {
+        mHideRequestedByIme = true;
+        mComposeReturn.onImeRequestedHide();
         showWindow(false);
     }
 
@@ -1350,6 +1403,9 @@ public class LatinIME extends InputMethodService implements
                         + " inputType=0x" + Integer.toHexString(ei.inputType)
                         + " noEnter=" + noEnter
                         + " multiline=" + multiline
+                        + " privateImeOptions=" + ei.privateImeOptions
+                        + " route=" + helium314.keyboard.voice.DictationSendPolicy.INSTANCE.routeName(
+                                ei.imeOptions, ei.inputType, ei.actionId, ei.actionLabel != null)
                         + " pkg=" + pkg);
         final java.util.List<helium314.keyboard.voice.DictationSendPolicy.SendStep> plan =
                 helium314.keyboard.voice.DictationSendPolicy.INSTANCE.sendPlan(
@@ -1360,8 +1416,13 @@ public class LatinIME extends InputMethodService implements
                 ei.imeOptions,
                 () -> fieldSnapshot(ic),
                 actionId -> ic.performEditorAction(actionId),
-                keyCode -> sendDownUp(ic, keyCode),
-                () -> ic.commitText("\n", 1));
+                (keyCode, meta) -> sendDownUp(ic, keyCode, meta),
+                () -> ic.commitText("\n", 1),
+                () -> {
+                    // The policy already checked that this enter key added only a newline.
+                    ic.deleteSurroundingText(1, 0);
+                    return kotlin.Unit.INSTANCE;
+                });
         updateVoiceKeyMode();
     }
 
@@ -1373,10 +1434,10 @@ public class LatinIME extends InputMethodService implements
         return String.valueOf(before) + "\u0001" + String.valueOf(after);
     }
 
-    private static boolean sendDownUp(final android.view.inputmethod.InputConnection ic, final int keyCode) {
+    private static boolean sendDownUp(final android.view.inputmethod.InputConnection ic, final int keyCode, final int meta) {
         final long now = android.os.SystemClock.uptimeMillis();
-        ic.sendKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0));
-        ic.sendKeyEvent(new android.view.KeyEvent(now, now + 1, android.view.KeyEvent.ACTION_UP, keyCode, 0));
+        ic.sendKeyEvent(new android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0, meta));
+        ic.sendKeyEvent(new android.view.KeyEvent(now, now + 1, android.view.KeyEvent.ACTION_UP, keyCode, 0, meta));
         return true;
     }
 

@@ -5,7 +5,7 @@
     android:background="@drawable/clipboard_suggestion_background"
     android:gravity="center"
     android:paddingEnd="12dp"
-    android:layout_width="wrap_content"
+    android:layout_width="match_parent"
     android:layout_height="match_parent"
     tools:ignore="RtlSymmetry">
     <TextView
@@ -30,6 +30,8 @@
         android:paddingEnd="6dp"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:maxWidth="48dp"
+        android:maxHeight="32dp"
         android:visibility="gone"
         android:scaleType="centerInside" />
     <ImageView

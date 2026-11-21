@@ -159,7 +159,7 @@ object ProximityAutocorrect {
         touches: Array<FloatArray?>? = null,
         centreOf: ((Char) -> FloatArray?)? = null,
     ): String? {
-        if (kept || AutocorrectPolicy.isLiteralToken(typed) || isMixedCase(typed)) return null
+        if (kept || SlangWords.isSlang(typed) || AutocorrectPolicy.isLiteralToken(typed) || isMixedCase(typed)) return null
         val typedLetters = AutocorrectPolicy.lettersOf(typed)
         // A lone "i" is the pronoun. Mixed forms such as "iPhone" already returned above.
         if (typedLetters == "i" && typed.length == 1) return if (typed == "I") null else "I"
@@ -182,11 +182,7 @@ object ProximityAutocorrect {
         }
         // "DONT" / "NASA": caps-lock still expands a contraction. An unknown all-caps word stays.
         if (isAllCaps(typed)) return null
-        // A general two-letter edit turned "yo" into "to". Only the one slip we know is safe.
-        if (typedLetters.length == 2) {
-            if (typedLetters == "iw") return applyCase(typed, "is", sentenceStart)
-            return null
-        }
+        if (typedLetters == "iw") return applyCase(typed, "is", sentenceStart)
 
         val limit = maxRawCost(typedLetters.length)
         if (limit <= 0f) return null
@@ -247,11 +243,11 @@ object ProximityAutocorrect {
 
     fun maxRawCost(length: Int): Float = when {
         length <= 1 -> 0f
-        // One adjacent slip on a two-letter word ("iw" → "is"). A far substitution still costs ~2.4.
-        length == 2 -> 0f
-        length == 3 -> 1.00f
-        length == 4 -> 1.30f
-        length <= 6 -> 2.15f
+        // One adjacent slip ("om" → "on"). A far two-letter substitution still costs more than this.
+        length == 2 -> 1.05f
+        // Two adjacent slips on a short common word ("tgus" → "this", "kke" → "like").
+        length <= 5 -> 2.25f
+        length == 6 -> 2.40f
         else -> 3.50f
     }
 
@@ -582,7 +578,14 @@ object ProximityAutocorrect {
             if (target == null) distance(a, b)
             else hypot(touch[0] - target[0], touch[1] - target[1])
         } else distance(a, b)
-        return if (d <= KeyGeometry.ADJACENT) 0.42f + 0.28f * d else 2.55f
+        // A same-row skip of one key ("i" for "p" in "tyies") is still a slip.
+        // It costs more than a neighbour, and less than a far key.
+        return when {
+            d <= KeyGeometry.ADJACENT -> 0.42f + 0.28f * d
+            // One skipped key on the same row ("i" tapped for "p"). A diagonal is still far.
+            KeyGeometry.sameRow(a, b) && d <= 2.15f -> 1.20f
+            else -> 2.55f
+        }
     }
 
     private fun indelCost(ch: Char, neighbor: Char?, distance: (Char, Char) -> Float): Float {

@@ -37,14 +37,48 @@ object DictationSendPolicy {
     }
 
     /**
+     * One row of the routing table. The row is the editor info, not the package name.
+     * WhatsApp, Telegram, Signal and SMS declare Send. Shopee declares nothing and consumes
+     * the enter key. X compose and reply are Compose's multiline Default (unspecified, and the
+     * no-enter flag), so Enter is a newline. A DM that declares Send uses the Send row.
+     * Chrome and Firefox address bars are Go or Search. A mail body (Gmail, K-9) declares no
+     * send action; the Send control is outside the field.
+     */
+    fun routeName(imeOptions: Int, inputType: Int, editorActionId: Int, hasActionLabel: Boolean): String {
+        val declared = imeOptions and EditorInfo.IME_MASK_ACTION
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        val clazz = inputType and InputType.TYPE_MASK_CLASS
+        val multiline = inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+        if (InputTypeUtils.isAnyPasswordInputType(inputType)) return "password"
+        if (hasActionLabel && editorActionId != 0) return "custom-label"
+        if (clazz == InputType.TYPE_CLASS_TEXT || clazz == 0) {
+            if (variation == InputType.TYPE_TEXT_VARIATION_URI || declared == EditorInfo.IME_ACTION_GO) return "go"
+            if (declared == EditorInfo.IME_ACTION_SEARCH) return "search"
+            if (clazz == InputType.TYPE_CLASS_TEXT && (
+                    variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                        || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                    )
+            ) return "email"
+        }
+        if (declared == EditorInfo.IME_ACTION_SEND) return "declared-send"
+        if (declared == EditorInfo.IME_ACTION_DONE) return "done-as-send"
+        if (!hasActionLabel && (
+                declared == EditorInfo.IME_ACTION_NONE || declared == EditorInfo.IME_ACTION_UNSPECIFIED
+            )
+        ) return if (multiline) "no-action-multiline" else "no-action"
+        return "other"
+    }
+
+    /**
      * What a short tap tries, in order.
-     * HeliBoard issue 1989: apps set [EditorInfo.IME_FLAG_NO_ENTER_ACTION] and still expect the
-     * declared action. The flag is ignored for that action.
-     * Flutter and some React Native fields (Revolut, X) return true from performEditorAction and
-     * then ignore it. [trustsTrueReturn] is false for Send and Done, so the caller keeps going
-     * when the text did not change. The rest of the chain is the enter key, then DPAD_CENTER and
-     * NUMPAD_ENTER (FlorisBoard and AOSP use arrow and enter key events when the connection will
-     * not honour an editor action), then a newline only in a multiline field.
+     *
+     * AOSP LatinIME [helium314.keyboard.latin.inputlogic.InputLogic] (Apache-2.0, kept by
+     * HeliBoard) performs a declared action and does not also inject an enter character.
+     * [EditorInfo.IME_FLAG_NO_ENTER_ACTION] on a multiline field means that enter character is
+     * a newline (TextView, and React Native when submitBehavior is not submit). HeliBoard
+     * issue 1989: the flag does not cancel an action the app declared.
+     * FlorisBoard issue 3262: committing "\n" never delivers a key event, so a field with no
+     * action (Shopee) gets the enter key instead, and a newline-only result is not a send.
      */
     fun sendPlan(imeOptions: Int, inputType: Int, editorActionId: Int, hasActionLabel: Boolean): List<SendStep> {
         val declared = imeOptions and EditorInfo.IME_MASK_ACTION
@@ -84,12 +118,18 @@ object DictationSendPolicy {
                 return steps
             }
         }
-        // No declared action. TextView sets IME_FLAG_NO_ENTER_ACTION on every multiline field,
-        // and HeliBoard then draws a return key and inserts a newline (issue 1989). This button
-        // is Send, not Return. Shopee chat and search are React Native fields in that state.
-        // FlorisBoard commits "\n" for an unspecified action, which never delivers a key event
-        // (FlorisBoard issue 3262). React Native treats KEYCODE_ENTER as send, so the enter key
-        // comes before any newline, and a field with no action does not commit a newline first.
+        // The app asked for Send. Perform it (AOSP). If the text does not change, Flutter
+        // returned true and ignored it, so the enter key is still tried. A newline-only
+        // result of that key is removed: that is the X multiline field.
+        if (declared == EditorInfo.IME_ACTION_SEND || declared == EditorInfo.IME_ACTION_DONE) {
+            addAction(steps, EditorInfo.IME_ACTION_SEND)
+            addKeyFallbacks(steps, newline = false)
+            return steps
+        }
+        // No declared action. TextView sets IME_FLAG_NO_ENTER_ACTION on every multiline field.
+        // Shopee is this shape and sends on the enter key. Compose Default (X compose and
+        // reply) is the same shape and turns that key into a newline; a newline-only change
+        // is rejected in [executeSendPlan]. A committed "\n" is never first (FlorisBoard 3262).
         if (!hasActionLabel && (
                 declared == EditorInfo.IME_ACTION_NONE || declared == EditorInfo.IME_ACTION_UNSPECIFIED
             )
@@ -98,26 +138,17 @@ object DictationSendPolicy {
             addAction(steps, EditorInfo.IME_ACTION_GO)
             addAction(steps, EditorInfo.IME_ACTION_SEARCH)
             addKeyFallbacks(steps, newline = false)
-            // Done hides the IME on a plain text field, so it follows the enter key.
-            addAction(steps, EditorInfo.IME_ACTION_DONE)
             return steps
         }
-        // Chat, including a field that declared Done. Send first so a Done action, which hides
-        // the keyboard, is only a fallback when Send did not change the text.
-        addAction(steps, EditorInfo.IME_ACTION_SEND)
-        if (declared == EditorInfo.IME_ACTION_DONE) addAction(steps, EditorInfo.IME_ACTION_DONE)
-        else if (!multiline && declared != EditorInfo.IME_ACTION_SEND
-            && declared != EditorInfo.IME_ACTION_NONE && declared != EditorInfo.IME_ACTION_UNSPECIFIED
-        ) {
-            addAction(steps, declared)
-        }
-        addKeyFallbacks(steps, newline = multiline)
+        addAction(steps, declared)
+        if (!multiline) addKeyFallbacks(steps, newline = false)
         return steps
     }
 
     /**
-     * A true return is enough for Next, and for a single-line Go or Search (the query stays).
-     * Send and Done are not trusted: Flutter's input connection returns true and drops the action.
+     * A true return is enough for Next, for a single-line Go or Search (the query stays),
+     * A Send is not trusted on a true return alone. Flutter returns true and drops the
+     * action, so the enter key still has to be tried. A text change is what stops the chain.
      */
     fun trustsTrueReturn(actionId: Int, inputType: Int): Boolean {
         if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_PREVIOUS) return true
@@ -125,6 +156,15 @@ object DictationSendPolicy {
             return inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0
         }
         return false
+    }
+
+    /** The enter key inserted a newline and nothing else. That is not a send. */
+    fun onlyAddedNewline(before: String?, after: String?): Boolean {
+        if (before == null || after == null) return false
+        val left = before.split('\u0001', limit = 2)
+        val right = after.split('\u0001', limit = 2)
+        if (left.size != 2 || right.size != 2) return false
+        return right[0] == left[0] + "\n" && right[1] == left[1]
     }
 
     /**
@@ -137,8 +177,9 @@ object DictationSendPolicy {
         declaredAction: Int,
         snapshot: () -> String?,
         performAction: (Int) -> Boolean,
-        sendKey: (Int) -> Boolean,
+        sendKey: (Int, Int) -> Boolean,
         commitNewline: () -> Boolean,
+        undoNewline: () -> Unit = {},
     ) {
         val declared = declaredAction and EditorInfo.IME_MASK_ACTION
         for (step in plan) {
@@ -155,17 +196,15 @@ object DictationSendPolicy {
                     ) return
                     if (changed(before, snapshot())) return
                 }
-                step.isEnter -> {
-                    sendKey(KeyEvent.KEYCODE_ENTER)
-                    if (changed(before, snapshot())) return
-                }
-                step.isDpadCenter -> {
-                    sendKey(KeyEvent.KEYCODE_DPAD_CENTER)
-                    if (changed(before, snapshot())) return
-                }
-                step.isNumpadEnter -> {
-                    sendKey(KeyEvent.KEYCODE_NUMPAD_ENTER)
-                    if (changed(before, snapshot())) return
+                step.isEnter || step.isCtrlEnter || step.isNumpadEnter || step.isDpadCenter -> {
+                    sendKey(step.keyCode, step.meta)
+                    val after = snapshot()
+                    // A newline is not a send. Put the text back and try the next step
+                    // (Ctrl+Enter, then the other keys). Shopee, and a chat that declares
+                    // Send and actually posts, change the text in some other way and stop.
+                    if (onlyAddedNewline(before, after)) {
+                        undoNewline()
+                    } else if (changed(before, after)) return
                 }
                 step.isNewline -> {
                     if (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
@@ -185,7 +224,13 @@ object DictationSendPolicy {
     }
 
     private fun addKeyFallbacks(steps: MutableList<SendStep>, newline: Boolean) {
+        // Plain Enter, then Ctrl+Enter. AOSP and HeliBoard perform the editor action.
+        // FlorisBoard issue 3262: a committed newline is not a key event, so it is never
+        // the first try. Ctrl+Enter is the chord some multiline editors use for send
+        // when plain Enter is a newline (Unexpected Keyboard and the enter-sends option
+        // in Signal). A newline-only result is undone and the next step is tried.
         steps.add(SendStep.enter())
+        steps.add(SendStep.ctrlEnter())
         steps.add(SendStep.dpadCenter())
         steps.add(SendStep.numpadEnter())
         if (newline) steps.add(SendStep.newline())
@@ -194,13 +239,25 @@ object DictationSendPolicy {
     class SendStep private constructor(val actionId: Int) {
         val isEditorAction: Boolean get() = actionId >= 0
         val isEnter: Boolean get() = actionId == -KeyEvent.KEYCODE_ENTER
+        val isCtrlEnter: Boolean get() = actionId == CTRL_ENTER
         val isDpadCenter: Boolean get() = actionId == -KeyEvent.KEYCODE_DPAD_CENTER
         val isNumpadEnter: Boolean get() = actionId == -KeyEvent.KEYCODE_NUMPAD_ENTER
         val isNewline: Boolean get() = actionId == NEWLINE
+        val keyCode: Int
+            get() = when {
+                isEnter || isCtrlEnter -> KeyEvent.KEYCODE_ENTER
+                isDpadCenter -> KeyEvent.KEYCODE_DPAD_CENTER
+                isNumpadEnter -> KeyEvent.KEYCODE_NUMPAD_ENTER
+                else -> 0
+            }
+        val meta: Int
+            get() = if (isCtrlEnter) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0
         companion object {
             private const val NEWLINE = -2
+            private const val CTRL_ENTER = -3
             fun action(id: Int) = SendStep(id)
             fun enter() = SendStep(-KeyEvent.KEYCODE_ENTER)
+            fun ctrlEnter() = SendStep(CTRL_ENTER)
             fun dpadCenter() = SendStep(-KeyEvent.KEYCODE_DPAD_CENTER)
             fun numpadEnter() = SendStep(-KeyEvent.KEYCODE_NUMPAD_ENTER)
             fun newline() = SendStep(NEWLINE)

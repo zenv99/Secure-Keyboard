@@ -2,13 +2,21 @@
 # Runs inside the emulator: installs the debug keyboard, makes it the active keyboard, runs the smoke tests.
 set -euo pipefail
 PKG=app.securekeyboard.keyboard.debug
+# A cached emulator image can still have the release package. Its provider
+# authority clashes with the debug package, so the debug install is refused.
+adb shell pm uninstall app.securekeyboard.keyboard >/dev/null 2>&1 || true
+adb shell pm uninstall "$PKG" >/dev/null 2>&1 || true
 ./gradlew --no-daemon :app:installDebugNoMinify
 IME="$(adb shell ime list -a -s | tr -d '\r' | grep "$PKG" | head -1)"
 echo "IME: $IME"
 test -n "$IME"
 adb shell ime enable "$IME"
 adb shell ime set "$IME"
+# Gboard stays bound on a slow boot, and showSoftInput is then ignored.
+adb shell ime disable com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME || true
+adb shell ime set "$IME"
 adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell settings put secure default_input_method "$IME"
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 # Dictation hold, send, the trackpad, the plus menu, and the mic/Send face
 # (Settings search and a field that never reports a selection) live in this package.

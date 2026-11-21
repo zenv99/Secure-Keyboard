@@ -26,6 +26,11 @@ object TextReplacements {
 
     fun all(): List<TextReplacement> = entries
 
+    fun reload(context: Context) {
+        synchronized(this) { loaded = false }
+        ensureLoaded(context)
+    }
+
     fun ensureLoaded(context: Context) {
         if (loaded) return
         synchronized(this) {

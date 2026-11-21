@@ -289,9 +289,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
         if (addCloseButton) {
             val wrapper = LinearLayout(context)
-            suggestionsStrip.doOnNextLayout {
-                wrapper.layoutParams = LinearLayout.LayoutParams(suggestionsStrip.width - 30.dpToPx(resources), LayoutParams.MATCH_PARENT)
-            }
+            wrapper.layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            view?.layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
             wrapper.addView(view)
             suggestionsStrip.addView(wrapper)
 
@@ -303,6 +302,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             }
             suggestionsStrip.addView(closeButton)
         } else {
+            view?.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
             suggestionsStrip.addView(view)
         }
 
@@ -567,6 +567,23 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     fun scrollToolbarTo(x: Int) {
         toolbarContainer.scrollTo(x, 0)
+    }
+
+    /** Width the clipboard and emoji strips must leave empty so the big button stays tappable. */
+    fun reservedEndWidth(): Int {
+        val density = resources.displayMetrics.density
+        val fallback = ((helium314.keyboard.voice.DictationKeySpec.WIDTH_DP
+            + helium314.keyboard.voice.DictationKeySpec.MARGIN_START_DP
+            + helium314.keyboard.voice.DictationKeySpec.MARGIN_END_DP) * density).toInt()
+        val voice = pinnedKeys.findViewWithTag<View>(ToolbarKey.VOICE) ?: return fallback
+        if (voice.width <= 0 || width <= 0) return fallback
+        val voiceAt = IntArray(2)
+        val stripAt = IntArray(2)
+        voice.getLocationInWindow(voiceAt)
+        getLocationInWindow(stripAt)
+        val margin = (voice.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.marginStart ?: 0
+        val fromVoice = width - (voiceAt[0] - stripAt[0] - margin)
+        return fromVoice.coerceAtLeast(fallback)
     }
 
     private fun addToolbarKeys(colors: helium314.keyboard.latin.common.Colors) {

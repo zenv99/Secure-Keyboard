@@ -133,6 +133,18 @@ class TypingPathAutocorrectTest {
         val yo = typeFresh("yo ")
         assertEquals("yo", word(yo).lowercase())
 
+        // Zen, v1.0.7: "Keyboard tyies kke tgus: Maybe need. press button om. Device"
+        // meant "The keyboard types like this maybe need to press button on device."
+        // The colon, the periods, and the capitals were space taps on the period key.
+        assertTrue(helium314.keyboard.keyboard.SpaceBarHit.prefersSpace(20, 0, 100))
+        assertTrue(!helium314.keyboard.keyboard.SpaceBarHit.prefersSpace(70, 0, 100))
+        val slipped = typeFresh("The keyboard tyies kke tgus maybe need to press button om device ")
+        assertEquals(
+            "the keyboard types like this maybe need to press button on device",
+            words(slipped).lowercase(),
+            "field was '$slipped'",
+        )
+
         typeFresh("teh ")
         latinIME.onEvent(Event.createSoftwareKeypressEvent(
             Event.NOT_A_CODE_POINT, KeyCode.DELETE, 0,
@@ -485,6 +497,8 @@ class TypingPathAutocorrectTest {
             "let" to 150, "call" to 140, "tell" to 140, "meet" to 140, "need" to 150,
             "are" to 180, "be" to 170, "to" to 210, "in" to 200, "for" to 190,
             "with" to 180, "at" to 170, "have" to 160, "want" to 150,
+            "keyboard" to 160, "types" to 170, "like" to 200, "this" to 210,
+            "maybe" to 150, "press" to 140, "button" to 150, "device" to 150,
         )
         val more = fatFingerTargets() + guardWords() + listOf(
             "there", "correct", "friend", "people", "because", "something", "together",

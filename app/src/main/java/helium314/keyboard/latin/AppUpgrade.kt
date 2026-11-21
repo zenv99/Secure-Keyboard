@@ -52,11 +52,21 @@ import kotlin.collections.component1
 import kotlin.collections.component2
 import kotlin.collections.set
 
+fun installedVersionCode(context: Context): Int = try {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt()
+    else @Suppress("DEPRECATION") info.versionCode
+} catch (_: Throwable) {
+    BuildConfig.VERSION_CODE
+}
+
 fun checkVersionUpgrade(context: Context) {
     val prefs = context.prefs()
     val oldVersion = prefs.getInt(Settings.PREF_VERSION_CODE, 0)
-    if (oldVersion != BuildConfig.VERSION_CODE)
-        AppUpgrade.onUpgrade(context)
+    // The installed package version, not a possibly stale BuildConfig constant.
+    val current = installedVersionCode(context)
+    if (oldVersion != current)
+        AppUpgrade.onUpgrade(context, current)
 }
 
 fun transferOldPinnedClips(context: Context) {
@@ -81,21 +91,20 @@ fun transferOldPinnedClips(context: Context) {
 }
 
 private object AppUpgrade {
-    fun onUpgrade(context: Context) {
+    fun onUpgrade(context: Context, newVersion: Int) {
         val prefs = context.prefs()
         val oldVersion = prefs.getInt(Settings.PREF_VERSION_CODE, 0)
         if (oldVersion == 0) {
             // fresh install -> no need to upgrade, as this does things like keeping old defaults which is on wanted on actual upgrade
-            prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }
+            prefs.edit(commit = true) { putInt(Settings.PREF_VERSION_CODE, newVersion) }
             return
         }
-        // clear extracted dictionaries, in case updated version contains newer ones
-        DictionaryInfoUtils.getCacheDirectories(context).forEach {
-            for (file in it.listFiles()!!) {
-                if (!file.name.endsWith(DictionaryInfoUtils.USER_DICTIONARY_SUFFIX))
-                    file.delete()
-            }
-        }
+        // Replace only the extracted asset dictionary, so a newer main dictionary is
+        // picked up. Learned history, the personal dictionary, shortcuts, and settings
+        // live elsewhere and are not in this directory. A file that is learned data is
+        // kept even if it was copied into the cache.
+        // The cache can sit in either the default files dir or device-protected storage.
+        refreshExtractedDictionaries(context)
         if (oldVersion <= 1000) { // upgrade old custom layouts name
             val oldShiftSymbolsFile = getCustomLayoutFile("custom.shift_symbols", context)
             if (oldShiftSymbolsFile.exists()) {
@@ -749,7 +758,28 @@ private object AppUpgrade {
         }
         upgradeToolbarPrefs(prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure
-        prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }
+        prefs.edit(commit = true) { putInt(Settings.PREF_VERSION_CODE, newVersion) }
+    }
+
+    private fun refreshExtractedDictionaries(context: Context) {
+        val roots = LinkedHashSet<File>()
+        context.filesDir?.let { roots.add(it) }
+        runCatching { DeviceProtectedUtils.getFilesDir(context) }.getOrNull()?.let { roots.add(it) }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            context.createDeviceProtectedStorageContext()?.filesDir?.let { roots.add(it) }
+        }
+        for (root in roots) {
+            val dicts = File(root, "dicts")
+            Log.i("AppUpgrade", "dictionary cache " + dicts.absolutePath + " exists=" + dicts.isDirectory)
+            for (dir in dicts.listFiles().orEmpty()) {
+                if (!dir.isDirectory) continue
+                for (file in dir.listFiles().orEmpty()) {
+                    if (!LearnedDataFiles.isReplaceableAssetCache(file.name)) continue
+                    val deleted = file.delete()
+                    Log.i("AppUpgrade", "replace " + file.absolutePath + " deleted=" + deleted)
+                }
+            }
+        }
     }
 
     // old variant for old folder structure

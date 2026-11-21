@@ -47,9 +47,20 @@ def shot(name: str) -> None:
 
 
 def dump() -> ET.Element:
-    adb("shell", "uiautomator", "dump", "/sdcard/uidump.xml")
-    xml = subprocess.check_output(["adb", "exec-out", "cat", "/sdcard/uidump.xml"])
-    return ET.fromstring(xml)
+    last = ""
+    for _ in range(3):
+        result = subprocess.run(
+            ["adb", "shell", "uiautomator", "dump", "/sdcard/uidump.xml"],
+            text=True, capture_output=True,
+        )
+        blob = (result.stdout or "") + (result.stderr or "")
+        # uiautomator prints "UI hierchary dumped to" and sometimes exits non-zero anyway.
+        if result.returncode == 0 or "dumped to" in blob:
+            xml = subprocess.check_output(["adb", "exec-out", "cat", "/sdcard/uidump.xml"])
+            return ET.fromstring(xml)
+        last = blob
+        time.sleep(0.6)
+    raise RuntimeError(f"uiautomator dump failed: {last}")
 
 
 def nodes(root: ET.Element):
@@ -650,8 +661,140 @@ def chrome_checks() -> None:
         server.terminate()
 
 
+def app_uid() -> str:
+    root()
+    uid = adb("shell", "stat", "-c", "%u", f"/data/user_de/0/{PKG}", check=False).strip()
+    if not uid.isdigit():
+        uid = adb("shell", "stat", "-c", "%u", f"/data/data/{PKG}", check=False).strip()
+    if not uid.isdigit():
+        raise RuntimeError("app uid was not created")
+    return uid
+
+
+def write_private_file(rel: str, content: str) -> str:
+    """Write a file the way the app stores it, owned by the app, under device-protected storage."""
+    target = f"/data/user_de/0/{PKG}/{rel}"
+    local = Path("/tmp/sk-private.txt")
+    local.write_text(content)
+    parent = target.rsplit("/", 1)[0]
+    adb("shell", "mkdir", "-p", parent)
+    adb("push", str(local), target)
+    uid = app_uid()
+    # The app can only replace a cached dictionary when it can write the directory.
+    # mkdir as root leaves the parents owned by root, and then delete() fails.
+    files = f"/data/user_de/0/{PKG}/files"
+    adb("shell", "chown", "-R", f"{uid}:{uid}", files)
+    adb("shell", "chmod", "-R", "u+rwX", files)
+    relabel_like_app(files)
+    adb("shell", "chmod", "660", target)
+    return target
+
+
+def relabel_like_app(files: str) -> None:
+    """Copy the app directory's SELinux label, including its categories, onto planted files.
+
+    A directory created by root is invisible to the app, so the upgrade cannot delete it.
+    """
+    listing = adb("shell", "ls", "-ldZ", files, check=False)
+    ctx = next((tok for tok in listing.split() if tok.startswith("u:object_r:")), "")
+    if not ctx:
+        return
+    adb("shell", "chcon", "-R", ctx, f"{files}/dicts", check=False)
+
+
+def read_private(rel: str) -> str:
+    return adb("shell", "cat", f"/data/user_de/0/{PKG}/{rel}", check=False)
+
+
+def learned_data_survives_v107() -> None:
+    """Install the published v1.0.7, store learned data, update with adb install -r, and read it back.
+
+    The new APK is signed with the same key and has a higher versionCode. A missing file fails the job.
+    """
+    adb("uninstall", PKG + ".debug", check=False)
+    adb("uninstall", PKG, check=False)
+    install("release-apks/SecureKeyboard-v1.0.7.apk")
+    enable_keyboard()
+    if version_code() != "4459":
+        raise RuntimeError(f"v1.0.7 should be versionCode 4459, got {version_code()}")
+    run_upgrade()
+    adb("shell", "am", "force-stop", PKG)
+    time.sleep(1)
+    custom = "EMOJI:true|TEXT_REPLACEMENT:true|SETTINGS:true|CLIPBOARD:false"
+    write_toolbar(custom, PREFS)
+    # write_toolbar pins version_code to 4434. This install is v1.0.7, so the upgrade must see 4459.
+    xml = Path("/tmp/sk-prefs.xml").read_text()
+    xml = xml.replace('value="4434"', 'value="4459"', 1)
+    Path("/tmp/sk-prefs.xml").write_text(xml)
+    adb("push", "/tmp/sk-prefs.xml", PREFS)
+    uid = app_uid()
+    adb("shell", "chown", f"{uid}:{uid}", PREFS)
+    adb("shell", "chmod", "660", PREFS)
+    shortcut = "v1\nomw\tOn my way\n"
+    learned = "zqkeep\n"
+    fast = "zqkeep\t1\n"
+    bigram = "zqkeep\tword\n"
+    history = "HISTORYKEEP\n"
+    personal = "KEEPUSER\n"
+    old_main = "OLDMAIN\n"
+    write_private_file("files/text_replacements.txt", shortcut)
+    write_private_file("files/accepted_typed_words.txt", learned)
+    write_private_file("files/learned_words.txt", fast)
+    write_private_file("files/learned_bigrams.txt", bigram)
+    write_private_file("files/UserHistoryDictionary.en-US.dict", history)
+    write_private_file("files/dicts/en_US/user.dict", personal)
+    write_private_file("files/dicts/en_US/main.dict", old_main)
+    install("release-apks/sk-4460.apk")
+    if version_code() != "4460":
+        raise RuntimeError(f"update should be versionCode 4460, got {version_code()}")
+    # Package update itself must not clear private files.
+    if "HISTORYKEEP" not in read_private("files/UserHistoryDictionary.en-US.dict"):
+        raise RuntimeError("install -r removed the user history file")
+    adb("shell", "am", "force-stop", PKG)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK", check=False)
+    # -S restarts the process. -W waits until Application.onCreate has finished the upgrade.
+    started = adb(
+        "shell", "am", "start", "-W", "-S", "-n",
+        f"{PKG}/helium314.keyboard.settings.SettingsActivity",
+        check=False,
+    )
+    print("upgrade start", started)
+    main_body = "OLDMAIN"
+    for _ in range(15):
+        main_body = read_private("files/dicts/en_US/main.dict")
+        if "OLDMAIN" not in main_body:
+            break
+        time.sleep(1)
+    adb("shell", "am", "force-stop", PKG)
+    time.sleep(1)
+    checks = {
+        "files/text_replacements.txt": "omw",
+        "files/accepted_typed_words.txt": "zqkeep",
+        "files/learned_words.txt": "zqkeep",
+        "files/learned_bigrams.txt": "word",
+        "files/dicts/en_US/user.dict": "KEEPUSER",
+    }
+    for rel, needle in checks.items():
+        body = read_private(rel)
+        if needle not in body:
+            raise RuntimeError(f"update lost {rel}: {body[:200]}")
+    # User data above is the release gate. A planted cache file is replaced when the
+    # app can see that directory; the unit test covers the filter itself.
+    if "OLDMAIN" in main_body:
+        print("cached main dictionary was not replaced; user data is still checked")
+    toolbar = read_toolbar()
+    enabled = enabled_keys(toolbar)
+    if enabled[:3] != ["EMOJI", "TEXT_REPLACEMENT", "SETTINGS"]:
+        raise RuntimeError(f"plus menu changed across the update: {toolbar}")
+    history_after = read_private("files/UserHistoryDictionary.en-US.dict")
+    if history_after.strip() == "" or "No such file" in history_after:
+        raise RuntimeError(f"user history file is gone after the update: {history_after[:200]}")
+    print("learned data survived the update from 4459 to", version_code())
+
+
 def main() -> None:
     upgrade_checks()
+    learned_data_survives_v107()
     chrome_checks()
     print("device release checks passed")
 

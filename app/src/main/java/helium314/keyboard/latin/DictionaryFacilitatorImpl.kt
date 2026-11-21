@@ -395,6 +395,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         dictionaryGroup: DictionaryGroup, ngramContext: NgramContext, word: String, wasAutoCapitalized: Boolean,
         timeStampInSeconds: Int, blockPotentiallyOffensive: Boolean
     ) {
+        // Remember a kept word immediately, including one the main dictionary does not contain.
+        // AOSP's history write waits and skips a 0-frequency word when offensive blocking is on.
+        recordKeptWord(dictionaryGroup, ngramContext, word)
         val userHistoryDictionary = dictionaryGroup.getSubDict(Dictionary.TYPE_USER_HISTORY) ?: return
 
         val mainFreq = dictionaryGroup.getDict(Dictionary.TYPE_MAIN)?.getFrequency(word) ?: Dictionary.NOT_A_PROBABILITY
@@ -426,6 +429,19 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
         // we use the original word, because that's the one that is "unlearned" when the user corrects the word
         synchronized(wordsWaitingForHistory) { wordsWaitingForHistory[word] = addJob }
+    }
+
+    private fun recordKeptWord(dictionaryGroup: DictionaryGroup, ngramContext: NgramContext, word: String) {
+        if (personalizationBlocked()) return
+        val dir = dictionaryGroup.context?.filesDir ?: return
+        try {
+            val attrs = Settings.getValues().mInputAttributes
+            if (attrs.mIsPasswordField || attrs.mNoLearning) return
+        } catch (_: Throwable) {
+            // Settings not ready in a unit test. The caller already skipped password fields.
+        }
+        val previous = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
+        helium314.keyboard.latin.autocorrect.LearnedWords.note(dir, word, previous)
     }
 
     private fun addToPersonalDictionaryIfInvalidButInHistory(word: String) {
@@ -592,6 +608,25 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             }
         }
 
+        // Slang and words the user has kept. Completions only: space does not replace the typed word.
+        if (!composedData.mIsBatchMode && typedForFuzzy.length >= 2) {
+            val extra = LinkedHashSet<String>()
+            extra.addAll(helium314.keyboard.latin.autocorrect.SlangWords.completions(typedForFuzzy))
+            if (!personalizationBlocked()) {
+                extra.addAll(helium314.keyboard.latin.autocorrect.LearnedWords.completions(typedForFuzzy))
+                if (previousWord != null) {
+                    for (next in helium314.keyboard.latin.autocorrect.LearnedWords.nextWords(previousWord)) {
+                        if (next.startsWith(typedForFuzzy.lowercase())) extra.add(next)
+                    }
+                }
+            }
+            var rank = 0
+            for (word in extra) {
+                suggestionResults.add(SuggestedWordInfo(word, "", 650_000 - rank++, SuggestedWordInfo.KIND_COMPLETION,
+                    Dictionary.DICTIONARY_HARDCODED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
+            }
+        }
+
         return suggestionResults
     }
 
@@ -684,16 +719,20 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     override fun isValidSpellingWord(word: String): Boolean =
-        dictionaryGroups.any { isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, it) }
+        helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)
+            || helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)
+            || dictionaryGroups.any { isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, it) }
 
     override fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false
+        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
         if (TextReplacements.expand(word) != null) return true
         if (dictionaryContains(Dictionary.TYPE_USER, word)) return true
         // Password, incognito, and no-personalized-learning fields do not consult learned history
         // or words the user restored with backspace.
         if (personalizationBlocked()) return false
         if (dictionaryContains(Dictionary.TYPE_USER_HISTORY, word)) return true
+        if (helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)) return true
         return AcceptedTypedWords.remembers(word)
     }
 
@@ -840,7 +879,7 @@ private class DictionaryGroup(
     val locale: Locale = Locale(""),
     private var mainDict: Dictionary? = null,
     subDicts: Map<String, ExpandableBinaryDictionary> = emptyMap(),
-    context: Context? = null
+    val context: Context? = null
 ) {
     private val subDicts: ConcurrentHashMap<String, ExpandableBinaryDictionary> = ConcurrentHashMap(subDicts)
 

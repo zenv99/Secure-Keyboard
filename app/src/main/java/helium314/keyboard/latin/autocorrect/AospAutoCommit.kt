@@ -66,8 +66,6 @@ object AospAutoCommit {
         // Two added or dropped letters ("webull" → "well") are not one slip.
         if (lenDiff >= 2) return false
         val distance = damerau(typedLetters, candidateLetters)
-        // A shorter or longer word that still differs by a second edit ("shopee" → "shoes").
-        if (lenDiff == 1 && distance >= 2) return false
         val score = scaledScore(probability, proximityRaw)
         val norm = normalized(typedLetters, candidateLetters, score)
         val bar = threshold()
@@ -77,7 +75,14 @@ object AospAutoCommit {
         // One adjacent slip or one transposition of a dictionary word. AOSP's spatial
         // score is high for that even when the unigram is only average.
         val oneSlip = proximityRaw <= 1.05f && distance <= 1 && probability >= 40
-        if (oneSlip && !midSentenceName) return true
+        // Two adjacent slips on a short common word ("tgus" → "this"). Not a far edit.
+        val twoNearSlips = proximityRaw <= 2.25f && distance == 2 && probability >= 140 && (
+            (lenDiff == 0 && typedLetters.length in 3..6)
+                || (lenDiff == 1 && typedLetters.length <= 3 && probability >= 180)
+            )
+        if ((oneSlip || twoNearSlips) && !midSentenceName) return true
+        // A shorter or longer word that still differs by a second edit ("shopee" → "shoes").
+        if (lenDiff == 1 && distance >= 2) return false
         val need = if (midSentenceName) (bar + 0.15f).coerceAtMost(0.90f) else bar
         return norm >= need
     }

@@ -230,23 +230,7 @@ class SendTrackpadTest {
     }
 
     private fun open(field: String) {
-        KeyboardTestActivity.instance?.finish()
-        val context = instrumentation.targetContext
-        val intent = Intent().apply {
-            component = ComponentName(context.packageName, KeyboardTestActivity::class.java.name)
-            putExtra(KeyboardTestActivity.EXTRA_FIELD, field)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        }
-        instrumentation.startActivitySync(intent)
-        if (field == KeyboardTestActivity.FIELD_WEB_PAGE) return
-        val pkg = context.packageName
-        val end = System.currentTimeMillis() + 20000
-        while (System.currentTimeMillis() < end) {
-            device.findObject(By.desc("smoke-field"))?.click()
-            if (device.wait(Until.findObject(By.res(pkg, "sk_voice_key")), 1500) != null
-                && LatinIME.instanceForTest != null) return
-        }
-        throw AssertionError("keyboard did not open for $field")
+        SmokeDevice.openKeyboard(device, field, waitForKey = field != KeyboardTestActivity.FIELD_WEB_PAGE)
     }
 
     private fun shot(name: String) {

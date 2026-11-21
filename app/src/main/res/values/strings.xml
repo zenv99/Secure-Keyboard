@@ -243,19 +243,20 @@
     <!-- "delete_swipe" option to delete entire words by swiping. -->
     <string name="delete_swipe_words">Words</string>
     <!-- Preferences item and dialog title for backup and restore -->
-    <string name="backup_restore_title">Backup and restore</string>
+    <string name="backup_restore_title">Save a copy</string>
+    <string name="save_copy_summary">Words you type, shortcuts, the + menu, and settings. A file you choose on this phone. Nothing is uploaded.</string>
     <!-- Message for backup and restore dialog -->
-    <string name="backup_restore_message">Save or load from file. Warning: restore will overwrite existing data</string>
+    <string name="backup_restore_message">Saves the words you have typed, your personal dictionary, text shortcuts, the + menu, and every setting. Loading a copy replaces what is on this phone. Nothing is uploaded.</string>
     <!-- Error message for backup -->
     <string name="backup_error">Backup error: %s</string>
     <!-- Error message for restore, %s is replaced by the error message -->
     <string name="restore_error">Error restoring the backup: %s</string>
     <!-- backup button -->
-    <string name="button_backup">Backup</string>
+    <string name="button_backup">Save</string>
     <!-- restore button -->
-    <string name="button_restore">Restore</string>
+    <string name="button_restore">Load</string>
     <!-- Message when backup is restored successfully -->
-    <string name="backup_restored">Backup restored</string>
+    <string name="backup_restored">Copy loaded</string>
     <!-- Preferences item for format for timestamp keycode -->
     <string name="timestamp_format_title">Format for timestamp key</string>
     <!-- Message in preferences how to get timestamp key -->

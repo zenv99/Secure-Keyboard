@@ -100,20 +100,7 @@ class DictationHoldTest {
     private fun open(field: String) {
         LatinIME.hideRequestsForTest = 0
         LatinIME.hideWindowsForTest = 0
-        val context = instrumentation.targetContext
-        val intent = Intent().apply {
-            component = ComponentName(context.packageName, KeyboardTestActivity::class.java.name)
-            putExtra(KeyboardTestActivity.EXTRA_FIELD, field)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        }
-        instrumentation.startActivitySync(intent)
-        val pkg = context.packageName
-        val end = System.currentTimeMillis() + 20000
-        while (System.currentTimeMillis() < end) {
-            device.findObject(By.desc("smoke-field"))?.click()
-            if (device.wait(Until.findObject(By.res(pkg, "sk_voice_key")), 1500) != null) return
-        }
-        fail("keyboard did not open")
+        SmokeDevice.openKeyboard(device, field)
     }
 
     private var downAt = 0L
