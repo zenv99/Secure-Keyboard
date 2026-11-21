@@ -108,12 +108,12 @@ jobs:
             export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
             export SK_KEYSTORE_PASSWORD="$PW"
             export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-            # Published v1.0.6 is versionCode 4434. Stay above it.
-            if [ "$SK_VERSION_CODE" -le 4434 ]; then
-              export SK_VERSION_CODE=4435
+            # Published v1.0.7 is versionCode 4459. Stay above it.
+            if [ "$SK_VERSION_CODE" -le 4459 ]; then
+              export SK_VERSION_CODE=4460
             fi
-            # New release. Do not replace v1.0.6 or any older release.
-            export SK_VERSION_NAME="1.0.7"
+            # New release. Do not replace v1.0.7 or any older release.
+            export SK_VERSION_NAME="1.0.8"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -263,14 +263,40 @@ jobs:
           export GH_REPO="$GITHUB_REPOSITORY"
           cp apk/*.apk release/SecureKeyboard.apk
           VERSION_NAME="$(tr -d '[:space:]' < buildinfo/version_name || true)"
-          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ]; then
+          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ]; then
             TAG="v${VERSION_NAME}"
           else
             TAG="v1.0.${GITHUB_RUN_NUMBER}"
           fi
           cp release/SecureKeyboard.apk "release/SecureKeyboard-${TAG}.apk"
           (cd release && sha256sum "SecureKeyboard-${TAG}.apk" > SHA256SUMS.txt)
-          if [ "$TAG" = "v1.0.7" ]; then
+          if [ "$TAG" = "v1.0.8" ]; then
+            cat > release/notes.md <<EOF
+          Secure Keyboard v1.0.8 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
+
+          What changed
+          - Short common words with one or two nearby slips are corrected, including "tyies" to "types", "tgus" to "this", and "om" to "on". Run-on words are split. On 320 real-style messages: 1224 of 1261 typos corrected (97.1%), 0 false corrections, p50 0.062 ms, p95 0.141 ms.
+          - Slang and texting words are left as typed. A word you type and keep is learned on the first use, still there after a restart, and not corrected again. Password fields are not learned. The existing wipe clears it.
+          - The English dictionaries are HeliBoard's experimental AOSP builds, with next-word data. Their word lists are Creative Commons Attribution 4.0.
+          - A tap on the half of the period key nearest the space bar is a space. The outer half is still a period.
+          - A clipboard chip, clipboard history, the toolbar, suggestions, emoji, and one-handed mode do not push, hide, shrink, or cover the big button.
+          - The big button sends wherever the field has a send path: the declared Send, Go, or Search action, then Enter or Ctrl+Enter when the app declares none. The keyboard stays open. It does not insert a leftover newline.
+          - An update keeps learned words, history, the personal dictionary, text shortcuts, settings, and the (+) menu. Save a copy writes them to a file you choose. Load puts them back. Nothing is uploaded. Android backup stays off.
+
+          Limits
+          - X's Post button is not an IME action on a default multiline compose or reply field. The keyboard tries Send and Enter and will not leave a newline, but it cannot press Post.
+          - WhatsApp's own voice-note button hides the keyboard. If that same text field comes back, the keyboard asks to be shown. If WhatsApp never returns focus, no keyboard can show itself.
+          - Gmail, K-9, and a web form's submit control are buttons in the app, not IME actions.
+
+          License
+          Secure Keyboard is free software under the GNU General Public License v3.0. It is a modified version of HeliBoard (copyright Helium314 and contributors), which is based on OpenBoard and the Android Open Source Keyboard (Apache License 2.0). The English dictionary word lists are HeliBoard's experimental AOSP builds, Creative Commons Attribution 4.0. This is not the official HeliBoard.
+
+          Signing certificate SHA-256
+          33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4
+
+          Install: download SecureKeyboard-v1.0.8.apk, then enable Secure Keyboard in Settings > System > Keyboard. Check the file against SHA256SUMS.txt before installing.
+          EOF
+          elif [ "$TAG" = "v1.0.7" ]; then
             cat > release/notes.md <<EOF
           Secure Keyboard v1.0.7 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
 
@@ -453,7 +479,7 @@ jobs:
             exit 0
           fi
           # v1.0.6 is a full release. Older tags stay as they are and are never replaced.
-          if [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
+          if [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
             gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
               --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
           else
