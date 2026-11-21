@@ -93,11 +93,8 @@ private object AppUpgrade {
         // picked up. Learned history, the personal dictionary, shortcuts, and settings
         // live elsewhere and are not in this directory. A file that is learned data is
         // kept even if it was copied into the cache.
-        DictionaryInfoUtils.getCacheDirectories(context).forEach { dir ->
-            for (file in dir.listFiles().orEmpty()) {
-                if (LearnedDataFiles.isReplaceableAssetCache(file.name)) file.delete()
-            }
-        }
+        // The cache can sit in either the default files dir or device-protected storage.
+        refreshExtractedDictionaries(context)
         if (oldVersion <= 1000) { // upgrade old custom layouts name
             val oldShiftSymbolsFile = getCustomLayoutFile("custom.shift_symbols", context)
             if (oldShiftSymbolsFile.exists()) {
@@ -752,6 +749,24 @@ private object AppUpgrade {
         upgradeToolbarPrefs(prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure
         prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }
+    }
+
+    private fun refreshExtractedDictionaries(context: Context) {
+        val roots = LinkedHashSet<File>()
+        context.filesDir?.let { roots.add(it) }
+        runCatching { DeviceProtectedUtils.getFilesDir(context) }.getOrNull()?.let { roots.add(it) }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            context.createDeviceProtectedStorageContext()?.filesDir?.let { roots.add(it) }
+        }
+        for (root in roots) {
+            val dicts = File(root, "dicts")
+            for (dir in dicts.listFiles().orEmpty()) {
+                if (!dir.isDirectory) continue
+                for (file in dir.listFiles().orEmpty()) {
+                    if (LearnedDataFiles.isReplaceableAssetCache(file.name)) file.delete()
+                }
+            }
+        }
     }
 
     // old variant for old folder structure
