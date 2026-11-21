@@ -39,6 +39,11 @@ HeliBoard
   score (a near-key slip costs less than a far one; the previous word can prefer
   there over their). FlorisBoard can use Presage as a language model; that library
   is not included, so the on-device table stays a few dozen common pairs.
+  The English main dictionaries are HeliBoard's experimental AOSP builds
+  (main_en_us__experimental and main_en_gb__experimental), which include next-word
+  data. HeliBoard lists their word lists as Creative Commons Attribution 4.0.
+  That license is compatible with the GPL when the dictionaries stay credited.
+  https://codeberg.org/Helium314/aosp-dictionaries
 
 OpenBoard and the Android Open Source LatinIME
   Copyright The Android Open Source Project

@@ -159,7 +159,7 @@ object ProximityAutocorrect {
         touches: Array<FloatArray?>? = null,
         centreOf: ((Char) -> FloatArray?)? = null,
     ): String? {
-        if (kept || AutocorrectPolicy.isLiteralToken(typed) || isMixedCase(typed)) return null
+        if (kept || SlangWords.isSlang(typed) || AutocorrectPolicy.isLiteralToken(typed) || isMixedCase(typed)) return null
         val typedLetters = AutocorrectPolicy.lettersOf(typed)
         // A lone "i" is the pronoun. Mixed forms such as "iPhone" already returned above.
         if (typedLetters == "i" && typed.length == 1) return if (typed == "I") null else "I"

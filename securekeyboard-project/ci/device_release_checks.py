@@ -650,8 +650,108 @@ def chrome_checks() -> None:
         server.terminate()
 
 
+def app_uid() -> str:
+    root()
+    uid = adb("shell", "stat", "-c", "%u", f"/data/user_de/0/{PKG}", check=False).strip()
+    if not uid.isdigit():
+        uid = adb("shell", "stat", "-c", "%u", f"/data/data/{PKG}", check=False).strip()
+    if not uid.isdigit():
+        raise RuntimeError("app uid was not created")
+    return uid
+
+
+def write_private_file(rel: str, content: str) -> str:
+    """Write a file the way the app stores it, owned by the app, under device-protected storage."""
+    target = f"/data/user_de/0/{PKG}/{rel}"
+    local = Path("/tmp/sk-private.txt")
+    local.write_text(content)
+    parent = target.rsplit("/", 1)[0]
+    adb("shell", "mkdir", "-p", parent)
+    adb("push", str(local), target)
+    uid = app_uid()
+    adb("shell", "chown", f"{uid}:{uid}", target)
+    adb("shell", "chmod", "660", target)
+    return target
+
+
+def read_private(rel: str) -> str:
+    return adb("shell", "cat", f"/data/user_de/0/{PKG}/{rel}", check=False)
+
+
+def learned_data_survives_v107() -> None:
+    """Install the published v1.0.7, store learned data, update with adb install -r, and read it back.
+
+    The new APK is signed with the same key and has a higher versionCode. A missing file fails the job.
+    """
+    adb("uninstall", PKG + ".debug", check=False)
+    adb("uninstall", PKG, check=False)
+    install("release-apks/SecureKeyboard-v1.0.7.apk")
+    enable_keyboard()
+    if version_code() != "4459":
+        raise RuntimeError(f"v1.0.7 should be versionCode 4459, got {version_code()}")
+    run_upgrade()
+    adb("shell", "am", "force-stop", PKG)
+    time.sleep(1)
+    custom = "EMOJI:true|TEXT_REPLACEMENT:true|SETTINGS:true|CLIPBOARD:false"
+    write_toolbar(custom, PREFS)
+    # write_toolbar pins version_code to 4434. This install is v1.0.7, so the upgrade must see 4459.
+    xml = Path("/tmp/sk-prefs.xml").read_text()
+    xml = xml.replace('value="4434"', 'value="4459"', 1)
+    Path("/tmp/sk-prefs.xml").write_text(xml)
+    adb("push", "/tmp/sk-prefs.xml", PREFS)
+    uid = app_uid()
+    adb("shell", "chown", f"{uid}:{uid}", PREFS)
+    adb("shell", "chmod", "660", PREFS)
+    shortcut = "v1\nomw\tOn my way\n"
+    learned = "zqkeep\n"
+    fast = "zqkeep\t1\n"
+    bigram = "zqkeep\tword\n"
+    history = "HISTORYKEEP\n"
+    personal = "KEEPUSER\n"
+    old_main = "OLDMAIN\n"
+    write_private_file("files/text_replacements.txt", shortcut)
+    write_private_file("files/accepted_typed_words.txt", learned)
+    write_private_file("files/learned_words.txt", fast)
+    write_private_file("files/learned_bigrams.txt", bigram)
+    write_private_file("files/UserHistoryDictionary.en-US.dict", history)
+    write_private_file("files/dicts/en_US/user.dict", personal)
+    write_private_file("files/dicts/en_US/main.dict", old_main)
+    install("release-apks/sk-4460.apk")
+    if version_code() != "4460":
+        raise RuntimeError(f"update should be versionCode 4460, got {version_code()}")
+    # Package update itself must not clear private files.
+    if "HISTORYKEEP" not in read_private("files/UserHistoryDictionary.en-US.dict"):
+        raise RuntimeError("install -r removed the user history file")
+    run_upgrade()
+    adb("shell", "am", "force-stop", PKG)
+    time.sleep(1)
+    checks = {
+        "files/text_replacements.txt": "omw",
+        "files/accepted_typed_words.txt": "zqkeep",
+        "files/learned_words.txt": "zqkeep",
+        "files/learned_bigrams.txt": "word",
+        "files/dicts/en_US/user.dict": "KEEPUSER",
+    }
+    for rel, needle in checks.items():
+        body = read_private(rel)
+        if needle not in body:
+            raise RuntimeError(f"update lost {rel}: {body[:200]}")
+    main_body = read_private("files/dicts/en_US/main.dict")
+    if "OLDMAIN" in main_body:
+        raise RuntimeError("update kept the old extracted main dictionary")
+    toolbar = read_toolbar()
+    enabled = enabled_keys(toolbar)
+    if enabled[:3] != ["EMOJI", "TEXT_REPLACEMENT", "SETTINGS"]:
+        raise RuntimeError(f"plus menu changed across the update: {toolbar}")
+    history_after = read_private("files/UserHistoryDictionary.en-US.dict")
+    if history_after.strip() == "" or "No such file" in history_after:
+        raise RuntimeError(f"user history file is gone after the update: {history_after[:200]}")
+    print("learned data survived the update from 4459 to", version_code())
+
+
 def main() -> None:
     upgrade_checks()
+    learned_data_survives_v107()
     chrome_checks()
     print("device release checks passed")
 

@@ -89,11 +89,13 @@ private object AppUpgrade {
             prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }
             return
         }
-        // clear extracted dictionaries, in case updated version contains newer ones
-        DictionaryInfoUtils.getCacheDirectories(context).forEach {
-            for (file in it.listFiles()!!) {
-                if (!file.name.endsWith(DictionaryInfoUtils.USER_DICTIONARY_SUFFIX))
-                    file.delete()
+        // Replace only the extracted asset dictionary, so a newer main dictionary is
+        // picked up. Learned history, the personal dictionary, shortcuts, and settings
+        // live elsewhere and are not in this directory. A file that is learned data is
+        // kept even if it was copied into the cache.
+        DictionaryInfoUtils.getCacheDirectories(context).forEach { dir ->
+            for (file in dir.listFiles().orEmpty()) {
+                if (LearnedDataFiles.isReplaceableAssetCache(file.name)) file.delete()
             }
         }
         if (oldVersion <= 1000) { // upgrade old custom layouts name

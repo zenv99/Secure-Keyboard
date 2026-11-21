@@ -3,7 +3,7 @@ name: Secure Keyboard quality gates
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421']
+    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421']
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
@@ -189,7 +189,7 @@ jobs:
         env:
           ALLOW_UNPINNED: '0'
         run: bash securekeyboard-project/ci/fetch_model.sh
-      - name: Build signed updates and download v1.0.6
+      - name: Build signed updates and download v1.0.6 and v1.0.7
         env:
           SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
           SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}

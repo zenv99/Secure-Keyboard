@@ -30,6 +30,7 @@ class App : Application() {
         val ctx: Context = this
         TextReplacements.ensureLoaded(ctx)
         AcceptedTypedWords.ensureLoaded(ctx.filesDir)
+        helium314.keyboard.latin.autocorrect.LearnedWords.ensureLoaded(ctx.filesDir)
         DebugFlags.init(this) // needed by several other inits, so do it first
 
         val scope = CoroutineScope(Dispatchers.Default)
