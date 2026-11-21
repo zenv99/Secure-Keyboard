@@ -52,11 +52,21 @@ import kotlin.collections.component1
 import kotlin.collections.component2
 import kotlin.collections.set
 
+fun installedVersionCode(context: Context): Int = try {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt()
+    else @Suppress("DEPRECATION") info.versionCode
+} catch (_: Throwable) {
+    BuildConfig.VERSION_CODE
+}
+
 fun checkVersionUpgrade(context: Context) {
     val prefs = context.prefs()
     val oldVersion = prefs.getInt(Settings.PREF_VERSION_CODE, 0)
-    if (oldVersion != BuildConfig.VERSION_CODE)
-        AppUpgrade.onUpgrade(context)
+    // The installed package version, not a possibly stale BuildConfig constant.
+    val current = installedVersionCode(context)
+    if (oldVersion != current)
+        AppUpgrade.onUpgrade(context, current)
 }
 
 fun transferOldPinnedClips(context: Context) {
@@ -81,12 +91,12 @@ fun transferOldPinnedClips(context: Context) {
 }
 
 private object AppUpgrade {
-    fun onUpgrade(context: Context) {
+    fun onUpgrade(context: Context, newVersion: Int) {
         val prefs = context.prefs()
         val oldVersion = prefs.getInt(Settings.PREF_VERSION_CODE, 0)
         if (oldVersion == 0) {
             // fresh install -> no need to upgrade, as this does things like keeping old defaults which is on wanted on actual upgrade
-            prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }
+            prefs.edit(commit = true) { putInt(Settings.PREF_VERSION_CODE, newVersion) }
             return
         }
         // Replace only the extracted asset dictionary, so a newer main dictionary is
@@ -748,7 +758,7 @@ private object AppUpgrade {
         }
         upgradeToolbarPrefs(prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure
-        prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }
+        prefs.edit(commit = true) { putInt(Settings.PREF_VERSION_CODE, newVersion) }
     }
 
     private fun refreshExtractedDictionaries(context: Context) {
