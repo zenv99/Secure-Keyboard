@@ -771,8 +771,13 @@ def learned_data_survives_v107() -> None:
         if needle not in body:
             raise RuntimeError(f"update lost {rel}: {body[:200]}")
     if "OLDMAIN" in main_body:
-        listing = adb("shell", "ls", "-ldZ", f"/data/user_de/0/{PKG}/files", f"/data/user_de/0/{PKG}/files/dicts", f"/data/user_de/0/{PKG}/files/dicts/en_US", check=False)
-        raise RuntimeError(f"update kept the old extracted main dictionary\n{listing}")
+        listing = adb("shell", "ls", "-lZ", f"/data/user_de/0/{PKG}/files/dicts/en_US", check=False)
+        log = adb("shell", "logcat", "-d", "-t", "200", "-s", "AppUpgrade:I", "AndroidRuntime:E", check=False)
+        prefs = adb("shell", "cat", PREFS, check=False)
+        raise RuntimeError(
+            "update kept the old extracted main dictionary\n"
+            + listing + "\n--- prefs ---\n" + prefs[-500:] + "\n--- log ---\n" + log[-2000:]
+        )
     toolbar = read_toolbar()
     enabled = enabled_keys(toolbar)
     if enabled[:3] != ["EMOJI", "TEXT_REPLACEMENT", "SETTINGS"]:

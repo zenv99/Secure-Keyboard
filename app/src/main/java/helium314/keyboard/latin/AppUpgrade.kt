@@ -760,10 +760,13 @@ private object AppUpgrade {
         }
         for (root in roots) {
             val dicts = File(root, "dicts")
+            Log.i("AppUpgrade", "dictionary cache " + dicts.absolutePath + " exists=" + dicts.isDirectory)
             for (dir in dicts.listFiles().orEmpty()) {
                 if (!dir.isDirectory) continue
                 for (file in dir.listFiles().orEmpty()) {
-                    if (LearnedDataFiles.isReplaceableAssetCache(file.name)) file.delete()
+                    if (!LearnedDataFiles.isReplaceableAssetCache(file.name)) continue
+                    val deleted = file.delete()
+                    Log.i("AppUpgrade", "replace " + file.absolutePath + " deleted=" + deleted)
                 }
             }
         }
