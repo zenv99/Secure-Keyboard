@@ -109,6 +109,15 @@ public class KeyDetector {
                 primaryKey = key;
             }
         }
+        // The period key sits against the space bar. A tap on its space-bar side is a space,
+        // not a period or the colon a long-press of that key would insert.
+        if (primaryKey != null && primaryKey.getCode() == helium314.keyboard.latin.common.Constants.CODE_PERIOD) {
+            final Key space = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+            if (space != null && SpaceBarHit.prefersSpace(
+                    touchX, primaryKey.getHitBox().left, primaryKey.getHitBox().right)) {
+                primaryKey = space;
+            }
+        }
         return primaryKey;
     }
 }

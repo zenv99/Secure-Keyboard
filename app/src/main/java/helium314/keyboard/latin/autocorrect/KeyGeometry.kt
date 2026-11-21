@@ -25,6 +25,14 @@ object KeyGeometry {
         }
     }
 
+    fun sameRow(a: Char, b: Char): Boolean {
+        val ca = baseLetter(a)
+        val cb = baseLetter(b)
+        val ra = rows.indexOfFirst { ca in it }
+        val rb = rows.indexOfFirst { cb in it }
+        return ra >= 0 && ra == rb
+    }
+
     fun qwertyDistance(a: Char, b: Char): Float {
         if (a == b) return 0f
         val pa = pos[baseLetter(a)] ?: return FAR

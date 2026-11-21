@@ -3,6 +3,10 @@ package helium314.keyboard.smoke
 
 import android.app.Activity
 import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Bundle
 import android.text.InputType
 import android.view.KeyEvent
@@ -168,6 +172,63 @@ world</textarea>
             setContentView(LinearLayout(this).apply { addView(field) })
         }
         instance = this
+    }
+
+    private var voiceNoteRunning = false
+    private val audioFocus = AudioManager.OnAudioFocusChangeListener { }
+    @Volatile var voiceNoteRecorded: Boolean = false
+
+    /**
+     * What WhatsApp does for its own mic, not ours: take the microphone, hide the keyboard,
+     * and drop focus. [endWhatsAppVoiceNote] gives the field back and restarts input.
+     * It does not call showSoftInput. The keyboard has to come back on its own.
+     */
+    fun beginWhatsAppVoiceNote() {
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        @Suppress("DEPRECATION")
+        audio.requestAudioFocus(audioFocus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        voiceNoteRunning = true
+        voiceNoteRecorded = false
+        Thread({
+            var rec: AudioRecord? = null
+            try {
+                val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                if (min > 0) {
+                    rec = AudioRecord(
+                        MediaRecorder.AudioSource.MIC, 16000,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min * 2,
+                    )
+                    if (rec.state == AudioRecord.STATE_INITIALIZED) {
+                        rec.startRecording()
+                        voiceNoteRecorded = rec.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                        val buf = ShortArray(1600)
+                        val end = System.currentTimeMillis() + 400
+                        while (voiceNoteRunning && System.currentTimeMillis() < end) rec.read(buf, 0, buf.size)
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { rec?.stop() } catch (_: Exception) { }
+                rec?.release()
+            }
+        }, "voice-note").start()
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(field.windowToken, 0)
+        field.isFocusable = false
+        field.isFocusableInTouchMode = false
+        field.clearFocus()
+    }
+
+    fun endWhatsAppVoiceNote() {
+        voiceNoteRunning = false
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        @Suppress("DEPRECATION")
+        audio.abandonAudioFocus(audioFocus)
+        field.isFocusable = true
+        field.isFocusableInTouchMode = true
+        field.requestFocus()
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.restartInput(field)
     }
 
     override fun onResume() {

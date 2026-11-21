@@ -492,6 +492,20 @@ class KeyboardSwitcher private constructor() {
 
     // TODO: Remove this method. Come up with a more comprehensive way to reset the keyboard layout
     // when a keyboard layout set doesn't get reloaded in LatinIME.onStartInputViewInternal().
+    /** Clipboard and emoji strips sit on top of the suggestion row. Leave the big button clear. */
+    private fun keepBigButtonClear(overlay: View) {
+        val strip = inputView?.suggestionStripView ?: return
+        val apply = {
+            val end = strip.reservedEndWidth()
+            val lp = overlay.layoutParams
+            if (lp is MarginLayoutParams && lp.marginEnd != end) {
+                lp.marginEnd = end
+                overlay.layoutParams = lp
+            }
+        }
+        overlay.post(apply)
+    }
+
     fun resetKeyboardStateToAlphabet() =
         state.onResetKeyboardStateToAlphabet(latinIME.currentAutoCapsState, latinIME.currentRecapitalizeState)
 
@@ -569,10 +583,11 @@ class KeyboardSwitcher private constructor() {
             inputView.wrapperView.isGone = false
             inputView.keyboardFrame.isGone = false
             inputView.keyboardView.isGone = true
-            inputView.suggestionStripView.isGone = true
+            inputView.suggestionStripView.isVisible = true
             inputView.stripContainer.isVisible = Settings.getValues().isSecondaryStripVisible
             inputView.clipboardStripScrollView.isGone = true
             inputView.emojiTabStrip.isGone = false
+            keepBigButtonClear(inputView.emojiTabStrip)
             clipboardHistory?.isGone = true
             inputView.emojiPalettesView.startEmojiPalettes(
                 inputView.keyboardView.keyVisualAttribute,
@@ -590,10 +605,11 @@ class KeyboardSwitcher private constructor() {
             inputView.keyboardFrame.isGone = false
             inputView.keyboardView.isGone = true
             inputView.emojiTabStrip.isGone = true
-            inputView.suggestionStripView.isGone = true
+            inputView.suggestionStripView.isVisible = true
             inputView.stripContainer.isVisible = Settings.getValues().isSecondaryStripVisible
             inputView.clipboardStripScrollView.post { inputView.clipboardStripScrollView.fullScroll(HorizontalScrollView.FOCUS_RIGHT) }
             inputView.clipboardStripScrollView.isGone = false
+            keepBigButtonClear(inputView.clipboardStripScrollView)
             emojiPalettes?.isGone = true
             inputView.clipboardHistoryView.startClipboardHistory(
                 latinIME.clipboardHistoryManager, inputView.keyboardView.keyVisualAttribute,
