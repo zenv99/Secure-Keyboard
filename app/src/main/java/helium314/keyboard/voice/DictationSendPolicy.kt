@@ -115,16 +115,12 @@ object DictationSendPolicy {
                 return steps
             }
         }
-        // The app asked for Send. AOSP performs that action and stops. Enter is not sent:
-        // on a multiline field it is a newline (X compose, reply, and DM when the key is Send).
-        if (declared == EditorInfo.IME_ACTION_SEND) {
+        // The app asked for Send. Perform it (AOSP). If the text does not change, Flutter
+        // returned true and ignored it, so the enter key is still tried. A newline-only
+        // result of that key is removed: that is the X multiline field.
+        if (declared == EditorInfo.IME_ACTION_SEND || declared == EditorInfo.IME_ACTION_DONE) {
             addAction(steps, EditorInfo.IME_ACTION_SEND)
-            return steps
-        }
-        // Done hides the IME. The button is Send, so Done is not performed and enter is not
-        // sent. A multiline Done field is the React Native default return key.
-        if (declared == EditorInfo.IME_ACTION_DONE) {
-            addAction(steps, EditorInfo.IME_ACTION_SEND)
+            addKeyFallbacks(steps, newline = false)
             return steps
         }
         // No declared action. TextView sets IME_FLAG_NO_ENTER_ACTION on every multiline field.
@@ -148,13 +144,11 @@ object DictationSendPolicy {
 
     /**
      * A true return is enough for Next, for a single-line Go or Search (the query stays),
-     * and for Send when the field itself declared Send (AOSP stops there). A Send this
-     * keyboard invented for a field with no action is not trusted: Flutter returns true
-     * and drops it, and Shopee is sent by the enter key instead.
+     * A Send is not trusted on a true return alone. Flutter returns true and drops the
+     * action, so the enter key still has to be tried. A text change is what stops the chain.
      */
     fun trustsTrueReturn(actionId: Int, inputType: Int): Boolean {
         if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_PREVIOUS) return true
-        if (actionId == EditorInfo.IME_ACTION_SEND) return true
         if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH) {
             return inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE == 0
         }

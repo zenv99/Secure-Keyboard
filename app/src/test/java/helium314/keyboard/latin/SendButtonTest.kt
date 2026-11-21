@@ -50,14 +50,15 @@ class SendButtonTest {
         assertEquals(hides, LatinIME.hideRequestsForTest)
     }
 
-    @Test fun declaredSendThatReturnsTrueDoesNotPressEnter() {
-        // AOSP stops after the action the field declared. Enter would be a newline.
+    @Test fun declaredSendThatLeavesTheTextTriesEnterAndDropsANewline() {
+        // Flutter returns true and ignores Send. The enter key is still tried. If that
+        // key only inserts a newline, the newline is removed and the keyboard stays up.
         ShadowInputMethodService.editorActionIgnoresText = true
         startField(whatsAppOptions(), chatInput())
         type("hello")
         latinIME.onSendKey()
         assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
-        assertEquals(0, ShadowInputMethodService.enterPresses)
+        assertEquals(1, ShadowInputMethodService.enterPresses)
         assertEquals("hello", ShadowInputMethodService.text)
         assertStillShown()
     }
@@ -84,7 +85,7 @@ class SendButtonTest {
             latinIME.onSendKey()
             if (action == EditorInfo.IME_ACTION_SEND) {
                 assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
-                assertEquals(0, ShadowInputMethodService.enterPresses)
+                assertEquals(1, ShadowInputMethodService.enterPresses)
                 assertEquals("hello", ShadowInputMethodService.text)
             } else {
                 // No declared action. The enter key is sent for Shopee. On this multiline
