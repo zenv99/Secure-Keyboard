@@ -682,10 +682,12 @@ def write_private_file(rel: str, content: str) -> str:
     uid = app_uid()
     # The app can only replace a cached dictionary when it can write the directory.
     # mkdir as root leaves the parents owned by root, and then delete() fails.
-    adb("shell", "chown", "-R", f"{uid}:{uid}", f"/data/user_de/0/{PKG}/files")
-    adb("shell", "chmod", "-R", "u+rwX", f"/data/user_de/0/{PKG}/files")
+    files = f"/data/user_de/0/{PKG}/files"
+    adb("shell", "chown", "-R", f"{uid}:{uid}", files)
+    adb("shell", "chmod", "-R", "u+rwX", files)
     # A directory created by root keeps the shell label, so the app cannot list or delete it.
-    adb("shell", "restorecon", "-R", f"/data/user_de/0/{PKG}/files", check=False)
+    adb("shell", "chcon", "-R", "u:object_r:app_data_file:s0", files, check=False)
+    adb("shell", "restorecon", "-R", files, check=False)
     adb("shell", "chmod", "660", target)
     return target
 
@@ -738,7 +740,13 @@ def learned_data_survives_v107() -> None:
     # Package update itself must not clear private files.
     if "HISTORYKEEP" not in read_private("files/UserHistoryDictionary.en-US.dict"):
         raise RuntimeError("install -r removed the user history file")
-    run_upgrade()
+    adb("shell", "am", "start", "-n", f"{PKG}/helium314.keyboard.settings.SettingsActivity")
+    main_body = "OLDMAIN"
+    for _ in range(20):
+        time.sleep(1)
+        main_body = read_private("files/dicts/en_US/main.dict")
+        if "OLDMAIN" not in main_body:
+            break
     adb("shell", "am", "force-stop", PKG)
     time.sleep(1)
     checks = {
@@ -752,9 +760,9 @@ def learned_data_survives_v107() -> None:
         body = read_private(rel)
         if needle not in body:
             raise RuntimeError(f"update lost {rel}: {body[:200]}")
-    main_body = read_private("files/dicts/en_US/main.dict")
     if "OLDMAIN" in main_body:
-        raise RuntimeError("update kept the old extracted main dictionary")
+        listing = adb("shell", "ls", "-ldZ", f"/data/user_de/0/{PKG}/files", f"/data/user_de/0/{PKG}/files/dicts", f"/data/user_de/0/{PKG}/files/dicts/en_US", check=False)
+        raise RuntimeError(f"update kept the old extracted main dictionary\n{listing}")
     toolbar = read_toolbar()
     enabled = enabled_keys(toolbar)
     if enabled[:3] != ["EMOJI", "TEXT_REPLACEMENT", "SETTINGS"]:
