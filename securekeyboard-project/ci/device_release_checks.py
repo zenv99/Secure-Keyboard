@@ -684,6 +684,8 @@ def write_private_file(rel: str, content: str) -> str:
     # mkdir as root leaves the parents owned by root, and then delete() fails.
     adb("shell", "chown", "-R", f"{uid}:{uid}", f"/data/user_de/0/{PKG}/files")
     adb("shell", "chmod", "-R", "u+rwX", f"/data/user_de/0/{PKG}/files")
+    # A directory created by root keeps the shell label, so the app cannot list or delete it.
+    adb("shell", "restorecon", "-R", f"/data/user_de/0/{PKG}/files", check=False)
     adb("shell", "chmod", "660", target)
     return target
 
