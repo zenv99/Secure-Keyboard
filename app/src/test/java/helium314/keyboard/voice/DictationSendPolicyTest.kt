@@ -100,17 +100,50 @@ class DictationSendPolicyTest {
         assertEquals(EditorInfo.IME_ACTION_SEARCH, DictationSendPolicy.actionId(EditorInfo.IME_ACTION_SEARCH, 0, true))
     }
 
-    @Test fun chatFieldsWithNoEnterFlagPlanSendThenEnter() {
-        val send = DictationSendPolicy.sendPlan(
-            EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-            0,
-            false,
+    @Test fun declaredSendDoesNotFallThroughToEnterOrANewline() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        assertEquals("declared-send", DictationSendPolicy.routeName(options, input, 0, false))
+        val send = DictationSendPolicy.sendPlan(options, input, 0, false)
+        assertEquals(EditorInfo.IME_ACTION_SEND, send.single().actionId)
+        assertTrue(send.none { it.isEnter || it.isNewline })
+    }
+
+    @Test fun xComposeAndReplyShareTheMultilineDefaultRoute() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        assertEquals("no-action-multiline", DictationSendPolicy.routeName(options, input, 0, false))
+        val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
+        assertEquals(EditorInfo.IME_ACTION_SEND, plan.first().actionId)
+        assertTrue(plan.any { it.isEnter })
+        assertTrue(plan.none { it.isNewline })
+        var text = "hello"
+        val events = mutableListOf<String>()
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_UNSPECIFIED,
+            snapshot = { text + "\u0001" },
+            performAction = { id -> events.add("action:$id"); false },
+            sendKey = { code ->
+                events.add("key:$code")
+                if (code == android.view.KeyEvent.KEYCODE_ENTER) text += "\n"
+                true
+            },
+            commitNewline = { events.add("newline"); text += "\n"; true },
+            undoNewline = { if (text.endsWith("\n")) text = text.dropLast(1) },
         )
-        assertEquals(EditorInfo.IME_ACTION_SEND, send[0].actionId)
-        assertTrue(send.any { it.isEnter })
-        assertTrue(send.any { it.isDpadCenter })
-        assertTrue(send.last().isNewline)
+        assertEquals("hello", text)
+        assertTrue(events.contains("key:${android.view.KeyEvent.KEYCODE_ENTER}"))
+        assertTrue(events.none { it == "newline" })
+    }
+
+    @Test fun doneMultilineIsSendAndDoesNotPressEnter() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        assertEquals("done-as-send", DictationSendPolicy.routeName(options, input, 0, false))
+        val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
+        assertEquals(EditorInfo.IME_ACTION_SEND, plan.single().actionId)
     }
 
     @Test fun shopeeStyleFieldIsSendAndDoesNotCommitANewlineFirst() {

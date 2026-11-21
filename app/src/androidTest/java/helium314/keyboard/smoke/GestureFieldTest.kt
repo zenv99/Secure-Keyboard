@@ -42,6 +42,7 @@ class GestureFieldTest {
         expect(KeyboardTestActivity.FIELD_WEB, EditorInfo.IME_ACTION_SEND, "hello")
         expect(KeyboardTestActivity.FIELD_X, EditorInfo.IME_ACTION_SEND, "hello")
         expect(KeyboardTestActivity.FIELD_X_REPLY, EditorInfo.IME_ACTION_SEND, "hello", dropSelection = true)
+        expect(KeyboardTestActivity.FIELD_X_DM, EditorInfo.IME_ACTION_SEND, "hello")
         expect(KeyboardTestActivity.FIELD_PASSWORD, EditorInfo.IME_ACTION_GO, "secret")
     }
 
@@ -148,6 +149,12 @@ class GestureFieldTest {
         println("GESTURE_FIELD $field actions=$actions shown=${shown(ime)}")
         assertEquals("$field", action, actions.firstOrNull())
         assertTrue("$field hid the keyboard", shown(ime))
+        if (field == KeyboardTestActivity.FIELD_X || field == KeyboardTestActivity.FIELD_X_REPLY) {
+            assertEquals("$field kept a newline", sample, text())
+        }
+        if (field == KeyboardTestActivity.FIELD_X_DM) {
+            assertEquals("$field did not post", "", text())
+        }
         close()
     }
 

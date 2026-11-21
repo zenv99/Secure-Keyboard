@@ -1350,6 +1350,9 @@ public class LatinIME extends InputMethodService implements
                         + " inputType=0x" + Integer.toHexString(ei.inputType)
                         + " noEnter=" + noEnter
                         + " multiline=" + multiline
+                        + " privateImeOptions=" + ei.privateImeOptions
+                        + " route=" + helium314.keyboard.voice.DictationSendPolicy.INSTANCE.routeName(
+                                ei.imeOptions, ei.inputType, ei.actionId, ei.actionLabel != null)
                         + " pkg=" + pkg);
         final java.util.List<helium314.keyboard.voice.DictationSendPolicy.SendStep> plan =
                 helium314.keyboard.voice.DictationSendPolicy.INSTANCE.sendPlan(
@@ -1361,7 +1364,12 @@ public class LatinIME extends InputMethodService implements
                 () -> fieldSnapshot(ic),
                 actionId -> ic.performEditorAction(actionId),
                 keyCode -> sendDownUp(ic, keyCode),
-                () -> ic.commitText("\n", 1));
+                () -> ic.commitText("\n", 1),
+                () -> {
+                    // The policy already checked that this enter key added only a newline.
+                    ic.deleteSurroundingText(1, 0);
+                    return kotlin.Unit.INSTANCE;
+                });
         updateVoiceKeyMode();
     }
 

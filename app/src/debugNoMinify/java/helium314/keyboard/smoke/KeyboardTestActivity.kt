@@ -68,9 +68,15 @@ class KeyboardTestActivity : Activity() {
                     imeOptions = EditorInfo.IME_ACTION_NEXT
                 }
                 FIELD_X, FIELD_X_REPLY -> {
-                    // X compose and reply are React Native text fields. Reply also drops the selection.
+                    // X 12.45.1 compose and reply use Compose KeyboardOptions. Multiline Default is
+                    // unspecified plus the no-enter flag, so the enter key is a newline.
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                    imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    imeOptions = EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                }
+                FIELD_X_DM -> {
+                    // X Chat sets ImeAction.Send. Compose does not add the no-enter flag for Send.
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 }
                 FIELD_WEB -> {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -97,6 +103,9 @@ class KeyboardTestActivity : Activity() {
             // and a Done action would hide the keyboard. The test checks the recorded id.
             setOnEditorActionListener { _, actionId, _ ->
                 editorActions.add(actionId)
+                if (intent.getStringExtra(EXTRA_FIELD) == FIELD_X_DM && actionId == EditorInfo.IME_ACTION_SEND) {
+                    setText("")
+                }
                 true
             }
         }
@@ -197,6 +206,7 @@ world</textarea>
         const val FIELD_WEB = "web"
         const val FIELD_X = "x"
         const val FIELD_X_REPLY = "x-reply"
+        const val FIELD_X_DM = "x-dm"
         const val FIELD_SINGLE = "single"
         const val FIELD_MULTI = "multi"
         const val FIELD_FLUTTER = "flutter"
