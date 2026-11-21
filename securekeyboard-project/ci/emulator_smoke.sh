@@ -2,6 +2,10 @@
 # Runs inside the emulator: installs the debug keyboard, makes it the active keyboard, runs the smoke tests.
 set -euo pipefail
 PKG=app.securekeyboard.keyboard.debug
+# A cached emulator image can still have the release package. Its provider
+# authority clashes with the debug package, so the debug install is refused.
+adb shell pm uninstall app.securekeyboard.keyboard >/dev/null 2>&1 || true
+adb shell pm uninstall "$PKG" >/dev/null 2>&1 || true
 ./gradlew --no-daemon :app:installDebugNoMinify
 IME="$(adb shell ime list -a -s | tr -d '\r' | grep "$PKG" | head -1)"
 echo "IME: $IME"
