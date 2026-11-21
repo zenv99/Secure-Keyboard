@@ -47,9 +47,20 @@ def shot(name: str) -> None:
 
 
 def dump() -> ET.Element:
-    adb("shell", "uiautomator", "dump", "/sdcard/uidump.xml")
-    xml = subprocess.check_output(["adb", "exec-out", "cat", "/sdcard/uidump.xml"])
-    return ET.fromstring(xml)
+    last = ""
+    for _ in range(3):
+        result = subprocess.run(
+            ["adb", "shell", "uiautomator", "dump", "/sdcard/uidump.xml"],
+            text=True, capture_output=True,
+        )
+        blob = (result.stdout or "") + (result.stderr or "")
+        # uiautomator prints "UI hierchary dumped to" and sometimes exits non-zero anyway.
+        if result.returncode == 0 or "dumped to" in blob:
+            xml = subprocess.check_output(["adb", "exec-out", "cat", "/sdcard/uidump.xml"])
+            return ET.fromstring(xml)
+        last = blob
+        time.sleep(0.6)
+    raise RuntimeError(f"uiautomator dump failed: {last}")
 
 
 def nodes(root: ET.Element):

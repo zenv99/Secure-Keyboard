@@ -50,17 +50,32 @@ class SendButtonTest {
         assertEquals(hides, LatinIME.hideRequestsForTest)
     }
 
-    @Test fun trueReturnThatLeavesTheTextStillPressesEnter() {
+    @Test fun declaredSendThatLeavesTheTextTriesEnterAndDropsANewline() {
+        // Flutter returns true and ignores Send. The enter key is still tried. If that
+        // key only inserts a newline, the newline is removed and the keyboard stays up.
         ShadowInputMethodService.editorActionIgnoresText = true
         startField(whatsAppOptions(), chatInput())
         type("hello")
         latinIME.onSendKey()
         assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
         assertTrue(ShadowInputMethodService.enterPresses >= 1)
+        assertEquals("hello", ShadowInputMethodService.text)
         assertStillShown()
     }
 
-    @Test fun ignoredSendFallsBackToEnterOnAWhatsAppField() {
+    @Test fun xComposeEnterThatOnlyAddsANewlineIsRemoved() {
+        // Compose Default multiline: unspecified action, no-enter flag. Enter inserts a newline.
+        val x = EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        ShadowInputMethodService.editorActionHandled = false
+        startField(x, chatInput())
+        type("hello")
+        latinIME.onSendKey()
+        assertEquals("hello", ShadowInputMethodService.text)
+        assertTrue(ShadowInputMethodService.enterPresses >= 1)
+        assertStillShown()
+    }
+
+    @Test fun ignoredSendFallsBackToEnterOnlyWhenTheFieldDeclaredNoAction() {
         for (action in listOf(EditorInfo.IME_ACTION_NONE, EditorInfo.IME_ACTION_UNSPECIFIED, EditorInfo.IME_ACTION_SEND)) {
             ShadowInputMethodService.reset()
             LatinIME.hideRequestsForTest = 0
@@ -68,12 +83,17 @@ class SendButtonTest {
             startField(action or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chatInput())
             type("hello")
             latinIME.onSendKey()
-            // A field with no action tries Search, then the enter key. The enter key changes
-            // the text, so Done, which would hide the keyboard, is not reached.
-            val expectedLast = if (action == EditorInfo.IME_ACTION_SEND) EditorInfo.IME_ACTION_SEND
-                else EditorInfo.IME_ACTION_SEARCH
-            assertEquals(expectedLast, ShadowInputMethodService.lastEditorAction)
-            assertEquals(1, ShadowInputMethodService.enterPresses)
+            if (action == EditorInfo.IME_ACTION_SEND) {
+                assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
+                assertTrue(ShadowInputMethodService.enterPresses >= 1)
+                assertEquals("hello", ShadowInputMethodService.text)
+            } else {
+                // No declared action. The enter key is sent for Shopee. On this multiline
+                // field it only added a newline, so that newline is removed.
+                assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
+                assertTrue(ShadowInputMethodService.enterPresses >= 1)
+                assertEquals("hello", ShadowInputMethodService.text)
+            }
             assertStillShown()
         }
     }
