@@ -138,22 +138,7 @@ class AutocorrectSmokeTest {
     private fun ime(): LatinIME = LatinIME.instanceForTest ?: throw AssertionError("keyboard was not created")
 
     private fun open(field: String) {
-        KeyboardTestActivity.instance?.finish()
-        val context = instrumentation.targetContext
-        val intent = Intent().apply {
-            component = ComponentName(context.packageName, KeyboardTestActivity::class.java.name)
-            putExtra(KeyboardTestActivity.EXTRA_FIELD, field)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        }
-        instrumentation.startActivitySync(intent)
-        val pkg = context.packageName
-        val end = System.currentTimeMillis() + 20000
-        while (System.currentTimeMillis() < end) {
-            device.findObject(By.desc("smoke-field"))?.click()
-            if (device.wait(Until.findObject(By.res(pkg, "sk_voice_key")), 1500) != null
-                && LatinIME.instanceForTest != null) return
-        }
-        throw AssertionError("keyboard did not open for $field")
+        SmokeDevice.openKeyboard(device, field)
     }
 
     companion object {

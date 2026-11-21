@@ -85,21 +85,6 @@ class BigButtonClipboardTest {
     }
 
     private fun open() {
-        KeyboardTestActivity.instance?.finish()
-        val context = instrumentation.targetContext
-        val intent = Intent().apply {
-            component = ComponentName(context.packageName, KeyboardTestActivity::class.java.name)
-            putExtra(KeyboardTestActivity.EXTRA_FIELD, KeyboardTestActivity.FIELD_WHATSAPP)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        }
-        instrumentation.startActivitySync(intent)
-        val pkg = context.packageName
-        val end = System.currentTimeMillis() + 20000
-        while (System.currentTimeMillis() < end) {
-            device.findObject(By.desc("smoke-field"))?.click()
-            if (device.wait(Until.findObject(By.res(pkg, "sk_voice_key")), 1500) != null
-                && LatinIME.instanceForTest != null) return
-        }
-        throw AssertionError("keyboard did not open")
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
     }
 }

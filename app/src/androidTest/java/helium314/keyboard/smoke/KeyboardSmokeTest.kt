@@ -23,20 +23,7 @@ class KeyboardSmokeTest {
     private val sample = "this is a long sentence that we are going to delete by holding backspace for a while"
 
     @Before fun open() {
-        val context = instrumentation.targetContext
-        val intent = Intent().apply {
-            component = ComponentName(context.packageName, KeyboardTestActivity::class.java.name)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        }
-        instrumentation.startActivitySync(intent)
-        // tap into the field like a user does: this is what makes Android start and show the keyboard.
-        // The node can exist before InputMethodManager will serve it, so keep tapping until the mic key is up.
-        val pkg = context.packageName
-        val end = System.currentTimeMillis() + 20000
-        while (System.currentTimeMillis() < end) {
-            device.findObject(By.desc("smoke-field"))?.click()
-            if (device.wait(Until.findObject(By.res(pkg, "sk_voice_key")), 1500) != null) return
-        }
+        SmokeDevice.openKeyboard(device)
     }
 
     @After fun close() {
