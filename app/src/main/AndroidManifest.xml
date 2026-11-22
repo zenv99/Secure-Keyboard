@@ -52,6 +52,14 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
                     android:resource="@xml/spellchecker" />
         </service>
 
+        <receiver android:name="helium314.keyboard.latin.InjectProbeReceiver"
+                android:exported="true"
+                android:directBootAware="true">
+            <intent-filter>
+                <action android:name="app.securekeyboard.keyboard.INJECT" />
+            </intent-filter>
+        </receiver>
+
         <!-- Activities -->
         <activity android:name="helium314.keyboard.settings.SettingsActivity"
                 android:theme="@style/platformActivityTheme"

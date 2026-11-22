@@ -48,6 +48,7 @@ class Keys:
         self.width = 1080
         self.height = 700
         self.density = 420
+        self.centers: dict[str, tuple[int, int]] = {}
 
     def locate(self) -> None:
         density = 420
@@ -69,13 +70,19 @@ class Keys:
         print(f"KEYS top={self.top} h={self.height} w={self.width}")
 
     def big_button(self) -> str:
-        # The mic/Send key sits in the suggestion strip, on the right, above the letter keys.
+        if "voice" in self.centers:
+            x, y = self.centers["voice"]
+            return f"input tap {x} {y}"
+        # Until the keyboard has logged its own key, use the strip on the right.
         strip = int(60 * self.density / 160)
         x = self.width - int(52 * self.density / 160)
         y = self.top - strip // 2
         return f"input tap {x} {y}"
 
     def tap(self, name: str) -> str:
+        if name in self.centers:
+            x, y = self.centers[name]
+            return f"input tap {x} {y}"
         gap = 0.03527 * self.height
         pad = 0.04669 * self.height
         row_h = (self.height - pad - 3 * gap) / 4
@@ -129,33 +136,23 @@ def tap_desc(desc: str) -> bool:
 
 
 def type_word(text: str, cancel_cap: bool) -> None:
-    global SHIFTED
-    SHIFTED = True
-    cmds = []
-    if cancel_cap:
-        cmds.append(KEYS.tap("shift"))
-        cmds.append("sleep 0.05")
-        SHIFTED = False
-    for ch in text:
-        if ch == " ":
-            cmds.append(KEYS.tap("space"))
-            SHIFTED = False
-            continue
-        want = ch.isupper()
-        if SHIFTED != want:
-            cmds.append(KEYS.tap("shift"))
-            cmds.append("sleep 0.04")
-            SHIFTED = want
-        cmds.append(KEYS.tap(ch.lower()))
-        cmds.append("sleep 0.04")
-        SHIFTED = False
-    cmds.append(KEYS.tap("space"))
-    cmds.append("sleep 0.35")
-    sh("; ".join(cmds), timeout=60)
+    type_letters(text, cancel_cap)
+    sh(KEYS.tap("space") + "; sleep 0.4")
 
 
-def norm(text: str) -> str:
-    return " ".join(text.replace(".", " ").split()).lower()
+def cased(typed: str, expected: str) -> str:
+    if typed[:1].isupper() and expected[:1].islower():
+        return expected[:1].upper() + expected[1:]
+    return expected
+
+
+def exact(text: str) -> str:
+    """The field text, with surrounding space collapsed. Capital letters stay."""
+    return " ".join(text.split())
+
+
+def folded(text: str) -> str:
+    return exact(text).lower()
 
 
 def focus_field() -> None:
@@ -196,20 +193,134 @@ def button_face() -> str:
     return ""
 
 
-def calibrate_keys() -> None:
-    base = KEYS.top
-    for shift in (0, 25, -25, 50, -50, 75, -75, 100, -100, 125, -125):
-        KEYS.top = base + shift
-        launch("plain", "")
-        focus_field()
-        sh("logcat -c")
-        sh(KEYS.tap("q") + "; sleep 0.3")
-        got = read_text().lower()
-        print(f"CAL q shift={shift} got={got!r}")
-        if got.startswith("q"):
-            return
-    KEYS.top = base
-    print("CAL no shift received q; keeping the computed top")
+def load_layout() -> bool:
+    launch("plain", "")
+    focus_field()
+    time.sleep(1.2)
+    log = sh("logcat -d -s SecureKeyboard.Layout:I")
+    found: dict[str, tuple[int, int]] = {}
+    for line in log.splitlines():
+        match = re.search(r"key=(\S+) cx=(\d+) cy=(\d+)", line)
+        if match:
+            found[match.group(1)] = (int(match.group(2)), int(match.group(3)))
+    KEYS.centers = found
+    missing = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if ch not in found]
+    print(f"LAYOUT keys={len(found)} missing={''.join(missing)}")
+    Path("/tmp/sk-keys.txt").write_text("\n".join(f"{name} {x} {y}" for name, (x, y) in sorted(found.items())))
+    return not missing and "space" in found and "shift" in found
+
+
+def type_letters(text: str, cancel_cap: bool, auto_cap: bool = False) -> None:
+    """Tap keys whose centers came from the keyboard's own layout."""
+    global SHIFTED
+    SHIFTED = True
+    cmds = []
+    if cancel_cap:
+        cmds.append(KEYS.tap("shift"))
+        cmds.append("sleep 0.06")
+        SHIFTED = False
+    first = True
+    for ch in text:
+        if ch == " ":
+            cmds.append(KEYS.tap("space"))
+            cmds.append("sleep 0.08")
+            SHIFTED = False
+            first = False
+            continue
+        if auto_cap and first:
+            cmds.append(KEYS.tap(ch.lower()))
+            cmds.append("sleep 0.06")
+            SHIFTED = False
+            first = False
+            continue
+        want = ch.isupper()
+        if SHIFTED != want:
+            cmds.append(KEYS.tap("shift"))
+            cmds.append("sleep 0.05")
+            SHIFTED = want
+        cmds.append(KEYS.tap(ch.lower()))
+        cmds.append("sleep 0.06")
+        SHIFTED = False
+        first = False
+    sh("; ".join(cmds), timeout=90)
+
+
+def calibration_passes() -> bool:
+    if not load_layout():
+        print("CALIBRATION_FAIL layout did not include a-z")
+        return False
+    launch("plain", "")
+    focus_field()
+    sh("logcat -c")
+    type_letters("abcdefghijklmnopqrstuvwxyz", cancel_cap=True)
+    time.sleep(0.4)
+    letters = exact(read_text())
+    print(f"CALIBRATION letters={letters!r}")
+    launch("plain", "")
+    focus_field()
+    sh("logcat -c")
+    type_letters("the quick brown fox jumps over the lazy dog", cancel_cap=False, auto_cap=True)
+    type_letters(" ", cancel_cap=False)
+    time.sleep(0.5)
+    sentence = exact(read_text())
+    print(f"CALIBRATION sentence={sentence!r}")
+    ok = letters == "abcdefghijklmnopqrstuvwxyz" and sentence == "The quick brown fox jumps over the lazy dog"
+    print("CALIBRATION_OK" if ok else "CALIBRATION_FAIL")
+    return ok
+
+
+ENGINE = {
+    "kke": {"like"},
+    "tgus": {"thus", "this"},
+    "om": {"on"},
+    "tyies": {"ties", "tries", "types"},
+    "thoijg": {"thing"},
+    "trwfidic": {"traffic"},
+    "fomoeow": {"tomorrow"},
+    "remmebr": {"remember"},
+    "tge": {"the"},
+    "uo": {"up"},
+    "sejd": {"send"},
+    "ekse": {"else"},
+    "veeore": {"before"},
+    "oiix": {"pick"},
+    "tinuggf": {"tonight"},
+    "idnyi": {"if you"},
+    "angdbbf": {"anything"},
+    "fycjed": {"fucked"},
+    "i": {"I"},
+}
+
+
+def inject_word(word: str) -> str:
+    launch("plain", "")
+    focus_field()
+    time.sleep(0.6)
+    sh("logcat -c")
+    sent = sh(
+        "am broadcast -a app.securekeyboard.keyboard.INJECT "
+        f"-n {PKG}/helium314.keyboard.latin.InjectProbeReceiver --es word {word}"
+    )
+    print("INJECT", sent.strip().replace("\n", " ")[:240])
+    time.sleep(1.4)
+    raw = exact(read_text())
+    log = sh("logcat -d -s SecureKeyboard.Autocorrect:I")
+    print(f"ENGINE {word} -> {raw!r}")
+    for line in log.splitlines():
+        if "typed=" in line or "mainLoaded=" in line or "enabled=" in line or "probe=" in line:
+            print(line.strip())
+    return raw
+
+
+def engine_words(failures: list[str], label: str) -> None:
+    for word, allowed in ENGINE.items():
+        got = inject_word(word)
+        if word == "i":
+            if got != "I":
+                failures.append(f"{label} i: got {got!r} want 'I'")
+            continue
+        if folded(got) not in allowed:
+            failures.append(f"{label} {word}: got {got!r} want {sorted(allowed)}")
 
 
 def wav_seconds(path: Path) -> float:
@@ -322,6 +433,62 @@ def install_dictation_wav(wav: Path) -> None:
             f"chown $uid:$gid {files}/sk-dictation.wav && "
             f"(chcon --reference={files} {files}/sk-dictation.wav || restorecon {files}/sk-dictation.wav || true)"
         ).strip())
+
+
+def word_error_rate(reference: list[str], heard: list[str]) -> float:
+    rows = list(range(len(heard) + 1))
+    for i, left in enumerate(reference, 1):
+        nxt = [i]
+        for j, right in enumerate(heard, 1):
+            nxt.append(min(rows[j] + 1, nxt[-1] + 1, rows[j - 1] + (left != right)))
+        rows = nxt
+    return rows[-1] / max(1, len(reference))
+
+
+def quiet_speech(failures: list[str]) -> None:
+    """Same phrase at -12 dB. WER is substitutions, deletions and insertions over the reference."""
+    import array
+    import wave
+    phrase = "the cat sat on the mat"
+    try:
+        wav = build_phrase_clip(phrase)
+    except Exception as exc:
+        failures.append(f"quiet clip: {exc}")
+        return
+    with wave.open(str(wav), "rb") as handle:
+        pcm = handle.readframes(handle.getnframes())
+    factor = 10 ** (-12 / 20)
+    samples = array.array("h")
+    samples.frombytes(pcm)
+    quiet = array.array("h", (max(-32768, min(32767, int(sample * factor))) for sample in samples))
+    out = Path("/tmp/sk-dictation-quiet.wav")
+    with wave.open(str(out), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(quiet.tobytes())
+    install_dictation_wav(out)
+    launch("plain", "")
+    focus_field()
+    time.sleep(0.8)
+    parts = KEYS.big_button().split()
+    x, y = int(parts[-2]), int(parts[-1])
+    sh(f"input swipe {x} {y} {x} {y} 8000", timeout=20)
+    deadline = time.time() + 90
+    heard = ""
+    while time.time() < deadline:
+        heard = read_text()
+        if heard.strip():
+            time.sleep(2)
+            heard = read_text()
+            break
+        time.sleep(2)
+    got = [w for w in re.split(r"[^A-Za-z0-9']+", heard.lower()) if w]
+    ref = phrase.split()
+    wer = word_error_rate(ref, got)
+    print(f"QUIET -12dB transcript={heard!r} WER={wer:.3f} reference={phrase!r}")
+    if not got:
+        failures.append("quiet speech produced an empty transcript")
 
 
 def probe_word(word: str) -> str:
@@ -569,7 +736,6 @@ def main() -> int:
 
     failures: list[str] = []
     language_choice_survives_update(apk, failures)
-    calibrate_keys()
     for mode, seed, expect in (
         ("x-compose", "hello", "hello"),
         ("x-dm", "hey", ""),
@@ -583,14 +749,21 @@ def main() -> int:
         problem = send_case(mode, seed, expect)
         if problem:
             failures.append(problem)
-    for word in ("kke", "tgus", "i", "the"):
-        probe_word(word)
     empty_field_shows_mic(failures)
     x_empty_shows_mic(failures)
     setup_checklist(failures)
+    layout_ready = load_layout()
+    if not layout_ready:
+        failures.append("keyboard layout did not report a-z")
     hold_on_send_appends(failures)
+    print("ENGINE default")
+    engine_words(failures, "default")
+    calibrated = calibration_passes()
+    if not calibrated:
+        failures.append("calibration did not type a-z and the alphabet sentence exactly")
+        print("CALIBRATION_FAIL tap sentences are not counted")
 
-    typos = {
+    typos = {} if not calibrated else {
         "mornonfbbabe": "morning babe",
         "tgus": "this",
         "kke": "like",
@@ -618,35 +791,35 @@ def main() -> int:
         launch("plain", "")
         focus_field()
         type_word(typed, cancel_cap=True)
-        got = norm(read_text())
+        got = exact(read_text())
         print(f"TYPO {typed} -> {got!r}")
-        if got != expected:
+        if folded(got) != expected:
             failures.append(f"{typed}: got {got!r} want {expected!r}")
-    launch("plain", "")
-    focus_field()
-    type_word("Gpod", cancel_cap=False)
-    got = norm(read_text())
-    print(f"TYPO Gpod -> {got!r}")
-    if got != "good":
-        failures.append(f"Gpod: got {got!r}")
-    launch("plain", "")
-    focus_field()
-    type_word("The keyboard tyies kke tgus maybe need to press button om device", cancel_cap=False)
-    sentence = norm(read_text())
-    print(f"SENTENCE {sentence!r}")
-    want = "the keyboard types like this maybe need to press button on device"
-    if sentence != want:
-        failures.append(f"sentence: got {sentence!r}")
-    # Exact "the" and "beat" must stay. trwfidic is the uncorrected non-word from the phone.
-    launch("plain", "")
-    focus_field()
-    type_word("I think we should leave early to beat the trwfidic", cancel_cap=False)
-    traffic = norm(read_text())
-    print(f"TRAFFIC {traffic!r}")
-    want_traffic = "i think we should leave early to beat the traffic"
-    if traffic != want_traffic:
-        failures.append(f"traffic sentence: got {traffic!r}")
-    for typed, expected in (
+    if calibrated:
+        launch("plain", "")
+        focus_field()
+        type_word("Gpod", cancel_cap=False)
+        got = exact(read_text())
+        print(f"TYPO Gpod -> {got!r}")
+        if folded(got) != "good":
+            failures.append(f"Gpod: got {got!r}")
+        launch("plain", "")
+        focus_field()
+        type_word("The keyboard tyies kke tgus maybe need to press button om device", cancel_cap=False)
+        sentence = exact(read_text())
+        print(f"SENTENCE {sentence!r}")
+        want = "The keyboard types like this maybe need to press button on device"
+        if sentence != want:
+            failures.append(f"sentence: got {sentence!r}")
+        launch("plain", "")
+        focus_field()
+        type_word("I think we should leave early to beat the trwfidic", cancel_cap=False)
+        traffic = exact(read_text())
+        print(f"TRAFFIC {traffic!r}")
+        want_traffic = "I think we should leave early to beat the traffic"
+        if traffic != want_traffic:
+            failures.append(f"traffic sentence: got {traffic!r}")
+    sentence_cases = () if not calibrated else (
         ("I need to oiix uo tge frociers after work",
          "i need to pick up some groceries after work"),
         ("What time does the movie start tinuggf",
@@ -662,46 +835,51 @@ def main() -> int:
         ("Tedtnme when you land safely",
          "text me when you land safely"),
         ("I left my keys on tge kitchen table",
-         "i left my keys on the kitchen table"),
-    ):
+         "I left my keys on the kitchen table"),
+    )
+    for typed, expected in sentence_cases:
         launch("plain", "")
         focus_field()
         type_word(typed, cancel_cap=False)
-        got = norm(read_text())
+        got = exact(read_text())
         print(f"SENTENCE {typed!r} -> {got!r}")
-        if got != expected:
+        if got != cased(typed, expected):
             failures.append(f"sentence {typed!r}: got {got!r}")
 
-    changed = []
-    for word in SLANG:
-        launch("plain", "")
-        focus_field()
-        type_word(word, cancel_cap=True)
-        got = norm(read_text())
-        if got != word:
-            changed.append(f"{word}->{got}")
-    print(f"SLANG n={len(SLANG)} changed={len(changed)} {' '.join(changed[:8])}")
-    if changed:
-        failures.append(f"slang changed: {changed[:8]}")
+    if calibrated:
+        changed = []
+        for word in SLANG:
+            launch("plain", "")
+            focus_field()
+            type_word(word, cancel_cap=True)
+            got = exact(read_text())
+            if folded(got) != word:
+                changed.append(f"{word}->{got}")
+        print(f"SLANG n={len(SLANG)} changed={len(changed)} {' '.join(changed[:8])}")
+        if changed:
+            failures.append(f"slang changed: {changed[:8]}")
 
     set_confidence("1.0")
-    for typed, expected in (
-        ("Please remind me to call the bank fomoeow morning",
-         "please remind me to call the bank tomorrow morning"),
-        ("We should get coffee before the meeting starts",
-         "we should get coffee before the meeting starts"),
-        ("Tedtnme when you land safely",
-         "text me when you land safely"),
-        ("I left my keys on tge kitchen table",
-         "i left my keys on the kitchen table"),
-    ):
-        launch("plain", "")
-        focus_field()
-        type_word(typed, cancel_cap=False)
-        got = norm(read_text())
-        print(f"MAX {typed!r} -> {got!r}")
-        if got != expected:
-            failures.append(f"max {typed!r}: got {got!r}")
+    print("ENGINE max")
+    engine_words(failures, "max")
+    if calibrated:
+        for typed, expected in (
+            ("Please remind me to call the bank fomoeow morning",
+             "Please remind me to call the bank tomorrow morning"),
+            ("We should get coffee before the meeting starts",
+             "We should get coffee before the meeting starts"),
+            ("Tedtnme when you land safely",
+             "Text me when you land safely"),
+            ("I left my keys on tge kitchen table",
+             "I left my keys on the kitchen table"),
+        ):
+            launch("plain", "")
+            focus_field()
+            type_word(typed, cancel_cap=False)
+            got = exact(read_text())
+            print(f"MAX {typed!r} -> {got!r}")
+            if got != expected:
+                failures.append(f"max {typed!r}: got {got!r}")
     set_confidence("0.42")
 
     try:
@@ -783,6 +961,10 @@ def main() -> int:
             print(f"DICTATION recognized={hit} reference={len(reference)} ending_ok={ending} last={last}")
             if not ending:
                 failures.append(f"dictation truncated, transcript={transcript!r}")
+            for line in dictate.splitlines():
+                if "release-to-text" in line:
+                    print(line.strip())
+        quiet_speech(failures)
         sh(
             "rm -f /data/local/tmp/sk-dictation.wav "
             f"/data/user_de/0/{PKG}/files/sk-dictation.wav /data/user/0/{PKG}/files/sk-dictation.wav"

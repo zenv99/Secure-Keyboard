@@ -622,6 +622,16 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     private var voiceKeyView: ImageButton? = null
+
+    /** Screen rect of the mic/Send key, so a test can press the key the keyboard actually laid out. */
+    fun voiceKeyScreenRect(): IntArray? {
+        val view = voiceKeyView ?: return null
+        if (view.width <= 0 || view.height <= 0) return null
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return intArrayOf(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
+    }
+
     private var micIcon: android.graphics.drawable.Drawable? = null
     private var sendMode = false
 

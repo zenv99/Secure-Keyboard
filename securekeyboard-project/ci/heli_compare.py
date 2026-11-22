@@ -40,14 +40,20 @@ def main() -> None:
         return
     sh("settings put secure show_ime_with_hard_keyboard 1")
     # Reuse the tapbench host already installed by the main gate.
-    from release_v110_gates import KEYS, focus_field, launch, read_text, type_word, norm
-    KEYS.locate()
+    from release_v110_gates import KEYS, exact, focus_field, launch, read_text, type_word
+    saved = Path("/tmp/sk-keys.txt")
+    if saved.is_file():
+        for line in saved.read_text().splitlines():
+            name, x, y = line.split()
+            KEYS.centers[name] = (int(x), int(y))
+    else:
+        KEYS.locate()
     for typed in SENTENCES:
         launch("plain", "")
         focus_field()
         type_word(typed, cancel_cap=False)
-        got = read_text()
-        print(f"HELI {typed!r} -> {norm(got)!r}")
+        got = exact(read_text())
+        print(f"HELI {typed!r} -> {got!r}")
         time.sleep(0.2)
     sh(f"ime enable {OURS}; ime set {OURS}")
 

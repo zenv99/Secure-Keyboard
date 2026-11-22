@@ -2509,10 +2509,11 @@ public final class InputLogic {
         stringToCommit = AutocorrectSpacing.wordBeforeSeparator(stringToCommit, separator);
         if (typedWord != null && typedWord.length() > 0 && typedWord.length() <= 24) {
             final StringBuilder suggestions = new StringBuilder();
-            final int n = Math.min(5, mSuggestedWords.getSize());
+            final int n = Math.min(3, mSuggestedWords.getSize());
             for (int i = 0; i < n; i++) {
                 if (i > 0) suggestions.append('|');
-                suggestions.append(mSuggestedWords.getInfo(i).getWord());
+                final helium314.keyboard.latin.suggestions.SuggestedWordInfo info = mSuggestedWords.getInfo(i);
+                suggestions.append(info.getWord()).append(':').append(info.getScore());
             }
             android.util.Log.i("SecureKeyboard.Autocorrect",
                     "typed=" + typedWord

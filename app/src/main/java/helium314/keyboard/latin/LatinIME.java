@@ -935,6 +935,7 @@ public class LatinIME extends InputMethodService implements
         updateVoiceKeyMode();
         logAutocorrectState();
         scheduleProbe(editorInfo);
+        mHandler.post(this::logKeyLayout);
 
         if (TRACE) Debug.startMethodTracing("/data/trace/latinime");
     }
@@ -1501,6 +1502,91 @@ public class LatinIME extends InputMethodService implements
             i += Character.charCount(cp);
         }
         onEvent(helium314.keyboard.event.Event.createEventForCodePointFromUnknownSource(' '));
+    }
+
+    /** Types [word] through the real key path, each letter at that key's center, then a space. */
+    public void injectProbeWord(final String word) {
+        injectProbeWord(word, 0);
+    }
+
+    private void injectProbeWord(final String word, final int attempt) {
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (keyboard == null || view == null) {
+            if (attempt < 8) {
+                mHandler.postDelayed(() -> injectProbeWord(word, attempt + 1), 200);
+            } else {
+                android.util.Log.i("SecureKeyboard.Autocorrect", "probe keyboard not ready word=" + word);
+            }
+            return;
+        }
+        logAutocorrectState();
+        logKeyLayout();
+        android.util.Log.i("SecureKeyboard.Autocorrect", "probe=" + word);
+        for (int i = 0; i < word.length(); ) {
+            final int cp = word.codePointAt(i);
+            final helium314.keyboard.keyboard.Key key = keyFor(keyboard, cp);
+            final int x = key == null ? helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE : key.getX() + key.getWidth() / 2;
+            final int y = key == null ? helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE : key.getY() + key.getHeight() / 2;
+            mKeyboardActionListener.onCodeInput(cp, x, y, false);
+            i += Character.charCount(cp);
+        }
+        final helium314.keyboard.keyboard.Key space = keyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+        final int sx = space == null ? 0 : space.getX() + space.getWidth() / 2;
+        final int sy = space == null ? 0 : space.getY() + space.getHeight() / 2;
+        mKeyboardActionListener.onCodeInput(helium314.keyboard.latin.common.Constants.CODE_SPACE, sx, sy, false);
+    }
+
+    private static helium314.keyboard.keyboard.Key keyFor(
+            final helium314.keyboard.keyboard.Keyboard keyboard, final int codePoint) {
+        final helium314.keyboard.keyboard.Key direct = keyboard.getKey(codePoint);
+        if (direct != null) return direct;
+        if (Character.isLetter(codePoint)) {
+            final int other = Character.isUpperCase(codePoint)
+                    ? Character.toLowerCase(codePoint) : Character.toUpperCase(codePoint);
+            return keyboard.getKey(other);
+        }
+        return null;
+    }
+
+    /** Screen center of every letter, plus shift, space, delete, and the mic/Send key. */
+    public void logKeyLayout() {
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        final helium314.keyboard.keyboard.Keyboard keyboard = view == null ? null : view.getKeyboard();
+        if (view == null || keyboard == null || view.getWidth() <= 0) return;
+        final int[] origin = new int[2];
+        view.getLocationOnScreen(origin);
+        for (final helium314.keyboard.keyboard.Key key : keyboard.getSortedKeys()) {
+            final String name = layoutName(key.getCode());
+            if (name == null) continue;
+            final int left = origin[0] + key.getX();
+            final int top = origin[1] + key.getY();
+            final int right = left + key.getWidth();
+            final int bottom = top + key.getHeight();
+            android.util.Log.i("SecureKeyboard.Layout",
+                    "key=" + name + " left=" + left + " top=" + top + " right=" + right + " bottom=" + bottom
+                            + " cx=" + ((left + right) / 2) + " cy=" + ((top + bottom) / 2));
+        }
+        if (hasSuggestionStripView()) {
+            final int[] voice = mSuggestionStripView.voiceKeyScreenRect();
+            if (voice != null) {
+                android.util.Log.i("SecureKeyboard.Layout",
+                        "key=voice left=" + voice[0] + " top=" + voice[1] + " right=" + voice[2] + " bottom=" + voice[3]
+                                + " cx=" + ((voice[0] + voice[2]) / 2) + " cy=" + ((voice[1] + voice[3]) / 2));
+            }
+        }
+    }
+
+    private static String layoutName(final int code) {
+        if (code == helium314.keyboard.latin.common.Constants.CODE_SPACE) return "space";
+        if (code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.SHIFT
+                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.CAPS_LOCK) {
+            return "shift";
+        }
+        if (code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE) return "delete";
+        if (code >= 'A' && code <= 'Z') return String.valueOf((char) (code - 'A' + 'a'));
+        if (code >= 'a' && code <= 'z') return String.valueOf((char) code);
+        return null;
     }
 
     private void logAutocorrectState() {
