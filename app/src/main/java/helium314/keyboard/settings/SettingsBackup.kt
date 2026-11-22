@@ -280,6 +280,7 @@ object SettingsBackup {
         Regex("accepted_typed_words\\.txt"),
         Regex("learned_words\\.txt"),
         Regex("learned_bigrams\\.txt"),
+        Regex("correction_choices\\.txt"),
         Regex("custom_background_image.*"),
         Regex("custom_font"),
         Regex("custom_emoji_font"),

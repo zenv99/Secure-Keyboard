@@ -6,7 +6,11 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.view.inputmethod.EditorInfo
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
@@ -33,6 +37,9 @@ import helium314.keyboard.compat.locale
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.latin.BuildConfig
+import helium314.keyboard.latin.autocorrect.AcceptedTypedWords
+import helium314.keyboard.latin.autocorrect.CorrectionChoices
+import helium314.keyboard.latin.autocorrect.LearnedWords
 import helium314.keyboard.latin.InputAttributes
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.FileUtils
@@ -58,8 +65,6 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.BufferedOutputStream
-import java.io.File
-import java.io.FileInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -72,9 +77,43 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
     private val crashReportFiles = MutableStateFlow<List<File>>(emptyList())
     private var paused = true
 
+    /** Writes or reads the on-device learning files. The zip stays in app-private storage. */
+    private fun runBackupAction(intent: Intent?): Boolean {
+        val action = intent?.getStringExtra("backup_action") ?: return false
+        val zip = File(filesDir, "learn_roundtrip.zip")
+        try {
+            if (action == "export") {
+                FileOutputStream(zip).use { out ->
+                    SettingsBackup.writeZip(
+                        out,
+                        SettingsBackup.filesToSave(filesDir),
+                        emptyMap(),
+                        emptyMap(),
+                        emptyList(),
+                    )
+                }
+                Log.i("SecureKeyboard.Learn", "export bytes=${zip.length()}")
+            } else if (action == "import" && zip.isFile) {
+                val restored = FileInputStream(zip).use { SettingsBackup.readZip(it) }
+                if (!SettingsBackup.restoreFiles(filesDir, restored.files)) return true
+                AcceptedTypedWords.reload(filesDir)
+                LearnedWords.reload(filesDir)
+                CorrectionChoices.reload(filesDir)
+                Log.i("SecureKeyboard.Learn", "import files=${restored.files.size}")
+            }
+        } catch (error: Exception) {
+            Log.i("SecureKeyboard.Learn", "backup failed ${error.javaClass.simpleName}")
+        }
+        return true
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (runBackupAction(intent)) {
+            finish()
+            return
+        }
         val ctx: Context = this
         val cvDeferred = lifecycleScope.async(Dispatchers.Default) { ComposeView(context = ctx) }
         val jobs = mutableListOf(

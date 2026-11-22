@@ -131,6 +131,11 @@ public final class InputLogic {
     private long mDoubleSpacePeriodCountdownStart;
 
     private boolean mJustRevertedACommit = false;
+    /** Typo the user just deleted, so the next committed word can be remembered as their choice. */
+    private String mAwaitingReplacement;
+    private String mLastCommittedTyped;
+    private int mLastCommittedLength;
+    private int mDeletedFromLast;
     /** The next separator should commit a space-slip word already placed in the composer. */
     private boolean mSpaceSlipReady = false;
 
@@ -346,6 +351,14 @@ public final class InputLogic {
             return inputTransaction;
         }
 
+        final String typedBeforePick = mWordComposer.getTypedWord();
+        if (typedBeforePick != null && typedBeforePick.length() > 1
+                && !sameLetters(typedBeforePick, suggestion)) {
+            helium314.keyboard.latin.autocorrect.CorrectionChoices.note(
+                    mLatinIME.getFilesDir(), typedBeforePick, suggestion);
+            AcceptedTypedWords.forget(mLatinIME.getFilesDir(), typedBeforePick);
+            mAwaitingReplacement = null;
+        }
         commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK, LastComposedWord.NOT_A_SEPARATOR);
         mConnection.endBatchEdit();
         // Don't allow cancellation of manual pick
@@ -1464,6 +1477,7 @@ public final class InputLogic {
                 ? mConnection.getWordLengthBeforeCursor(sv.mSpacingAndPunctuations)
                 : mConnection.getGraphemeLengthBeforeCursor();
             mConnection.deleteTextBeforeCursor(lengthToDelete);
+            noteBackspace(lengthToDelete);
             int totalDeletedLength = lengthToDelete;
             if (mDeleteCount > Constants.DELETE_ACCELERATE_AT) {
                 // If this is an accelerated (i.e., double) deletion, then we need to
@@ -1979,6 +1993,8 @@ public final class InputLogic {
                 && !TextUtils.isEmpty(originallyTypedWord)
                 && !TextUtils.equals(originallyTypedWord, committedWord)) {
             AcceptedTypedWords.remember(mLatinIME.getFilesDir(), originallyTypedWord.toString());
+            mAwaitingReplacement = originallyTypedWord.toString();
+            mDeletedFromLast = mLastCommittedLength;
         }
         final String stringToCommit = originallyTypedWord +
                 (usePhantomSpace ? "" : separatorString);
@@ -2455,6 +2471,12 @@ public final class InputLogic {
      * @param settingsValues the current value of the settings.
      * @param separator the separator that's causing the commit to happen.
      */
+    private void noteBackspace(final int charsDeleted) {
+        if (charsDeleted <= 0 || mLastCommittedLength <= 0 || mLastCommittedTyped == null) return;
+        mDeletedFromLast += charsDeleted;
+        if (mDeletedFromLast >= mLastCommittedLength) mAwaitingReplacement = mLastCommittedTyped;
+    }
+
     private static boolean sameLetters(final String a, final String b) {
         if (a == null || b == null) return false;
         return helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(a)
@@ -2513,6 +2535,16 @@ public final class InputLogic {
         String typedWord = mWordComposer.getTypedWord();
         String stringToCommit = (autoCorrectionOrNull != null) ? autoCorrectionOrNull.getWord() : typedWord;
         stringToCommit = capsMatchingTypedWord(typedWord, stringToCommit);
+        if (typedWord != null && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)) {
+            final String learned = helium314.keyboard.latin.autocorrect.CorrectionChoices.choice(typedWord);
+            if (learned != null) {
+                stringToCommit = capsMatchingTypedWord(typedWord, learned);
+                autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
+                        SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
+                        SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+                mWordComposer.setAutoCorrection(autoCorrectionOrNull);
+            }
+        }
         // The dictionary suggestion stands. A real word, slang, and a brand stay as typed.
         // "i" may become "I". Our own guess runs only when that suggestion left the typo unchanged.
         if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
@@ -2643,6 +2675,20 @@ public final class InputLogic {
         // what user typed. Note: currently this is done much later in
         // LastComposedWord#didCommitTypedWord by string equality of the remembered
         // strings.
+        final String typedForLearning = mWordComposer.getTypedWord();
+        if (mAwaitingReplacement != null && chosenWord != null
+                && !sameLetters(mAwaitingReplacement, chosenWord)) {
+            helium314.keyboard.latin.autocorrect.CorrectionChoices.note(
+                    mLatinIME.getFilesDir(), mAwaitingReplacement, chosenWord);
+            AcceptedTypedWords.forget(mLatinIME.getFilesDir(), mAwaitingReplacement);
+        }
+        mAwaitingReplacement = null;
+        mLastCommittedTyped = typedForLearning != null && typedForLearning.length() > 0
+                ? typedForLearning : chosenWord;
+        final int separatorLength = separatorString == null
+                || LastComposedWord.NOT_A_SEPARATOR.equals(separatorString) ? 0 : separatorString.length();
+        mLastCommittedLength = (chosenWord == null ? 0 : chosenWord.length()) + separatorLength;
+        mDeletedFromLast = 0;
         mLastComposedWord = mWordComposer.commitWord(commitType, chosenWord, separatorString, ngramContext);
         if (DebugFlags.DEBUG_ENABLED) {
             long runTimeMillis = SystemClock.elapsedRealtime() - startTimeMillis;

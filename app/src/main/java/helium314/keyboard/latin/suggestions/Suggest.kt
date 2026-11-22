@@ -28,6 +28,7 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.autocorrect.AutocorrectPolicy
+import helium314.keyboard.latin.autocorrect.LearnedWords
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.BackgroundGatheringCache
@@ -156,6 +157,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         }
 
         useDefaultEmojiSkinTone(suggestionsList)
+        promoteOftenTypedWords(typedWordString, suggestionsList)
 
         // If there is an incoming autocorrection, make sure typed word is shown, so user is able to override it.
         // Otherwise, if the relevant setting is enabled, show the typed word in the middle.
@@ -447,6 +449,31 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     }
 
     companion object {
+        /** Words the user types often move up. A prefix shows those words next. */
+        private fun promoteOftenTypedWords(typed: String, suggestions: MutableList<SuggestedWordInfo>) {
+            if (typed.length < 2 || suggestions.isEmpty()) return
+            for (index in 1 until suggestions.size) {
+                val extra = LearnedWords.count(suggestions[index].word) * 200_000
+                if (extra > 0) suggestions[index] = suggestions[index].copy(score = suggestions[index].score + extra)
+            }
+            if (suggestions.size > 2) {
+                val head = suggestions[0]
+                val rest = suggestions.drop(1).sortedByDescending { it.score }
+                suggestions.clear()
+                suggestions.add(head)
+                suggestions.addAll(rest)
+            }
+            for ((word, count) in LearnedWords.ranked(typed)) {
+                if (suggestions.any { it.word.equals(word, ignoreCase = true) }) continue
+                val info = SuggestedWordInfo(
+                    word, "", 700_000 + count * 1_000, SuggestedWordInfo.KIND_WHITELIST,
+                    Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX,
+                    SuggestedWordInfo.NOT_A_CONFIDENCE,
+                )
+                suggestions.add(1.coerceAtMost(suggestions.size), info)
+            }
+        }
+
         private val TAG: String = Suggest::class.java.simpleName
 
         // Session id for {@link #getSuggestedWords(WordComposer,String,ProximityInfo,boolean,int)}.
