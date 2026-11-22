@@ -3,6 +3,7 @@ package app.securekeyboard.tapbench;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -11,6 +12,8 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputConnectionWrapper;
 import android.view.inputmethod.InputMethodManager;
@@ -99,6 +102,7 @@ public class BenchActivity extends Activity {
         if ("x-compose".equals(mode)) return new XComposeField(this);
         if ("grab".equals(mode) || "grab-web".equals(mode)) return grabField(false, "grab-web".equals(mode));
         if ("grab-enter".equals(mode)) return grabField(true, false);
+        if ("x-empty".equals(mode)) return xEmptyField();
         EditText edit = field("bench-field", true);
         if ("x-dm".equals(mode) || "whatsapp".equals(mode) || "sms".equals(mode)) {
             edit.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI
@@ -153,6 +157,52 @@ public class BenchActivity extends Activity {
                 }
             };
         }
+    }
+
+    /**
+     * X compose opens empty, then answers a moment later, and the only character is zero-width.
+     * The big button has to be the mic the whole time.
+     */
+    private EditText xEmptyField() {
+        final long opened = SystemClock.uptimeMillis();
+        EditText edit = new EditText(this) {
+            @Override
+            public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+                InputConnection base = super.onCreateInputConnection(outAttrs);
+                outAttrs.imeOptions = EditorInfo.IME_ACTION_UNSPECIFIED | EditorInfo.IME_FLAG_NO_ENTER_ACTION | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+                outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
+                return new InputConnectionWrapper(base, true) {
+                    private boolean ready() {
+                        return SystemClock.uptimeMillis() - opened > 180;
+                    }
+
+                    @Override
+                    public CharSequence getTextBeforeCursor(int n, int flags) {
+                        return ready() ? super.getTextBeforeCursor(n, flags) : null;
+                    }
+
+                    @Override
+                    public CharSequence getTextAfterCursor(int n, int flags) {
+                        return ready() ? super.getTextAfterCursor(n, flags) : null;
+                    }
+
+                    @Override
+                    public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
+                        return ready() ? super.getExtractedText(request, flags) : null;
+                    }
+                };
+            }
+        };
+        edit.setText("\u200B");
+        edit.setSingleLine(false);
+        edit.setContentDescription("bench-field");
+        edit.setHint("bench-field");
+        edit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { Log.i(TAG, "TEXT=" + s); }
+        });
+        return edit;
     }
 
     /**

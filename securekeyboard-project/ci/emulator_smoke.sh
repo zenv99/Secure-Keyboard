@@ -31,6 +31,9 @@ python3 securekeyboard-project/ci/release_show_hide.py release-apks/sk-4460.apk
 show_hide=$?
 python3 securekeyboard-project/ci/release_v110_gates.py release-apks/sk-4460.apk
 v110=$?
+python3 securekeyboard-project/ci/release_dictation_timing.py
+timing=$?
+v110=$((v110 || timing))
 set -e
 mkdir -p emulator-screenshots
 adb shell ls -l /data/local/tmp/sk-*.png

@@ -108,6 +108,7 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                         !UncachedInputMethodManagerUtils.isThisImeCurrent(this, imm)
                                 || !UncachedInputMethodManagerUtils.isThisImeEnabled(this, imm)
                     ) }
+                    var afterWizard by rememberSaveable { mutableStateOf<String?>(null) }
                     if (spellchecker)
                         Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { innerPadding ->
                             Column(Modifier.padding(innerPadding)) {
@@ -125,11 +126,18 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                             }
                         }
                     else if (showWelcomeWizard) {
-                        WelcomeWizard(close = { showWelcomeWizard = false }, finish = this::finish)
+                        WelcomeWizard(
+                            close = { showWelcomeWizard = false },
+                            finish = { showWelcomeWizard = false },
+                            openLanguages = {
+                                afterWizard = SettingsDestination.Languages
+                                showWelcomeWizard = false
+                            },
+                        )
                     } else {
                         SettingsNavHost(
                             onClickBack = { this.finish() },
-                            startDestination = intent?.getStringExtra(SettingsDestination.EXTRA_START),
+                            startDestination = afterWizard ?: intent?.getStringExtra(SettingsDestination.EXTRA_START),
                         )
                         if (crashReports.isNotEmpty()) {
                             val ctx = LocalContext.current

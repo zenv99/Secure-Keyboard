@@ -90,7 +90,7 @@ def launch(mode: str, seed: str | None, quiet: bool = False) -> None:
     extra = f" --es mode {mode}"
     if seed:
         extra += " --es seed " + "'" + seed.replace("'", "") + "'"
-    else:
+    elif mode != "x-empty":
         extra += " --ez clear true"
     if quiet:
         extra += " --ez quiet true"
@@ -319,6 +319,72 @@ def install_dictation_wav(wav: Path) -> None:
         ).strip())
 
 
+def x_empty_shows_mic(failures: list[str]) -> None:
+    launch("x-empty", None)
+    focus_field()
+    time.sleep(0.3)
+    early = button_face()
+    time.sleep(0.5)
+    later = button_face()
+    print(f"FACE x-empty early={early} later={later}")
+    if early != "mic" or later != "mic":
+        failures.append(f"x-empty face early={early!r} later={later!r}")
+
+
+def shot(name: str) -> None:
+    path = Path("emulator-screenshots")
+    path.mkdir(exist_ok=True)
+    data = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
+    if data.startswith(b"\x89PNG"):
+        (path / f"{name}.png").write_bytes(data)
+        print(f"SHOT {name} bytes={len(data)}")
+    else:
+        print(f"SHOT {name} failed")
+
+
+def setup_checklist(failures: list[str]) -> None:
+    sh(f"ime disable {IME}")
+    sh("am force-stop app.securekeyboard.keyboard")
+    sh("am start -n app.securekeyboard.keyboard/helium314.keyboard.settings.SettingsActivity")
+    time.sleep(2.5)
+    shot("setup-todo")
+    sh(f"ime enable {IME}")
+    time.sleep(0.4)
+    sh("am start -n app.securekeyboard.keyboard/helium314.keyboard.settings.SettingsActivity")
+    time.sleep(1.5)
+    shot("setup-enabled")
+    sh(f"ime set {IME}")
+    sh("am start -n app.securekeyboard.keyboard/helium314.keyboard.settings.SettingsActivity")
+    time.sleep(1.5)
+    shot("setup-complete")
+    sh("uiautomator dump /sdcard/ui.xml")
+    xml = sh("cat /sdcard/ui.xml")
+    print("SETUP has complete", "setup-complete" in xml or "Setup complete" in xml)
+    if "setup-complete" not in xml and "Setup complete" not in xml:
+        failures.append("setup checklist did not show Setup complete")
+    sh(f"ime enable {IME}; ime set {IME}")
+
+
+def set_confidence(value: str) -> None:
+    subprocess.call(["adb", "root"])
+    time.sleep(1)
+    sh("am force-stop app.securekeyboard.keyboard")
+    snippet = f'<float name="auto_correct_confidence" value="{value}" />'
+    for pref in (
+        f"/data/user_de/0/{PKG}/shared_prefs/{PKG}_preferences.xml",
+        f"/data/user/0/{PKG}/shared_prefs/{PKG}_preferences.xml",
+    ):
+        sh(
+            f"if grep -q auto_correct_confidence {pref}; then "
+            f"sed -i 's#<float name=\"auto_correct_confidence\" value=\"[^\"]*\" />#{snippet}#' {pref}; "
+            f"else sed -i 's#</map>#{snippet}</map>#' {pref}; fi"
+        )
+    print("CONFIDENCE", sh(
+        f"grep auto_correct_confidence /data/user_de/0/{PKG}/shared_prefs/{PKG}_preferences.xml "
+        f"/data/user/0/{PKG}/shared_prefs/{PKG}_preferences.xml"
+    ).strip())
+
+
 def empty_field_shows_mic(failures: list[str]) -> None:
     launch("plain", "")
     focus_field()
@@ -490,6 +556,8 @@ def main() -> int:
         if problem:
             failures.append(problem)
     empty_field_shows_mic(failures)
+    x_empty_shows_mic(failures)
+    setup_checklist(failures)
     hold_on_send_appends(failures)
 
     typos = {
@@ -513,6 +581,8 @@ def main() -> int:
         "ekse": "else",
         "trwfidic": "traffic",
         "tinuggf": "tonight",
+        "fomoeow": "tomorrow",
+        "veeore": "before",
     }
     for typed, expected in typos.items():
         launch("plain", "")
@@ -555,6 +625,14 @@ def main() -> int:
          "let me know if you need anything else"),
         ("See my thoijg is fycjed up",
          "see my thing is fucked up"),
+        ("Please remind me to call the bank fomoeow morning",
+         "please remind me to call the bank tomorrow morning"),
+        ("We should get coffee before the meeting starts",
+         "we should get coffee before the meeting starts"),
+        ("Tedtnme when you land safely",
+         "text me when you land safely"),
+        ("I left my keys on tge kitchen table",
+         "i left my keys on the kitchen table"),
     ):
         launch("plain", "")
         focus_field()
@@ -575,6 +653,26 @@ def main() -> int:
     print(f"SLANG n={len(SLANG)} changed={len(changed)} {' '.join(changed[:8])}")
     if changed:
         failures.append(f"slang changed: {changed[:8]}")
+
+    set_confidence("1.0")
+    for typed, expected in (
+        ("Please remind me to call the bank fomoeow morning",
+         "please remind me to call the bank tomorrow morning"),
+        ("We should get coffee before the meeting starts",
+         "we should get coffee before the meeting starts"),
+        ("Tedtnme when you land safely",
+         "text me when you land safely"),
+        ("I left my keys on tge kitchen table",
+         "i left my keys on the kitchen table"),
+    ):
+        launch("plain", "")
+        focus_field()
+        type_word(typed, cancel_cap=False)
+        got = norm(read_text())
+        print(f"MAX {typed!r} -> {got!r}")
+        if got != expected:
+            failures.append(f"max {typed!r}: got {got!r}")
+    set_confidence("0.42")
 
     try:
         reference, wav = build_speech_clip()

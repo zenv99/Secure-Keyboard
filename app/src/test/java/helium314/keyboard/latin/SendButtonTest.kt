@@ -262,11 +262,22 @@ class SendButtonTest {
         assertStillShown()
     }
 
-    @Test fun anUnreadableFieldShowsSendRatherThanTheMic() {
+    @Test fun anUnreadableOrZeroWidthFieldShowsTheMic() {
         ShadowInputMethodService.cursorReadsReturnNull = true
         val options = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
         startField(options, chatInput(), -1)
-        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        ShadowInputMethodService.cursorReadsReturnNull = false
+        ShadowInputMethodService.text = "\u200B"
+        ShadowInputMethodService.selectionStart = 1
+        ShadowInputMethodService.selectionEnd = 1
+        startField(options, chatInput(), 1)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        ShadowInputMethodService.text = "   "
+        ShadowInputMethodService.selectionStart = 3
+        ShadowInputMethodService.selectionEnd = 3
+        startField(options, chatInput(), 3)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
     }
 
     @Test fun doneFieldStillSendsSoDictationDoesNotCloseTheKeyboard() {

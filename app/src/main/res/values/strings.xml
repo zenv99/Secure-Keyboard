@@ -663,6 +663,15 @@ language, hence "No language". -->
     <string name="setup_mic_action">Turn on microphone</string>
     <string name="setup_mic_done">Microphone is on</string>
     <string name="setup_finish_action">Finished</string>
+    <string name="setup_step_progress">Step %1$d of %2$d</string>
+    <string name="setup_complete_title">Setup complete</string>
+    <string name="setup_complete_detail">Open any app, tap a text field, and hold the microphone button to try it.</string>
+    <string name="setup_dictionary_title">English dictionary ready</string>
+    <string name="setup_dictionary_detail">The English (US) dictionary is included. Nothing is downloaded. For another language, open Languages and add a dictionary file from this phone.</string>
+    <string name="setup_dictionary_action">Open languages</string>
+    <string name="setup_mic_title">Microphone for hold-to-dictate</string>
+    <string name="setup_mic_detail">Optional. Hold the microphone button and talk. Your voice stays on this phone.</string>
+    <string name="setup_optional">Optional</string>
     <!-- Option to show setup wizard icon. Legacy setting only displayed for Android 9 and older. -->
     <string name="show_setup_wizard_icon">Show app icon</string>
     <!-- Description for the option to show setup wizard application icon of this IME in the launcher. -->

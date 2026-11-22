@@ -26,6 +26,8 @@ object DictationPipeline {
     const val WINDOW_SAMPLES = SAMPLE_RATE * 25
     /** At or under this length one whisper pass sees the whole clip (the model window is 30 s). */
     const val SINGLE_PASS_MAX_SAMPLES = SAMPLE_RATE * 29
+    /** Decode a still-open phrase once it has been going this long, so release is only the tail. */
+    const val STREAM_WINDOW_SAMPLES = SAMPLE_RATE * 8
     const val VAD_WINDOW = SAMPLE_RATE / 50
     /** Old fixed bar. A quiet voice sits under this, so it is now only a ceiling. */
     const val VAD_MEAN_ABS = 300
@@ -240,6 +242,43 @@ object DictationPipeline {
         }
         ranges.add(padded(pcm.size, start, prev + VAD_WINDOW))
         return ranges
+    }
+
+    /**
+     * How much of [pcm] can be decoded while the button is still down.
+     * A finished phrase is ready. A phrase that never pauses is cut at [STREAM_WINDOW_SAMPLES].
+     * Zero means keep listening. The caller leaves an overlap for the next piece.
+     */
+    fun streamCut(pcm: ShortArray): Int {
+        if (pcm.size < SAMPLE_RATE / 2) return 0
+        val threshold = activityThreshold(pcm)
+        val loud = ArrayList<Int>()
+        var at = 0
+        while (at + VAD_WINDOW <= pcm.size) {
+            if (windowMeanAbs(pcm, at) > threshold) loud.add(at)
+            at += VAD_WINDOW
+        }
+        if (loud.isEmpty()) {
+            return if (pcm.size > SAMPLE_RATE * 3) pcm.size - SAMPLE_RATE else 0
+        }
+        var phraseStart = loud[0]
+        var phraseEnd = loud[0] + VAD_WINDOW
+        var previousEnd = -1
+        var prev = loud[0]
+        for (frame in loud) {
+            if (frame - (prev + VAD_WINDOW) > PAUSE_SPLIT_SAMPLES) {
+                previousEnd = phraseEnd
+                phraseStart = frame
+            }
+            phraseEnd = frame + VAD_WINDOW
+            prev = frame
+        }
+        if (pcm.size - phraseEnd >= PAUSE_SPLIT_SAMPLES) return phraseEnd
+        if (previousEnd > 0) return previousEnd
+        if (phraseEnd - phraseStart >= STREAM_WINDOW_SAMPLES) {
+            return (phraseStart + STREAM_WINDOW_SAMPLES).coerceAtMost(pcm.size)
+        }
+        return 0
     }
 
     private fun padded(length: Int, from: Int, to: Int): IntRange {

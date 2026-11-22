@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings
 
-import android.content.Context
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,271 +21,208 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import helium314.keyboard.latin.R
-import helium314.keyboard.latin.utils.JniUtils
-import helium314.keyboard.latin.utils.Theme
+import helium314.keyboard.latin.dictionary.BundledMainDictionary
 import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
-import helium314.keyboard.latin.utils.previewDark
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
+private const val STEP_COUNT = 4
+
+private data class SetupStatus(
+    val enabled: Boolean,
+    val current: Boolean,
+    val dictionary: Boolean,
+    val mic: Boolean,
+)
+
+private fun readStatus(ctx: Context): SetupStatus {
+    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+    val dictionary = try {
+        val file = BundledMainDictionary.installIfNeeded(ctx)
+        file != null && file.isFile && file.length() > 1000L
+    } catch (_: Exception) {
+        false
+    }
+    return SetupStatus(
+        enabled = UncachedInputMethodManagerUtils.isThisImeEnabled(ctx, imm),
+        current = UncachedInputMethodManagerUtils.isThisImeCurrent(ctx, imm),
+        dictionary = dictionary,
+        mic = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+    )
+}
+
+/**
+ * One screen for the whole setup. Each row is either done or has a single button.
+ * The microphone step is optional. The other three are the setup.
+ */
 @Composable
 fun WelcomeWizard(
     close: () -> Unit,
-    finish: () -> Unit
+    finish: () -> Unit,
+    openLanguages: () -> Unit = close,
 ) {
     val ctx = LocalContext.current
-    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-    fun determineStep(): Int = when {
-        !UncachedInputMethodManagerUtils.isThisImeEnabled(ctx, imm) -> 0
-        !UncachedInputMethodManagerUtils.isThisImeCurrent(ctx, imm) -> 2
-        else -> 3
+    var tick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    DisposableEffect(ctx) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) { tick++ }
+        }
+        ContextCompat.registerReceiver(
+            ctx, receiver, IntentFilter(Intent.ACTION_INPUT_METHOD_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose { ctx.unregisterReceiver(receiver) }
     }
-    var step by rememberSaveable { mutableIntStateOf(determineStep()) }
-    val scope = rememberCoroutineScope { Dispatchers.IO }
-    LaunchedEffect(step) {
-        if (step == 2)
-            scope.launch {
-                while (step == 2 && !UncachedInputMethodManagerUtils.isThisImeCurrent(ctx, imm)) {
-                    delay(50)
-                }
-                step = 3
-            }
+    val status = remember(tick, lifecycleState) { readStatus(ctx) }
+    val requiredDone = listOf(status.enabled, status.current, status.dictionary).count { it }
+    val complete = requiredDone == 3
+    val currentStep = when {
+        !status.enabled -> 1
+        !status.current -> 2
+        !status.dictionary -> 3
+        !status.mic -> 4
+        else -> STEP_COUNT
     }
-    val useWideLayout = isWideScreen()
-    val stepBackgroundColor = Color(ContextCompat.getColor(ctx, R.color.setup_step_background))
-    val textColor = Color(ContextCompat.getColor(ctx, R.color.setup_text_action))
-    val textColorDim = textColor.copy(alpha = 0.5f)
-    val titleColor = Color(ContextCompat.getColor(ctx, R.color.setup_text_title))
     val appName = stringResource(ctx.applicationInfo.labelRes)
-    @Composable fun bigText() {
-        val resource = if (step == 0) R.string.setup_welcome_title else R.string.setup_steps_title
-        Column(Modifier.padding(bottom = 36.dp)) {
+    val enableLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp)
+                .semantics { contentDescription = "setup-checklist" },
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(
-                stringResource(resource, appName),
-                style = MaterialTheme.typography.displayMedium,
-                textAlign = TextAlign.Center,
-                color = titleColor,
+                stringResource(R.string.setup_steps_title, appName),
+                style = MaterialTheme.typography.headlineMedium,
             )
-            if (JniUtils.sHaveGestureLib)
-                Text(
-                    stringResource(R.string.setup_welcome_additional_description),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.End,
-                    color = titleColor,
-                    modifier = Modifier.fillMaxWidth()
-                )
-        }
-    }
-    @Composable
-    fun ColumnScope.Step(step: Int, title: String, instruction: String, actionText: String, icon: Painter, action: () -> Unit) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("1", color = if (step == 1) titleColor else textColorDim)
-            Text("2", color = if (step == 2) titleColor else textColorDim)
-            Text("3", color = if (step == 3) titleColor else textColorDim)
-        }
-        Column(Modifier
-            .background(color = stepBackgroundColor)
-            .padding(16.dp)
-        ) {
-            Text(title)
-            Text(instruction, style = MaterialTheme.typography.bodyLarge.merge(color = textColor))
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(
-            Modifier.clickable { action() }
-                .background(color = stepBackgroundColor)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, null, Modifier.padding(end = 6.dp).size(32.dp), tint = textColor)
-            Text(actionText, Modifier.weight(1f))
-        }
-    }
-    @Composable fun steps() {
-        if (step == 0)
-            Step0 { step = 1 }
-        else
-            Column {
-                val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-                    step = determineStep()
-                }
-                if (step == 1) {
-                    Step(
-                        step,
-                        stringResource(R.string.setup_step1_title, appName),
-                        stringResource(R.string.setup_step1_instruction, appName),
-                        stringResource(R.string.setup_step1_action),
-                        painterResource(R.drawable.ic_setup_key)
-                    ) {
-                        val intent = Intent()
-                        intent.action = Settings.ACTION_INPUT_METHOD_SETTINGS
-                        intent.addCategory(Intent.CATEGORY_DEFAULT)
-                        launcher.launch(intent)
-                    }
-                } else if (step == 2) {
-                    Step(
-                        step,
-                        stringResource(R.string.setup_step2_title, appName),
-                        stringResource(R.string.setup_step2_instruction, appName),
-                        stringResource(R.string.setup_step2_action),
-                        painterResource(R.drawable.ic_setup_select),
-                        imm::showInputMethodPicker
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.clickable { close() }
-                            .background(color = stepBackgroundColor)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.sym_keyboard_language_switch),
-                            null,
-                            Modifier.padding(end = 6.dp).size(32.dp),
-                            tint = textColor
-                        )
-                        Text(stringResource(R.string.setup_step3_action), Modifier.weight(1f))
-                    }
-                } else { // step 3
-                    var micGranted by remember {
-                        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                    }
-                    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micGranted = it }
-                    Step(
-                        step,
-                        stringResource(R.string.setup_step3_title),
-                        stringResource(R.string.setup_step3_instruction),
-                        stringResource(if (micGranted) R.string.setup_mic_done else R.string.setup_mic_action),
-                        painterResource(if (micGranted) R.drawable.ic_setup_check else R.drawable.ic_setup_key)
-                    ) {
-                        if (!micGranted) micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.clickable { close() }
-                            .background(color = stepBackgroundColor)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.sym_keyboard_language_switch),
-                            null,
-                            Modifier.padding(end = 6.dp).size(32.dp),
-                            tint = textColor
-                        )
-                        Text(stringResource(R.string.setup_step3_action), Modifier.weight(1f))
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.clickable { finish() }
-                            .background(color = stepBackgroundColor)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_setup_check),
-                            null,
-                            Modifier.padding(end = 6.dp).size(32.dp),
-                            tint = textColor
-                        )
-                        Text(stringResource(R.string.setup_finish_action), Modifier.weight(1f))
-                    }
-                }
-            }
-    }
-    Surface {
-        CompositionLocalProvider(
-            LocalContentColor provides textColor,
-            LocalTextStyle provides MaterialTheme.typography.titleLarge.merge(color = textColor),
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                contentAlignment = Alignment.Center
+            Text(
+                if (complete) stringResource(R.string.setup_complete_title)
+                else stringResource(R.string.setup_step_progress, currentStep, STEP_COUNT),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { contentDescription = if (complete) "setup-complete" else "setup-progress" },
+            )
+            LinearProgressIndicator(
+                progress = { requiredDone / 3f },
+                modifier = Modifier.fillMaxWidth().height(8.dp),
+            )
+            StepRow(
+                done = status.enabled,
+                title = stringResource(R.string.setup_step1_title, appName),
+                detail = stringResource(R.string.setup_step1_instruction, appName),
+                action = stringResource(R.string.setup_step1_action),
+                description = "setup-enable",
             ) {
-                if (useWideLayout)
-                    Row {
-                        Box(Modifier.weight(0.4f)) {
-                            bigText()
-                        }
-                        Box(Modifier.weight(0.6f)) {
-                            steps()
-                        }
-                    }
-                else
-                    Column {
-                        bigText()
-                        steps()
-                    }
+                enableLauncher.launch(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addCategory(Intent.CATEGORY_DEFAULT))
+            }
+            StepRow(
+                done = status.current,
+                title = stringResource(R.string.setup_step2_title, appName),
+                detail = stringResource(R.string.setup_step2_instruction, appName),
+                action = stringResource(R.string.setup_step2_action),
+                description = "setup-select",
+                enabled = status.enabled,
+            ) { imm.showInputMethodPicker() }
+            StepRow(
+                done = status.dictionary,
+                title = stringResource(R.string.setup_dictionary_title),
+                detail = stringResource(R.string.setup_dictionary_detail),
+                action = stringResource(R.string.setup_dictionary_action),
+                description = "setup-dictionary",
+            ) { openLanguages() }
+            StepRow(
+                done = status.mic,
+                title = stringResource(R.string.setup_mic_title),
+                detail = stringResource(R.string.setup_mic_detail),
+                action = stringResource(if (status.mic) R.string.setup_mic_done else R.string.setup_mic_action),
+                description = "setup-mic",
+                optional = true,
+            ) { if (!status.mic) micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+            if (complete) {
+                Text(
+                    stringResource(R.string.setup_complete_detail),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Start,
+                )
+                Button(
+                    onClick = finish,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "setup-finish" },
+                ) { Text(stringResource(R.string.setup_finish_action)) }
+            } else {
+                Spacer(Modifier.height(4.dp))
+                Button(onClick = close, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.setup_step3_action))
+                }
             }
         }
     }
 }
 
 @Composable
-fun Step0(onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.setup_welcome_image), null)
-        Row(Modifier.clickable { onClick() }
-            .padding(top = 4.dp, start = 4.dp, end = 4.dp)
-            //.background(color = MaterialTheme.colorScheme.primary)
-        ) {
-            Spacer(Modifier.weight(1f))
-            Text(
-                stringResource(R.string.setup_start_action),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
+private fun StepRow(
+    done: Boolean,
+    title: String,
+    detail: String,
+    action: String,
+    description: String,
+    optional: Boolean = false,
+    enabled: Boolean = true,
+    onAction: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(16.dp)
+            .semantics { contentDescription = "$description ${if (done) "done" else "todo"}" },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (done) {
+                Icon(
+                    painterResource(R.drawable.ic_setup_check),
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = 8.dp).size(28.dp),
+                )
+            }
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (optional) Text(stringResource(R.string.setup_optional), style = MaterialTheme.typography.labelLarge)
         }
-    }
-}
-
-@Preview
-@Composable
-private fun Preview() {
-    Theme(previewDark) {
-        Surface {
-            WelcomeWizard({}) {  }
-        }
-    }
-}
-
-@Preview(
-    // content cut off on real device, but not here... great?
-    device = "spec:orientation=landscape,width=400dp,height=780dp"
-)
-@Composable
-private fun WidePreview() {
-    Theme(previewDark) {
-        Surface {
-            WelcomeWizard({}) {  }
+        Text(detail, style = MaterialTheme.typography.bodyMedium)
+        if (!done) {
+            Button(onClick = onAction, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(action) }
         }
     }
 }

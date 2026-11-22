@@ -90,6 +90,18 @@ class DictationPipelineTest {
         assertTrue(raised.all { it == 0f })
     }
 
+    @Test fun aFinishedPhraseCanBeDecodedBeforeRelease() {
+        val rate = DictationPipeline.SAMPLE_RATE
+        val burst = rate / 5
+        val pause = DictationPipeline.PAUSE_SPLIT_SAMPLES + rate / 5
+        val pcm = ShortArray(burst + pause + burst)
+        for (i in 0 until burst) pcm[i] = 8000
+        for (i in burst + pause until pcm.size) pcm[i] = 8000
+        val cut = DictationPipeline.streamCut(pcm.copyOf(burst + pause))
+        assertTrue(cut > burst / 2, "finished phrase was not ready, cut=$cut")
+        assertEquals(0, DictationPipeline.streamCut(pcm.copyOf(burst)))
+    }
+
     @Test fun longClipIsOverlappingWindowsAndNothingIsLeftOut() {
         val count = 35 * DictationPipeline.SAMPLE_RATE
         val windows = DictationPipeline.windows(count)

@@ -22,6 +22,7 @@ object DictationLog {
             val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             val lines = (prefs.getString(KEY, "") ?: "").split('\n').filter { it.isNotEmpty() }.toMutableList()
             lines.add(format.format(Date()) + " " + line)
+            android.util.Log.i("SecureKeyboard.Dictate", line)
             while (lines.size > MAX_LINES) lines.removeAt(0)
             prefs.edit().putString(KEY, lines.joinToString("\n")).apply()
         } catch (_: Exception) { }

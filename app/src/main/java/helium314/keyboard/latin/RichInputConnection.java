@@ -187,17 +187,16 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return mLastOccupancy;
     }
 
-    /** Cursor past the start, or the text the editor handed us with the field. */
+    /** Real characters the editor handed us with the field. A cursor offset alone is not text. */
     public void noteEditorInfo(@Nullable final EditorInfo info) {
         mEditorImpliesText = false;
         if (info == null) return;
-        if (info.initialSelStart > 0 || info.initialSelEnd > 0) mEditorImpliesText = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                final CharSequence before = info.getInitialTextBeforeCursor(1, 0);
-                final CharSequence after = info.getInitialTextAfterCursor(1, 0);
+                final CharSequence before = info.getInitialTextBeforeCursor(64, 0);
+                final CharSequence after = info.getInitialTextAfterCursor(64, 0);
                 final CharSequence selected = info.getInitialSelectedText(0);
-                if (!TextUtils.isEmpty(before) || !TextUtils.isEmpty(after) || !TextUtils.isEmpty(selected)) {
+                if (hasRealText(before) || hasRealText(after) || hasRealText(selected)) {
                     mEditorImpliesText = true;
                 }
             } catch (Throwable ignored) {
@@ -207,18 +206,31 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     public void noteSelection(final int start, final int end) {
-        if (start > 0 || end > 0) mSelectionImpliesText = true;
+        // A caret past zero can be a zero-width prefix. It is not proof of text.
     }
 
     public void noteExtractedText(@Nullable final CharSequence text) {
         if (text == null) return;
-        mExtractedHasText = text.length() > 0;
-        mExtractedConfirmedEmpty = text.length() == 0;
+        mExtractedHasText = hasRealText(text);
+        mExtractedConfirmedEmpty = !mExtractedHasText;
         if (mExtractedConfirmedEmpty) {
             mSelectionImpliesText = false;
             mEditorImpliesText = false;
             mAcceptedText = false;
         }
+    }
+
+    /** Whitespace and zero-width characters are an empty field. */
+    public static boolean hasRealText(@Nullable final CharSequence text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            final char c = text.charAt(i);
+            if (c == '\u200B' || c == '\u200C' || c == '\u200D' || c == '\uFEFF'
+                    || c == '\u2060' || c == '\u180E' || c == '\u00AD') continue;
+            if (Character.isWhitespace(c)) continue;
+            return true;
+        }
+        return false;
     }
 
     /** Ask the editor to keep sending extracted text, and record what it already has. */
@@ -260,7 +272,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * app set are [FIELD_TEXT]. A connection that will not answer is [FIELD_UNKNOWN].
      */
     public int fieldOccupancy() {
-        if (mComposingText.length() > 0 || mCommittedTextBeforeComposingText.length() > 0) {
+        if (hasRealText(mComposingText) || hasRealText(mCommittedTextBeforeComposingText)) {
             mTextUnreadable = false;
             return remember(FIELD_TEXT);
         }
@@ -269,11 +281,11 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         if (isConnected()) {
             final CharSequence before = mIC.getTextBeforeCursor(1, 0);
             final CharSequence after = mIC.getTextAfterCursor(1, 0);
-            if (!TextUtils.isEmpty(before) || !TextUtils.isEmpty(after)) sawText = true;
+            if (hasRealText(before) || hasRealText(after)) sawText = true;
             else if (before != null && after != null) explicitEmpty = true;
             try {
                 final CharSequence selected = mIC.getSelectedText(0);
-                if (!TextUtils.isEmpty(selected)) sawText = true;
+                if (hasRealText(selected)) sawText = true;
             } catch (Throwable ignored) {
                 // Selection is one more read. A failure is not an empty field.
             }
@@ -282,7 +294,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
                 request.hintMaxChars = 64;
                 final ExtractedText extracted = mIC.getExtractedText(request, 0);
                 if (extracted != null && extracted.text != null) {
-                    if (extracted.text.length() > 0) sawText = true;
+                    if (hasRealText(extracted.text)) sawText = true;
                     else explicitEmpty = true;
                 }
             } catch (Throwable ignored) {
@@ -290,7 +302,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
             }
             final CharSequence surrounding = readSurroundingText();
             if (surrounding != null) {
-                if (surrounding.length() > 0) sawText = true;
+                if (hasRealText(surrounding)) sawText = true;
                 else explicitEmpty = true;
             }
         }

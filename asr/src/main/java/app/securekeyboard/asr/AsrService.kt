@@ -38,6 +38,10 @@ class AsrService : Service() {
     private var pendingStart = false // MSG_START received, microphone not open yet (main thread only)
     private var pendingClient: Messenger? = null
     private var whisper: WhisperBridge? = null // worker thread only
+    // Worker thread. Reset when a hold starts. Timings only, never audio or text.
+    private var loadMs = 0L
+    private var holdDecodeMs = 0L
+    private var releaseDecodeMs = 0L
 
     private val idleUnload = Runnable { worker.execute { closeWhisper() } }
 
@@ -55,7 +59,7 @@ class AsrService : Service() {
                 recorder?.stop()
                 true
             }
-            MSG_WARM -> { worker.execute { try { ensureWhisper() } catch (_: AsrException) { } }; true }
+            MSG_WARM -> { worker.execute { warmModel() }; true }
             else -> false
         }
     }
@@ -86,6 +90,9 @@ class AsrService : Service() {
             return
         }
         main.removeCallbacks(idleUnload)
+        loadMs = 0L
+        holdDecodeMs = 0L
+        releaseDecodeMs = 0L
         pendingStart = false
         pendingClient = null
         val created = try {
@@ -156,9 +163,10 @@ class AsrService : Service() {
 
         fun cancel() { cancelled = true; running = false }
 
+        private var pending = ShortArray(0)
+
         private fun loop() {
             val chunk = ShortArray(SAMPLE_RATE / 10) // 100 ms
-            val capture = PcmCapture(SAMPLE_RATE * MAX_CHUNK_SECONDS)
             var total = 0L
             var failed = false
             val file = injected
@@ -166,12 +174,12 @@ class AsrService : Service() {
                 if (file == null) record?.startRecording()
                 reply(client, MSG_STARTED) // capture has really begun: the user may speak
                 if (file != null) {
-                    failed = readInjected(file, chunk, capture)
+                    failed = readInjected(file, chunk)
                 } else while (running && !failed) {
                     val read = record!!.read(chunk, 0, chunk.size)
                     if (read < 0) { failed = true; break }
                     if (read == 0) continue
-                    capture.append(chunk, read)?.let { submit(it, last = false) }
+                    takeSamples(chunk, read)
                     total += read
                     if (total > SAMPLE_RATE.toLong() * MAX_HOLD_SECONDS) running = false // stuck-key safety
                 }
@@ -184,7 +192,7 @@ class AsrService : Service() {
                         val read = record!!.read(chunk, 0, chunk.size)
                         if (read < 0) break // keep what we already have
                         if (read == 0) continue
-                        capture.append(chunk, read)?.let { submit(it, last = false) }
+                        takeSamples(chunk, read, flush = false)
                     }
                 }
             } catch (_: Exception) {
@@ -197,15 +205,33 @@ class AsrService : Service() {
             }
             main.post { if (recorder === this) recorder = null }
             when {
-                cancelled -> capture.wipe()
+                cancelled -> pending.fill(0)
                 failed -> reply(client, MSG_ERROR, code = ERR_AUDIO)
-                else -> submit(capture.snapshot(), last = true)
+                else -> submit(pending.copyOf(), last = true)
             }
-            capture.wipe()
+            pending.fill(0)
+            pending = ShortArray(0)
+        }
+
+        /** Appends samples and, while the finger is down, decodes each finished phrase. */
+        private fun takeSamples(chunk: ShortArray, read: Int, flush: Boolean = true) {
+            val next = ShortArray(pending.size + read)
+            pending.copyInto(next)
+            chunk.copyInto(next, pending.size, 0, read)
+            pending.fill(0)
+            pending = next
+            if (!flush) return
+            val cut = DictationPipeline.streamCut(pending)
+            if (cut <= DictationPipeline.OVERLAP_SAMPLES) return
+            submit(pending.copyOf(cut), last = false)
+            val keepFrom = (cut - DictationPipeline.OVERLAP_SAMPLES).coerceAtLeast(0)
+            val rest = pending.copyOfRange(keepFrom, pending.size)
+            pending.fill(0)
+            pending = rest
         }
 
         /** Reads a test clip at 100 ms per step, and only while the button is still held. */
-        private fun readInjected(file: ShortArray, chunk: ShortArray, capture: PcmCapture): Boolean {
+        private fun readInjected(file: ShortArray, chunk: ShortArray): Boolean {
             var index = 0
             var total = 0L
             while (running) {
@@ -216,7 +242,7 @@ class AsrService : Service() {
                 val n = minOf(chunk.size, file.size - index)
                 file.copyInto(chunk, 0, index, index + n)
                 index += n
-                capture.append(chunk, n)?.let { submit(it, last = false) }
+                takeSamples(chunk, n)
                 total += n
                 if (total > SAMPLE_RATE.toLong() * MAX_HOLD_SECONDS) running = false
                 try { Thread.sleep(100) } catch (_: InterruptedException) { }
@@ -227,7 +253,7 @@ class AsrService : Service() {
                     val n = minOf(chunk.size, tailEnd - index)
                     file.copyInto(chunk, 0, index, index + n)
                     index += n
-                    capture.append(chunk, n)?.let { submit(it, last = false) }
+                    takeSamples(chunk, n, flush = false)
                 }
             }
             return false
@@ -255,12 +281,15 @@ class AsrService : Service() {
                             val prompt = DictationPipeline.carryPrompt(sessionText)
                             val tModel = System.currentTimeMillis()
                             text = transcribeSpeech(engine, speech, prompt)
+                            val decodeMs = System.currentTimeMillis() - tModel
+                            if (last) releaseDecodeMs += decodeMs else holdDecodeMs += decodeMs
                             val delta = DictationPipeline.addedWords(sessionText, text)
                             sessionText = DictationPipeline.joinChunk(sessionText, text)
                             text = delta
-                            meta = String.format(java.util.Locale.US, "clip=%.1fs voiced=%.1fs words=%d model-wait=%dms transcribe=%dms",
+                            meta = String.format(java.util.Locale.US,
+                                "clip=%.1fs voiced=%.1fs words=%d model-wait=%dms transcribe=%dms load=%d hold_decode=%d release_decode=%d tail=%d",
                                 pcm.size / SAMPLE_RATE.toDouble(), DictationPipeline.voicedSeconds(speech), DictationPipeline.wordCount(text),
-                                tModel - startedAt, System.currentTimeMillis() - tModel)
+                                tModel - startedAt, decodeMs, loadMs, holdDecodeMs, releaseDecodeMs, DictationPipeline.TAIL_MS)
                             if (text.isBlank() && last && sessionText.isBlank()) reply(client, MSG_ERROR, code = ERR_NO_SPEECH)
                         }
                     } catch (e: AsrException) {
@@ -282,12 +311,25 @@ class AsrService : Service() {
     // worker thread only
     private fun ensureWhisper(): WhisperBridge {
         whisper?.let { return it }
+        val started = System.currentTimeMillis()
         if (!WhisperBridge.available) throw AsrException(ERR_NATIVE)
         val file = ModelStore(this).ensure()
         val engine = WhisperBridge()
         if (!engine.load(file.path)) throw AsrException(ERR_MODEL_LOAD)
         whisper = engine
+        loadMs = System.currentTimeMillis() - started
         return engine
+    }
+
+    /** Load the model and run one short decode when the keyboard is shown. Does not open the mic. */
+    private fun warmModel() {
+        try {
+            val engine = ensureWhisper()
+            val tone = FloatArray(SAMPLE_RATE / 2) { i -> kotlin.math.sin(i * 0.2).toFloat() * 0.05f }
+            engine.transcribe(tone, LANGUAGE, threads(), "")
+        } catch (_: AsrException) {
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -317,8 +359,10 @@ class AsrService : Service() {
             else DictationPipeline.windows(speech.size)
         var text = transcribeRanges(engine, speech, ranges, prompt)
         val seconds = speech.size / SAMPLE_RATE.toDouble()
-        val voiced = DictationPipeline.voicedSeconds(speech)
-        if (ranges.size == 1 && seconds >= 1.5 && DictationPipeline.wordCount(text) < voiced * 0.7) {
+        // One extra pass only when the first pass heard voice and typed nothing.
+        // Repeating the whole clip, then again in short windows, was the multi-second pause after release.
+        if (ranges.size == 1 && seconds >= 0.8 && DictationPipeline.wordCount(text) == 0
+            && DictationPipeline.voicedSeconds(speech) >= 0.4) {
             val body = normalizedFloats(speech)
             val lead = FloatArray(SAMPLE_RATE * 3 / 10)
             val pad = FloatArray(SAMPLE_RATE / 2)
@@ -329,14 +373,6 @@ class AsrService : Service() {
             )
             padded.fill(0f)
             if (DictationPipeline.wordCount(retry) > DictationPipeline.wordCount(text)) text = retry
-        }
-        if (ranges.size == 1 && seconds >= 6.0 && DictationPipeline.wordCount(text) < voiced) {
-            val pieces = transcribeRanges(
-                engine, speech,
-                DictationPipeline.windows(speech.size, SAMPLE_RATE * 10, DictationPipeline.OVERLAP_SAMPLES),
-                prompt,
-            )
-            if (DictationPipeline.wordCount(pieces) > DictationPipeline.wordCount(text)) text = pieces
         }
         return text
     }

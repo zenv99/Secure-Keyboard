@@ -35,6 +35,7 @@ class PushToTalkController @JvmOverloads constructor(
     private var sessionId = 0 // increases with every hold of the mic
     private var lastTextSession = -1
     private var pressedAt = 0L
+    private var releasedAt = 0L
     private var awaiting = false // a dictation session is open: only then is incoming text accepted
     private var committedAny = false // this hold already inserted text; the Done state is shown once, at the end
     /** New holds of the mic. A second press must increment this; a stuck hold must not. */
@@ -61,6 +62,9 @@ class PushToTalkController @JvmOverloads constructor(
                     onText(text)
                 }
                 if (isLast) {
+                    if (releasedAt > 0) {
+                        DictationLog.add(context, "release-to-text ms=" + (now - releasedAt))
+                    }
                     // No toast here. A toast takes a window and Android hides the keyboard.
                     onFinished(committedAny)
                 }
@@ -124,7 +128,10 @@ class PushToTalkController @JvmOverloads constructor(
 
     /** Mic key went up (or the touch was cancelled). */
     fun onRelease() {
-        if (held) DictationLog.add(context, "release after " + (System.currentTimeMillis() - pressedAt) + " ms, session=" + sessionStarted)
+        if (held) {
+            releasedAt = System.currentTimeMillis()
+            DictationLog.add(context, "release after " + (releasedAt - pressedAt) + " ms, session=" + sessionStarted)
+        }
         if (held) bump() // small click when the finger lifts, like the one on press
         held = false
         if (sessionStarted) send(AsrService.MSG_STOP)

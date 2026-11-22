@@ -1465,19 +1465,19 @@ public class LatinIME extends InputMethodService implements
     private int mVoiceProbeTries;
     private final Runnable mVoiceProbe = this::updateVoiceKeyMode;
 
-    /** Mic when a read says the field is empty. Any text is Send. An unreadable field is Send, never Return. */
+    /** Mic until a read shows real text. Blank, zero-width, and a late read stay the mic. */
     private void updateVoiceKeyMode() {
         final int occupancy = mInputLogic.mConnection.fieldOccupancy();
-        final boolean send = occupancy != RichInputConnection.FIELD_EMPTY;
+        final boolean send = occupancy == RichInputConnection.FIELD_TEXT;
         voiceKeyIsSendForTest = send;
         if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeySendMode(send);
         android.util.Log.i("SecureKeyboard.Send", "face=" + (send ? "send" : "mic") + " occupancy=" + occupancy);
-        // SearchView restarts input before the text is readable. One later look catches it.
+        // X reports the field a moment after the keyboard opens. Look again, then once more.
         final boolean unreadable = mInputLogic.mConnection.wasTextUnreadable();
-        if (unreadable && mVoiceProbeTries < 3) {
+        if (occupancy == RichInputConnection.FIELD_UNKNOWN && mVoiceProbeTries < 4) {
             mVoiceProbeTries++;
             mHandler.removeCallbacks(mVoiceProbe);
-            mHandler.postDelayed(mVoiceProbe, 48);
+            mHandler.postDelayed(mVoiceProbe, 150);
         } else if (!unreadable) {
             mVoiceProbeTries = 0;
         }
