@@ -314,18 +314,66 @@ object ProximityAutocorrect {
         if (letters.length !in 4..24) return null
         if (AutocorrectPolicy.isLiteralToken(typed)) return null
         if (isExactVocabularyWord(typed, words, distance)) return null
+        if (letters in DO_NOT_SPLIT) return null
         var best = bestSplit(letters, words)
         if (letters.length >= 6) {
             for (i in 1 until letters.lastIndex) {
                 val ch = letters[i]
                 if (ch != 'c' && ch != 'v' && ch != 'b' && ch != 'n' && ch != 'm') continue
                 val cut = letters.removeRange(i, i + 1)
-                if (isExactVocabularyWord(cut, words, distance)) continue
-                val split = bestSplit(cut, words) ?: continue
-                if (best == null || split.second > best.second) best = split
+                if (cut in DO_NOT_SPLIT || isExactVocabularyWord(cut, words, distance)) continue
+                val split = bestSplit(cut, words)
+                if (split != null && (best == null || split.second > best.second)) best = split
+                val fuzzy = fuzzyPair(cut, words, distance)
+                if (fuzzy != null && (best == null || fuzzy.second > best.second)) best = fuzzy
             }
         }
         return best?.first
+    }
+
+    /** Names that must not be split into ordinary words. */
+    private val DO_NOT_SPLIT = setOf(
+        "webull", "robinhood", "coinbase", "venmo", "grab", "shopee", "revolut", "whatsapp",
+    )
+
+    /**
+     * Two dictionary words, where one side may be a short slip ("mornonf" → "morning")
+     * after a space-bar letter was removed. AOSP's dictionary walk does the same kind of
+     * space omission; this commits it when that suggestion is not already the top one.
+     */
+    private fun fuzzyPair(
+        letters: String,
+        words: WordSource,
+        distance: (Char, Char) -> Float,
+    ): Pair<String, Int>? {
+        if (letters.length < 6) return null
+        var best: Pair<String, Int>? = null
+        for (i in 3 until letters.length - 2) {
+            val left = letters.substring(0, i)
+            val right = letters.substring(i)
+            val rightExact = words.exact(right) ?: continue
+            if (rightExact.second < 80) continue
+            val leftExact = words.exact(left)
+            val leftText: String
+            val leftProb: Int
+            val raw: Float
+            if (leftExact != null && leftExact.second >= 40) {
+                leftText = leftExact.first
+                leftProb = leftExact.second
+                raw = 0f
+            } else {
+                val fixed = correct(left, words, distance) ?: continue
+                val fixedLetters = AutocorrectPolicy.lettersOf(fixed)
+                raw = alignmentCost(left, fixedLetters, distance, 2.6f)
+                if (raw > 2.4f || kotlin.math.abs(left.length - fixedLetters.length) > 1) continue
+                leftProb = words.exact(fixedLetters)?.second ?: continue
+                if (leftProb < 100) continue
+                leftText = fixed
+            }
+            val score = leftProb + rightExact.second - (raw * 40f).toInt()
+            if (best == null || score > best.second) best = (leftText + " " + rightExact.first) to score
+        }
+        return best
     }
 
     /** Common pairs. The number is added to the sum of the two word probabilities. */

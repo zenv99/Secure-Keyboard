@@ -29,6 +29,8 @@ device_checks=$?
 # The release-signed build of this commit. Debug and release cannot be installed together.
 python3 securekeyboard-project/ci/release_show_hide.py release-apks/sk-4460.apk
 show_hide=$?
+python3 securekeyboard-project/ci/release_v110_gates.py release-apks/sk-4460.apk
+v110=$?
 set -e
 mkdir -p emulator-screenshots
 adb shell ls -l /data/local/tmp/sk-*.png
@@ -48,4 +50,4 @@ for name in trackpad-left trackpad-right trackpad-up trackpad-down send-single s
   test -s "emulator-screenshots/sk-${name}.png"
 done
 find emulator-screenshots -type f -name '*.png' -print
-exit "$(( instrumented || device_checks || show_hide ))"
+exit "$(( instrumented || device_checks || show_hide || v110 ))"

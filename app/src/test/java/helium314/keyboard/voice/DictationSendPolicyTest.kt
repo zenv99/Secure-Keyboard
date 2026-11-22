@@ -157,6 +157,52 @@ class DictationSendPolicyTest {
         assertTrue(events.none { it == "newline" })
     }
 
+    @Test fun xComposeRestoresTheOriginalTextWhenEnterInsertsSeveralNewlines() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
+        var text = "hello"
+        val keys = mutableListOf<Int>()
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_UNSPECIFIED,
+            snapshot = { "$text\u0001" },
+            performAction = { false },
+            sendKey = { code, _ ->
+                keys.add(code)
+                // X compose inserts more than one newline, and a one-character delete does not undo it.
+                if (code == android.view.KeyEvent.KEYCODE_ENTER) text += "\n\n\n"
+                true
+            },
+            commitNewline = { text += "\n"; true },
+            undoNewline = { if (text.endsWith("\n")) text = text.dropLast(1) },
+            restore = { snapshot -> text = snapshot.substringBefore('\u0001') },
+        )
+        assertEquals("hello", text)
+        assertTrue(keys.isNotEmpty())
+    }
+
+    @Test fun xDirectMessageStillSends() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
+        var text = "hey"
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_SEND,
+            snapshot = { "$text\u0001" },
+            performAction = { id ->
+                if (id == EditorInfo.IME_ACTION_SEND) text = ""
+                true
+            },
+            sendKey = { _, _ -> true },
+            commitNewline = { true },
+        )
+        assertEquals("", text)
+    }
+
     @Test fun doneMultilineIsSendAndDoesNotPressEnter() {
         val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         val options = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION

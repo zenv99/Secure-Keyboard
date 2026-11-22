@@ -46,7 +46,9 @@ object GlideTyping {
         vocabs[dict]?.let { return it }
         if (loading.contains(dict)) {
             // A full dictionary is already loading. Don't build it again on the key path.
-            val deadline = System.nanoTime() + 80_000_000L
+            // The English list is large. 80 ms was returning before it loaded, so the
+            // first words were committed with no correction.
+            val deadline = System.nanoTime() + 8_000_000_000L
             while (System.nanoTime() < deadline) {
                 vocabs[dict]?.let { return it }
                 if (!loading.contains(dict)) break

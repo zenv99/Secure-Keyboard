@@ -168,8 +168,26 @@ object DictationSendPolicy {
     }
 
     /**
-     * Runs [plan] until a step is accepted. [snapshot] is the field text, or null when the
-     * connection will not say. A null snapshot never counts as a change, so the chain continues.
+     * Enter inserted one or more newlines and did not otherwise change the text.
+     * X's compose field can insert several newlines for one key, which is still not a send.
+     */
+    fun addedOnlyNewlines(before: String?, after: String?): Boolean {
+        if (onlyAddedNewline(before, after)) return true
+        if (before == null || after == null || before == after) return false
+        val left = before.split('\u0001', limit = 2)
+        val right = after.split('\u0001', limit = 2)
+        if (left.size != 2 || right.size != 2) return false
+        fun plain(parts: List<String>) = parts[0].replace("\n", "") + parts[1].replace("\n", "")
+        if (plain(left) != plain(right)) return false
+        val beforeBreaks = left[0].count { it == '\n' } + left[1].count { it == '\n' }
+        val afterBreaks = right[0].count { it == '\n' } + right[1].count { it == '\n' }
+        return afterBreaks > beforeBreaks
+    }
+
+    /**
+     * One tap runs [plan] once. [snapshot] is the field text, or null when the connection
+     * will not say. A newline is not a send: [restore] puts the original snapshot back.
+     * A null snapshot never counts as a change, so the chain continues.
      */
     fun executeSendPlan(
         plan: List<SendStep>,
@@ -180,8 +198,10 @@ object DictationSendPolicy {
         sendKey: (Int, Int) -> Boolean,
         commitNewline: () -> Boolean,
         undoNewline: () -> Unit = {},
+        restore: ((String) -> Unit)? = null,
     ) {
         val declared = declaredAction and EditorInfo.IME_MASK_ACTION
+        val origin = snapshot()
         for (step in plan) {
             val before = snapshot()
             when {
@@ -199,11 +219,16 @@ object DictationSendPolicy {
                 step.isEnter || step.isCtrlEnter || step.isNumpadEnter || step.isDpadCenter -> {
                     sendKey(step.keyCode, step.meta)
                     val after = snapshot()
-                    // A newline is not a send. Put the text back and try the next step
-                    // (Ctrl+Enter, then the other keys). Shopee, and a chat that declares
-                    // Send and actually posts, change the text in some other way and stop.
-                    if (onlyAddedNewline(before, after)) {
-                        undoNewline()
+                    // A newline is not a send. Put the original text back and try the next
+                    // key. Shopee, and a chat that declares Send and actually posts, change
+                    // the text in some other way and stop.
+                    if (addedOnlyNewlines(origin, after) || onlyAddedNewline(before, after)) {
+                        if (restore != null && origin != null) restore(origin) else undoNewline()
+                        val back = snapshot()
+                        // The field kept the newlines. Do not press another key into them.
+                        if (origin != null && back != null && back != origin
+                            && (addedOnlyNewlines(origin, back) || onlyAddedNewline(origin, back))
+                        ) return
                     } else if (changed(before, after)) return
                 }
                 step.isNewline -> {
@@ -214,6 +239,8 @@ object DictationSendPolicy {
                 }
             }
         }
+        val end = snapshot()
+        if (restore != null && origin != null && addedOnlyNewlines(origin, end)) restore(origin)
     }
 
     private fun changed(before: String?, after: String?): Boolean = before != null && after != null && before != after

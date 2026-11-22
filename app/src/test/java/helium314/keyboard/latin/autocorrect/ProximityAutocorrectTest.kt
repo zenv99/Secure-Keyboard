@@ -23,6 +23,24 @@ class ProximityAutocorrectTest {
         assertEquals("correct", correct("xoredrt"))
     }
 
+    @Test fun zenTyposAndSlang() {
+        val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
+            w("morning", 200), w("babe", 180), w("types", 180), w("like", 200),
+            w("this", 210), w("on", 190), w("good", 220), w("going", 210), w("am", 170),
+        ))
+        assertEquals("morning babe", ProximityAutocorrect.missingSpace("mornonfbbabe", words))
+        assertEquals("this", ProximityAutocorrect.correct("tgus", words))
+        assertEquals("like", ProximityAutocorrect.correct("kke", words))
+        assertEquals("on", ProximityAutocorrect.correct("om", words))
+        assertEquals("types", ProximityAutocorrect.correct("tyies", words))
+        assertEquals("I am going", ProximityAutocorrect.missingSpace("iamgoing", words))
+        assertEquals("Good", ProximityAutocorrect.correct("Gpod", words))
+        for (slang in listOf("lol", "gonna", "omw", "idk", "brb", "tbh", "ngl")) {
+            assertNull(ProximityAutocorrect.correct(slang, words), slang)
+            assertNull(ProximityAutocorrect.missingSpace(slang, words), slang)
+        }
+    }
+
     @Test fun fatFingerAndContractions() {
         assertEquals("correct", correct("xoredrt"))
         assertEquals("the", correct("teh"))

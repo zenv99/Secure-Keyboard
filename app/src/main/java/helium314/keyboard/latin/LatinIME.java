@@ -1383,19 +1383,61 @@ public class LatinIME extends InputMethodService implements
                 (keyCode, meta) -> sendDownUp(ic, keyCode, meta),
                 () -> ic.commitText("\n", 1),
                 () -> {
-                    // The policy already checked that this enter key added only a newline.
                     ic.deleteSurroundingText(1, 0);
+                    return kotlin.Unit.INSTANCE;
+                },
+                snapshot -> {
+                    restoreField(ic, snapshot);
                     return kotlin.Unit.INSTANCE;
                 });
         updateVoiceKeyMode();
     }
 
-    /** Text around the caret, or null when the editor will not say. The text itself is not logged. */
+    /** The whole field and the caret, or null when the editor will not say. The text itself is not logged. */
     private static String fieldSnapshot(final android.view.inputmethod.InputConnection ic) {
-        final CharSequence before = ic.getTextBeforeCursor(240, 0);
-        final CharSequence after = ic.getTextAfterCursor(240, 0);
+        final android.view.inputmethod.ExtractedTextRequest request = new android.view.inputmethod.ExtractedTextRequest();
+        request.hintMaxChars = 100000;
+        final android.view.inputmethod.ExtractedText extracted = ic.getExtractedText(request, 0);
+        if (extracted != null && extracted.text != null && extracted.partialStartOffset < 0) {
+            final String all = extracted.text.toString();
+            int cursor = extracted.selectionStart;
+            if (cursor < 0 || cursor > all.length()) cursor = all.length();
+            return all.substring(0, cursor) + "\u0001" + all.substring(cursor);
+        }
+        final CharSequence before = ic.getTextBeforeCursor(10000, 0);
+        final CharSequence after = ic.getTextAfterCursor(10000, 0);
         if (before == null && after == null) return null;
         return String.valueOf(before) + "\u0001" + String.valueOf(after);
+    }
+
+    /** Puts the field back to [snapshot] exactly, including the caret. A failed send must not leave newlines. */
+    private static void restoreField(final android.view.inputmethod.InputConnection ic, final String snapshot) {
+        final int split = snapshot.indexOf('\u0001');
+        if (split < 0) return;
+        final String before = snapshot.substring(0, split);
+        final String after = snapshot.substring(split + 1);
+        final String original = before + after;
+        ic.finishComposingText();
+        ic.beginBatchEdit();
+        final android.view.inputmethod.ExtractedTextRequest request = new android.view.inputmethod.ExtractedTextRequest();
+        request.hintMaxChars = 100000;
+        final android.view.inputmethod.ExtractedText extracted = ic.getExtractedText(request, 0);
+        if (extracted != null && extracted.text != null && extracted.partialStartOffset < 0) {
+            ic.setSelection(0, extracted.text.length());
+            ic.commitText(original, 1);
+            final int cursor = Math.min(before.length(), original.length());
+            ic.setSelection(cursor, cursor);
+        } else {
+            final CharSequence nowBefore = ic.getTextBeforeCursor(10000, 0);
+            final CharSequence nowAfter = ic.getTextAfterCursor(10000, 0);
+            if (nowBefore != null && nowAfter != null) {
+                ic.deleteSurroundingText(nowBefore.length(), nowAfter.length());
+                ic.commitText(original, 1);
+                final int cursor = Math.min(before.length(), original.length());
+                ic.setSelection(cursor, cursor);
+            }
+        }
+        ic.endBatchEdit();
     }
 
     private static boolean sendDownUp(final android.view.inputmethod.InputConnection ic, final int keyCode, final int meta) {
