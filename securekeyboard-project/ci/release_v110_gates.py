@@ -525,6 +525,9 @@ def main() -> int:
             return 1
     lower = Path(apk).resolve().parent / "sk-4436.apk"
     first = str(lower) if lower.is_file() else apk
+    if first != apk:
+        # show/hide already installed the newer build. Android refuses the older one until it is gone.
+        subprocess.run(["adb", "uninstall", PKG], capture_output=True, text=True)
     install = subprocess.run(["adb", "install", "-r", first], capture_output=True, text=True)
     if "Success" not in install.stdout:
         print(install.stdout, install.stderr)

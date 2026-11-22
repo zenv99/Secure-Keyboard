@@ -20,7 +20,11 @@ def sh(script: str, timeout: int = 90) -> str:
 def build_clip(seconds: int) -> Path:
     import array
     import shutil
-    espeak = shutil.which("espeak-ng") or "espeak-ng"
+    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not espeak:
+        subprocess.check_call(["sudo", "apt-get", "update", "-qq"])
+        subprocess.check_call(["sudo", "apt-get", "install", "-y", "espeak-ng"])
+        espeak = shutil.which("espeak-ng") or "espeak-ng"
     raw = Path(f"/tmp/time-{seconds}.wav")
     phrase = "please remember this spoken sentence"
     subprocess.check_call([espeak, "-s", "140", "-w", str(raw), phrase])
