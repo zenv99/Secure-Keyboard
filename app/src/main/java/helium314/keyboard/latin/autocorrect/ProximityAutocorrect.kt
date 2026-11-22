@@ -302,30 +302,124 @@ object ProximityAutocorrect {
 
     /**
      * Missed spaces, including a space bar that landed on c, v, b, n, or m.
-     * "iamgoing" → "I am going", "whatbtime" → "what time".
-     * A token that is itself a dictionary word or name is not split.
+     * "iamgoing" → "I am going", "whatbtime" → "what time",
+     * "mornonfbbabe" → "morning babe".
+     *
+     * A token that is itself a dictionary word is not split. AOSP's typing traversal
+     * already searches [CT_NEW_WORD_SPACE_OMISSION] in the binary dictionary
+     * (`typing_traversal.h`, cost in `scoring_params.cpp`). This is the same idea
+     * for the path that commits when that suggestion is not the top terminal:
+     * two dictionary words, or two near-misses when one typed letter was a
+     * space-bar key. Names that are not in the dictionary stay whole.
      */
     fun missingSpace(
         typed: String,
         words: WordSource,
         distance: (Char, Char) -> Float = KeyGeometry::qwertyDistance,
+        touches: Array<FloatArray?>? = null,
+        centreOf: ((Char) -> FloatArray?)? = null,
     ): String? {
         val letters = AutocorrectPolicy.lettersOf(typed)
         if (letters.length !in 4..24) return null
         if (AutocorrectPolicy.isLiteralToken(typed)) return null
+        if (letters in DO_NOT_SPLIT) return null
         if (isExactVocabularyWord(typed, words, distance)) return null
+        val alignedTouches = if (touches != null && touches.size == letters.length) touches else null
         var best = bestSplit(letters, words)
         if (letters.length >= 6) {
             for (i in 1 until letters.lastIndex) {
                 val ch = letters[i]
-                if (ch != 'c' && ch != 'v' && ch != 'b' && ch != 'n' && ch != 'm') continue
+                if (ch !in spaceRow) continue
                 val cut = letters.removeRange(i, i + 1)
-                if (isExactVocabularyWord(cut, words, distance)) continue
-                val split = bestSplit(cut, words) ?: continue
-                if (best == null || split.second > best.second) best = split
+                if (cut in DO_NOT_SPLIT || isExactVocabularyWord(cut, words, distance)) continue
+                val split = bestSplit(cut, words)
+                if (split != null && (best == null || split.second > best.second)) best = split
+                val fuzzy = fuzzyRunOn(
+                    cut, words, distance, dropTouch(alignedTouches, i), centreOf, deletedSpaceRow = true,
+                )
+                if (fuzzy != null && (best == null || fuzzy.second > best.second)) best = fuzzy
             }
         }
+        val whole = fuzzyRunOn(letters, words, distance, alignedTouches, centreOf, deletedSpaceRow = false)
+        if (whole != null && (best == null || whole.second > best.second)) best = whole
         return best?.first
+    }
+
+    /** Brands and app names that are not English words. A run-on split must not invent "coin base". */
+    private val DO_NOT_SPLIT = setOf(
+        "webull", "robinhood", "coinbase", "venmo", "grab", "shopee", "revolut", "whatsapp",
+    )
+    private val spaceRow = "cvbnm"
+
+    private data class Piece(val text: String, val prob: Int, val raw: Float)
+
+    /**
+     * Two-word split. With [deletedSpaceRow], one side may be a short proximity miss
+     * ("mornonf" → "morning") because a space-bar letter was already removed.
+     * Without it, both sides have to be the dictionary word itself, and common enough
+     * that "morningbabe" splits while a name does not.
+     */
+    private fun fuzzyRunOn(
+        letters: String,
+        words: WordSource,
+        distance: (Char, Char) -> Float,
+        touches: Array<FloatArray?>?,
+        centreOf: ((Char) -> FloatArray?)?,
+        deletedSpaceRow: Boolean,
+    ): Pair<String, Int>? {
+        if (letters.length < 6 || letters in DO_NOT_SPLIT) return null
+        var best: Pair<String, Int>? = null
+        for (i in 2 until letters.length - 1) {
+            val left = letters.substring(0, i)
+            val right = letters.substring(i)
+            if (right.length < 2) continue
+            val leftFix = piece(left, words, distance, sliceTouches(touches, 0, i), centreOf, deletedSpaceRow) ?: continue
+            val rightFix = piece(right, words, distance, sliceTouches(touches, i, letters.length), centreOf, deletedSpaceRow) ?: continue
+            if (!deletedSpaceRow) {
+                if (leftFix.raw > 0f || rightFix.raw > 0f) continue
+                if (leftFix.prob < 150 || rightFix.prob < 150) continue
+                if (left.length < 4 || right.length < 4) continue
+            } else if (leftFix.prob < 80 || rightFix.prob < 80 || leftFix.raw + rightFix.raw > 2.6f) {
+                continue
+            }
+            val score = leftFix.prob + rightFix.prob - (leftFix.raw * 40f).toInt() - (rightFix.raw * 40f).toInt()
+            if (best == null || score > best.second) best = (leftFix.text + " " + rightFix.text) to score
+        }
+        return best
+    }
+
+    private fun piece(
+        slice: String,
+        words: WordSource,
+        distance: (Char, Char) -> Float,
+        touches: Array<FloatArray?>?,
+        centreOf: ((Char) -> FloatArray?)?,
+        allowCorrection: Boolean,
+    ): Piece? {
+        if (slice.length == 1 && slice != "i" && slice != "a") return null
+        if (slice == "i") return Piece("I", 210, 0f)
+        if (slice == "a") return Piece("a", 180, 0f)
+        val exact = words.exact(slice)
+        if (exact != null && exact.second >= 40) return Piece(exact.first, exact.second, 0f)
+        if (!allowCorrection || slice.length < 2) return null
+        val fixed = correct(slice, words, distance, touches = touches, centreOf = centreOf) ?: return null
+        val fixedLetters = AutocorrectPolicy.lettersOf(fixed)
+        if (fixedLetters.isEmpty()) return null
+        val raw = alignmentCost(slice, fixedLetters, distance, 2.6f, touches, centreOf)
+        if (raw > 2.4f || abs(slice.length - fixedLetters.length) > 1) return null
+        val prob = words.exact(fixedLetters)?.second ?: return null
+        if (prob < 100) return null
+        return Piece(fixed, prob, raw)
+    }
+
+    private fun sliceTouches(touches: Array<FloatArray?>?, start: Int, end: Int): Array<FloatArray?>? {
+        if (touches == null || start < 0 || end > touches.size || start > end) return null
+        return touches.copyOfRange(start, end)
+    }
+
+    private fun dropTouch(touches: Array<FloatArray?>?, index: Int): Array<FloatArray?>? {
+        if (touches == null || index !in touches.indices) return touches
+        return Array(touches.size - 1) { i -> touches[if (i < index) i else i + 1] }
     }
 
     /** Common pairs. The number is added to the sum of the two word probabilities. */

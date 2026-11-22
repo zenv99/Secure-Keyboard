@@ -12,6 +12,7 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedText
@@ -28,6 +29,7 @@ import android.widget.SearchView
 /** A text field that hosts the real keyboard. The default field is unchanged for the older smoke tests. */
 class KeyboardTestActivity : Activity() {
     lateinit var field: EditText
+    var browser: EditText? = null
     var web: WebView? = null
     var flutter: IgnoringSendField? = null
     var shopee: ActionRecordingField? = null
@@ -186,8 +188,29 @@ world</textarea>
                 )
             }
             setContentView(web)
-        } else {
+        } else if (kind != FIELD_PAIR) {
             setContentView(LinearLayout(this).apply { addView(field) })
+        }
+        if (kind == FIELD_PAIR) {
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            field = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                contentDescription = "smoke-field"
+                hint = "whatsapp"
+            }
+            browser = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+                contentDescription = "browser-field"
+                hint = "browser"
+            }
+            column.addView(field)
+            column.addView(browser)
+            setContentView(column)
+        }
+        if (wantsQuiet()) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         }
         instance = this
     }
@@ -199,7 +222,7 @@ world</textarea>
     /**
      * What WhatsApp does for its own mic, not ours: take the microphone, hide the keyboard,
      * and drop focus. [endWhatsAppVoiceNote] gives the field back and restarts input.
-     * It does not call showSoftInput. The keyboard has to come back on its own.
+     * It does not call showSoftInput. Android leaves the keyboard hidden until the user taps the field.
      */
     fun beginWhatsAppVoiceNote() {
         val audio = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -253,9 +276,13 @@ world</textarea>
         super.onResume()
         val target = web ?: silent ?: field
         target.requestFocus()
+        // Quiet activities must not ask for the keyboard. A tap on the field is what shows it.
+        if (wantsQuiet()) return
         // The first showSoftInput often runs before the view is served ("is not served") and is ignored.
         target.post { showKeyboard(8) }
     }
+
+    private fun wantsQuiet(): Boolean = intent?.getBooleanExtra(EXTRA_QUIET, false) == true
 
     private fun showKeyboard(triesLeft: Int) {
         val target = web ?: silent ?: field
@@ -266,6 +293,8 @@ world</textarea>
 
     companion object {
         const val EXTRA_FIELD = "field"
+        const val EXTRA_QUIET = "quiet"
+        const val FIELD_PAIR = "pair"
         const val FIELD_WHATSAPP = "whatsapp"
         const val FIELD_DONE = "done"
         const val FIELD_URL = "url"

@@ -46,7 +46,9 @@ object GlideTyping {
         vocabs[dict]?.let { return it }
         if (loading.contains(dict)) {
             // A full dictionary is already loading. Don't build it again on the key path.
-            val deadline = System.nanoTime() + 80_000_000L
+            // The experimental English list is large. 80 ms was returning null, and the
+            // word was then committed unchanged. Wait until this load finishes.
+            val deadline = System.nanoTime() + 8_000_000_000L
             while (System.nanoTime() < deadline) {
                 vocabs[dict]?.let { return it }
                 if (!loading.contains(dict)) break
@@ -59,7 +61,8 @@ object GlideTyping {
             if (loading.contains(dict)) return null
             return try {
                 buildVocab(dict).also { vocabs[dict] = it }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                helium314.keyboard.latin.utils.Log.w("GlideTyping", "vocabulary was not built", t)
                 null
             }
         }
@@ -350,11 +353,23 @@ object GlideTyping {
         return ProximityAutocorrect.spaceSlip(previous, fragment, opened.first, opened.second)
     }
 
-    /** "isgoing" → "is going". */
+    /** "isgoing" → "is going". Touch points are the real taps, when the word has them. */
     @JvmStatic
-    fun missingSpace(dict: Dictionary, typed: String, keyboard: Keyboard): String? {
+    @JvmOverloads
+    fun missingSpace(
+        dict: Dictionary,
+        typed: String,
+        keyboard: Keyboard,
+        pointers: helium314.keyboard.latin.common.InputPointers? = null,
+    ): String? {
         val opened = openSource(dict, keyboard) ?: return null
-        return ProximityAutocorrect.missingSpace(typed, opened.first, opened.second)
+        val keyW = max(1f, keyboard.mMostCommonKeyWidth.toFloat())
+        val touches = touchPoints(typed, pointers, keyW)
+        return ProximityAutocorrect.missingSpace(
+            typed, opened.first, opened.second,
+            touches = touches,
+            centreOf = { ch -> centreInKeyWidths(keyboard, ch, keyW) },
+        )
     }
 
     /** Touch points in key-width units, one per typed letter. Unknown presses stay null. */

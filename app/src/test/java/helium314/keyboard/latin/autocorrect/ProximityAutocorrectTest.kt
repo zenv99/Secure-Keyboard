@@ -192,6 +192,27 @@ class ProximityAutocorrectTest {
         assertEquals("correct", correct("xoredrt"))
     }
 
+    @Test fun zenMashedRunOnAndShortSlips() {
+        val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
+            w("morning", 200), w("babe", 180), w("types", 180), w("like", 200),
+            w("this", 210), w("on", 190), w("something", 190), w("going", 210),
+            w("am", 170), w("i", 210), w("good", 220),
+        ))
+        assertEquals("morning babe", ProximityAutocorrect.missingSpace("mornonfbbabe", words))
+        assertEquals("Good", ProximityAutocorrect.correct("Gpod", words))
+        assertEquals("morning babe", ProximityAutocorrect.missingSpace("morningbabe", words))
+        assertEquals("this", ProximityAutocorrect.correct("tgus", words))
+        assertEquals("like", ProximityAutocorrect.correct("kke", words))
+        assertEquals("on", ProximityAutocorrect.correct("om", words))
+        assertEquals("types", ProximityAutocorrect.correct("tyies", words))
+        assertEquals("I am going", ProximityAutocorrect.missingSpace("iamgoing", words))
+        assertNull(ProximityAutocorrect.missingSpace("shopee", words))
+        assertNull(ProximityAutocorrect.missingSpace("coinbase", words))
+        assertNull(ProximityAutocorrect.missingSpace("whatsapp", words))
+        assertNull(ProximityAutocorrect.missingSpace("something", words))
+        assertNull(ProximityAutocorrect.correct("shopee", words))
+    }
+
     @Test fun shortWordsAndSpaceSlipsFromZen() {
         val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
             w("going", 210), w("having", 170), w("something", 190), w("today", 160),

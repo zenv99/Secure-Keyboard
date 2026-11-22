@@ -13,7 +13,6 @@ import helium314.keyboard.keyboard.emoji.SupportedEmojis
 import helium314.keyboard.latin.DictionaryFacilitator.DictionaryInitializationListener
 import helium314.keyboard.latin.NgramContext.WordInfo
 import helium314.keyboard.latin.autocorrect.AcceptedTypedWords
-import helium314.keyboard.latin.autocorrect.AutocorrectPolicy
 import helium314.keyboard.latin.common.ComposedData
 import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.StringUtils
@@ -559,70 +558,16 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
             includeAtLeastTwoWordSuggestions(suggestionResults, suggestionsArray, composedData.mTypedWord)
         } catch (t: Throwable) {
-            // A missing native library must not skip fat-finger and run-on corrections.
             Log.w(TAG, "dictionary suggestions unavailable", t)
         }
 
-        // Fat-finger and contraction corrections (xoredrt → correct, dont → don't).
-        // Same-length neighbour matching remains as a fallback for words the edit model skips.
+        // Emoji suggestions are a product feature. They are completions, so space does not replace the word.
         val typedForFuzzy = composedData.mTypedWord
-        val previousWord = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
-        val illContraction = typedForFuzzy.equals("ill", ignoreCase = true)
-        if (!composedData.mIsBatchMode && typedForFuzzy.length >= 2
-            && (illContraction || (!isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())))
-            && !mustKeepTypedWord(typedForFuzzy)
-            && !AutocorrectPolicy.isLiteralToken(typedForFuzzy)) {
-            val main = dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN)
-            if (main != null) {
-                // Case follows what was typed, and also a real sentence boundary.
-                // A bare "start of sentence" flag was capitalizing corrections in the middle of a line.
-                // A typed capital is not a sentence boundary. applyCase still keeps that capital.
-                val sentenceStart = isSentenceBoundary(previousWord)
-                // A known bigram run ("on the") beats a lookalike single word ("other").
-                val merged = helium314.keyboard.latin.glide.GlideTyping.missingSpace(main, typedForFuzzy, keyboard)
-                if (merged != null) {
-                    // A run of known bigrams ("i am going"). AOSP promotes that omission.
-                    suggestionResults.add(SuggestedWordInfo(merged, "", SuggestedWordInfo.MAX_SCORE - 100,
-                        SuggestedWordInfo.KIND_WHITELIST, main, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
-                } else {
-                    val corrected = helium314.keyboard.latin.glide.GlideTyping.proximityCorrection(
-                        main, typedForFuzzy, keyboard, sentenceStart, composedData.mInputPointers, previousWord
-                    )
-                    if (corrected != null) {
-                        // Already passed AOSP's normalized-score bar. Not a whitelist bypass.
-                        suggestionResults.add(SuggestedWordInfo(corrected, "", 700_000,
-                            SuggestedWordInfo.KIND_CORRECTION or SuggestedWordInfo.KIND_FLAG_APPROPRIATE_FOR_AUTO_CORRECTION,
-                            main, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
-                    }
-                }
-            }
-        }
-
-        // Emoji for the word just typed ("sun" -> sun emoji); the strip keeps them after the first two real words.
         if (!composedData.mIsBatchMode && typedForFuzzy.length in 2..15 && Settings.getValues().mSuggestEmojis) {
             var rank = 0
             for (emoji in helium314.keyboard.latin.glide.EmojiWords.forWord(typedForFuzzy)) {
                 if (SupportedEmojis.isUnsupported(emoji)) continue
                 suggestionResults.add(SuggestedWordInfo(emoji, "", 900_000 - rank++, SuggestedWordInfo.KIND_COMPLETION,
-                    Dictionary.DICTIONARY_HARDCODED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
-            }
-        }
-
-        // Slang and words the user has kept. Completions only: space does not replace the typed word.
-        if (!composedData.mIsBatchMode && typedForFuzzy.length >= 2) {
-            val extra = LinkedHashSet<String>()
-            extra.addAll(helium314.keyboard.latin.autocorrect.SlangWords.completions(typedForFuzzy))
-            if (!personalizationBlocked()) {
-                extra.addAll(helium314.keyboard.latin.autocorrect.LearnedWords.completions(typedForFuzzy))
-                if (previousWord != null) {
-                    for (next in helium314.keyboard.latin.autocorrect.LearnedWords.nextWords(previousWord)) {
-                        if (next.startsWith(typedForFuzzy.lowercase())) extra.add(next)
-                    }
-                }
-            }
-            var rank = 0
-            for (word in extra) {
-                suggestionResults.add(SuggestedWordInfo(word, "", 650_000 - rank++, SuggestedWordInfo.KIND_COMPLETION,
                     Dictionary.DICTIONARY_HARDCODED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
             }
         }
@@ -684,48 +629,16 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     // Spell checker is using this, and has its own instance of DictionaryFacilitatorImpl,
     // meaning that it always has default mConfidence. So we cannot choose to only check preferred
     // locale, and instead simply return true if word is in any of the available dictionaries
-    override fun autocorrectTypedWord(typed: String): String? {
-        val illContraction = typed.equals("ill", ignoreCase = true)
-        if (typed.length < 2 || (!illContraction && (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase())))
-            || mustKeepTypedWord(typed) || AutocorrectPolicy.isLiteralToken(typed)) return null
-        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
-        val keyboard = try {
-            helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
-        } catch (_: Exception) {
-            null
-        } ?: return null
-        // No previous word here. A capital is scored as a name unless the edit is strong.
-        val sentenceStart = false
-        return helium314.keyboard.latin.glide.GlideTyping.missingSpace(main, typed, keyboard)
-            ?: helium314.keyboard.latin.glide.GlideTyping.proximityCorrection(
-                main, typed, keyboard, sentenceStart, null
-            )
-    }
+    override fun autocorrectTypedWord(typed: String): String? = null
 
-    override fun spaceSlipCorrection(previous: String, fragment: String): String? {
-        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
-        val keyboard = try {
-            helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
-        } catch (_: Exception) {
-            null
-        } ?: return helium314.keyboard.latin.glide.GlideTyping.spaceSlip(main, previous, fragment, null)
-        return helium314.keyboard.latin.glide.GlideTyping.spaceSlip(main, previous, fragment, keyboard)
-    }
-
-    private fun isSentenceBoundary(previousWord: String?): Boolean {
-        if (previousWord.isNullOrEmpty()) return true
-        val last = previousWord.last()
-        return last == '.' || last == '!' || last == '?'
-    }
+    override fun spaceSlipCorrection(previous: String, fragment: String): String? = null
 
     override fun isValidSpellingWord(word: String): Boolean =
-        helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)
-            || helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)
+        helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)
             || dictionaryGroups.any { isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, it) }
 
     override fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false
-        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
         if (TextReplacements.expand(word) != null) return true
         if (dictionaryContains(Dictionary.TYPE_USER, word)) return true
         // Password, incognito, and no-personalized-learning fields do not consult learned history

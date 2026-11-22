@@ -3,7 +3,7 @@ name: Secure Keyboard quality gates
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421']
+    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421', 'cursor/show-and-autocorrect-7421']
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
@@ -108,12 +108,12 @@ jobs:
             export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
             export SK_KEYSTORE_PASSWORD="$PW"
             export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-            # Published v1.0.7 is versionCode 4459. Stay above it.
-            if [ "$SK_VERSION_CODE" -le 4459 ]; then
-              export SK_VERSION_CODE=4460
+            # Published v1.0.8 is versionCode 4479. Stay above it.
+            if [ "$SK_VERSION_CODE" -le 4479 ]; then
+              export SK_VERSION_CODE=4480
             fi
-            # New release. Do not replace v1.0.7 or any older release.
-            export SK_VERSION_NAME="1.0.8"
+            # Candidate for v1.0.9. Publishing still happens only on main, after approval.
+            export SK_VERSION_NAME="1.0.9"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -233,9 +233,66 @@ jobs:
           path: emulator-screenshots
           if-no-files-found: ignore
 
+  release-tap-gates:
+    # Taps the signed release APK. Publish cannot run unless this job is green.
+    needs: [android-build-and-privacy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK platform and build-tools
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-34' 'build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: secure-keyboard-release-apk
+          path: release-apk
+      - name: Build the tap host and check the certificate
+        run: |
+          bash securekeyboard-project/ci/build_tapbench.sh
+          apk=(release-apk/*.apk)
+          apksigner verify --print-certs "${apk[0]}" | tee release-apk/certs.txt
+          grep -q 33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4 release-apk/certs.txt
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Tap the signed release keyboard
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -o pipefail
+            python3 securekeyboard-project/ci/release_apk_gates.py release-apk/*.apk | tee release-tap-report.txt
+      - name: Upload the tap report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-tap-report
+          path: release-tap-report.txt
+          if-no-files-found: warn
+
   publish:
-    # Only builds that passed the unit tests AND the emulator smoke tests are ever published.
-    needs: [python-tests, android-build-and-privacy, emulator-smoke]
+    # Unit tests, the debug emulator, and the signed-APK tap gates all have to pass.
+    needs: [python-tests, android-build-and-privacy, emulator-smoke, release-tap-gates]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -263,14 +320,37 @@ jobs:
           export GH_REPO="$GITHUB_REPOSITORY"
           cp apk/*.apk release/SecureKeyboard.apk
           VERSION_NAME="$(tr -d '[:space:]' < buildinfo/version_name || true)"
-          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ]; then
+          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ] || [ "$VERSION_NAME" = "1.0.9" ]; then
             TAG="v${VERSION_NAME}"
           else
             TAG="v1.0.${GITHUB_RUN_NUMBER}"
           fi
           cp release/SecureKeyboard.apk "release/SecureKeyboard-${TAG}.apk"
           (cd release && sha256sum "SecureKeyboard-${TAG}.apk" > SHA256SUMS.txt)
-          if [ "$TAG" = "v1.0.8" ]; then
+          if [ "$TAG" = "v1.0.9" ]; then
+            cat > release/notes.md <<EOF
+          Secure Keyboard v1.0.9 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
+
+          What changed
+          - Suggestions, autocorrect, and the score threshold are HeliBoard 4.2's. The extra short-word and run-on rules are gone.
+          - The English dictionaries are HeliBoard's full experimental lists, with next-word data. Their word lists are Creative Commons Attribution 4.0.
+          - The keyboard opens and closes the way HeliBoard does. It does not ask to be shown after another app hides it.
+          - The iOS layout, wide space bar, period key, big button, (+) menu, text replacement, trackpad, emoji suggestions, Save a copy, no haptics, and the offline rules are unchanged.
+
+          Limits
+          - A mashed word such as "mornonfbbabe" is fixed only when HeliBoard's dictionary suggests it. This build does not add a special case.
+          - X's Post button is not an IME action. Gmail, K-9, and a web form's submit control are buttons in the app.
+          - WhatsApp's own voice-note button hides the keyboard. It stays hidden until you tap the field.
+
+          License
+          Secure Keyboard is free software under the GNU General Public License v3.0. It is a modified version of HeliBoard (copyright Helium314 and contributors), which is based on OpenBoard and the Android Open Source Keyboard (Apache License 2.0). The English dictionary word lists are HeliBoard's experimental AOSP builds, Creative Commons Attribution 4.0. This is not the official HeliBoard.
+
+          Signing certificate SHA-256
+          33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4
+
+          Install: download SecureKeyboard-v1.0.9.apk, then enable Secure Keyboard in Settings > System > Keyboard. Check the file against SHA256SUMS.txt before installing.
+          EOF
+          elif [ "$TAG" = "v1.0.8" ]; then
             cat > release/notes.md <<EOF
           Secure Keyboard v1.0.8 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
 
@@ -479,7 +559,7 @@ jobs:
             exit 0
           fi
           # v1.0.6 is a full release. Older tags stay as they are and are never replaced.
-          if [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
+          if [ "$TAG" = "v1.0.9" ] || [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
             gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
               --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
           else

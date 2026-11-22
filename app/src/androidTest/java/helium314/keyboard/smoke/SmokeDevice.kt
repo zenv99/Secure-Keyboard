@@ -13,13 +13,20 @@ import androidx.test.uiautomator.Until
  * showSoftInput is then ignored ("view is not served") and the voice key never appears.
  */
 object SmokeDevice {
-    fun openKeyboard(device: UiDevice, field: String? = null, timeoutMs: Long = 45_000, waitForKey: Boolean = true) {
+    fun openKeyboard(
+        device: UiDevice,
+        field: String? = null,
+        timeoutMs: Long = 45_000,
+        waitForKey: Boolean = true,
+        quiet: Boolean = false,
+    ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         KeyboardTestActivity.instance?.finish()
         val intent = Intent().apply {
             component = ComponentName(context.packageName, KeyboardTestActivity::class.java.name)
             if (field != null) putExtra(KeyboardTestActivity.EXTRA_FIELD, field)
+            if (quiet) putExtra(KeyboardTestActivity.EXTRA_QUIET, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }
         instrumentation.startActivitySync(intent)

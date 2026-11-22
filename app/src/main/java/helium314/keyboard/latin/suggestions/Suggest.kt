@@ -137,6 +137,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         )
         // User words, text replacements, and (outside no-learning fields) learned words
         // are not rewritten. The replacement itself is still committed below.
+        // Learned words, the personal dictionary, and text replacements stay as typed.
+        // The score and threshold are HeliBoard's. Nothing else vetoes them.
         val hasAutoCorrection = decidedAutoCorrection && !mustKeepTypedWord(typedWordString)
         val typedWordInfo = SuggestedWordInfo(typedWordString, "", SuggestedWordInfo.MAX_SCORE,
             SuggestedWordInfo.KIND_TYPED, typedWordFirstOccurrenceWordInfo?.sourceDict ?: Dictionary.DICTIONARY_USER_TYPED,
@@ -242,7 +244,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 firstSuggestionInContainer.score > scoreLimit -> true // suggestion has good score, allow
                 first == null -> false // no autocorrect if first suggestion unknown in this ngram context
                 // A known word with no n-gram support is not evidence that another word was intended.
-                typed == null -> false
+                typed == null -> true // HeliBoard 4.2: unknown in this context may still be corrected
                 else -> first.score - typed.score > 20 // autocorrect if suggested word has clearly higher score for empty word suggestions
             }
         } else {
@@ -321,13 +323,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         typed: String,
         typedWordInfo: SuggestedWordInfo?,
     ): Pair<Boolean, Boolean> {
-        if (!has) return allows to false
-        val candidate = suggestion?.word ?: return allows to has
-        val forced = suggestion.isKindOf(SuggestedWordInfo.KIND_WHITELIST)
-            || suggestion.isKindOf(SuggestedWordInfo.KIND_SHORTCUT)
-        if (AutocorrectPolicy.suppressCorrection(typed, candidate, typedWordInfo != null, forced)) {
-            return allows to false
-        }
+        // HeliBoard decides with the dictionary score. A URL or email is still not a word.
+        if (has && AutocorrectPolicy.isLiteralToken(typed)) return allows to false
         return allows to has
     }
 
