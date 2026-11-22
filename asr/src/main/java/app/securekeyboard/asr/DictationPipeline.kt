@@ -258,9 +258,9 @@ object DictationPipeline {
             if (windowMeanAbs(pcm, at) > threshold) loud.add(at)
             at += VAD_WINDOW
         }
-        if (loud.isEmpty()) {
-            return if (pcm.size > SAMPLE_RATE * 3) pcm.size - SAMPLE_RATE else 0
-        }
+        // No voice yet. Keep the samples. Dropping them here threw away a quiet or
+        // not-yet-classified clip before the final decode.
+        if (loud.isEmpty()) return 0
         var phraseStart = loud[0]
         var phraseEnd = loud[0] + VAD_WINDOW
         var previousEnd = -1

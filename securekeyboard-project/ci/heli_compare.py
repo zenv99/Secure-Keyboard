@@ -28,12 +28,19 @@ def main() -> None:
         urllib.request.urlretrieve(URL, APK)
     install = subprocess.run(["adb", "install", "-r", str(APK)], capture_output=True, text=True)
     print(install.stdout, install.stderr)
-    listing = sh("ime list -a -s")
+    listing = sh("ime list -a")
     print(listing)
     ime = ""
     for line in listing.splitlines():
-        if "helium314.keyboard" in line and "securekeyboard" not in line:
-            ime = line.strip()
+        text = line.strip()
+        if text.startswith("helium314.keyboard/") or "package=helium314.keyboard" in text:
+            ime = text.split()[-1] if "/" not in text else text
+            if "securekeyboard" in ime:
+                ime = ""
+                continue
+            break
+        if "/" in text and "helium314.keyboard" in text and "securekeyboard" not in text:
+            ime = text.split(":")[-1].strip()
             break
     if not ime:
         print("HELI ime not found")

@@ -324,6 +324,20 @@ def install_dictation_wav(wav: Path) -> None:
         ).strip())
 
 
+def probe_word(word: str) -> str:
+    sh("am force-stop app.securekeyboard.tapbench")
+    sh("logcat -c")
+    sh(f"am start -n {HOST} --es mode probe --es word {word}")
+    time.sleep(2.2)
+    raw = read_text()
+    log = sh("logcat -d -s SecureKeyboard.Autocorrect:I")
+    print(f"PROBE raw {word}={raw!r}")
+    for line in log.splitlines():
+        if "typed=" in line or "mainLoaded=" in line or "enabled=" in line or "probe=" in line:
+            print(line.strip())
+    return raw
+
+
 def x_empty_shows_mic(failures: list[str]) -> None:
     launch("x-empty", None)
     focus_field()
@@ -565,6 +579,8 @@ def main() -> int:
         problem = send_case(mode, seed, expect)
         if problem:
             failures.append(problem)
+    for word in ("kke", "tgus", "i", "the"):
+        probe_word(word)
     empty_field_shows_mic(failures)
     x_empty_shows_mic(failures)
     setup_checklist(failures)

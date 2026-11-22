@@ -684,6 +684,17 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     // Spell checker is using this, and has its own instance of DictionaryFacilitatorImpl,
     // meaning that it always has default mConfidence. So we cannot choose to only check preferred
     // locale, and instead simply return true if word is in any of the available dictionaries
+    fun logMainDictionary(tag: String) {
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN)
+        val bytes = (main as? com.android.inputmethod.latin.BinaryDictionary)?.dictSize ?: -1L
+        android.util.Log.i(
+            tag,
+            "mainLoaded=${main != null} validThe=${main?.isValidWord("the") == true} " +
+                "validKke=${main?.isValidWord("kke") == true} validTgus=${main?.isValidWord("tgus") == true} " +
+                "fileBytes=$bytes groups=${dictionaryGroups.size}",
+        )
+    }
+
     override fun autocorrectTypedWord(typed: String): String? {
         if (typed == "i") return "I"
         val illContraction = typed.equals("ill", ignoreCase = true)

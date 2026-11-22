@@ -2507,6 +2507,21 @@ public final class InputLogic {
         }
         // Keep punctuation tight against the corrected word ("the." not "the .").
         stringToCommit = AutocorrectSpacing.wordBeforeSeparator(stringToCommit, separator);
+        if (typedWord != null && typedWord.length() > 0 && typedWord.length() <= 24) {
+            final StringBuilder suggestions = new StringBuilder();
+            final int n = Math.min(5, mSuggestedWords.getSize());
+            for (int i = 0; i < n; i++) {
+                if (i > 0) suggestions.append('|');
+                suggestions.append(mSuggestedWords.getInfo(i).getWord());
+            }
+            android.util.Log.i("SecureKeyboard.Autocorrect",
+                    "typed=" + typedWord
+                            + " commit=" + stringToCommit
+                            + " enabled=" + settingsValues.mAutoCorrectEnabled
+                            + " threshold=" + settingsValues.mAutoCorrectionThreshold
+                            + " valid=" + mDictionaryFacilitator.isValidSpellingWord(typedWord)
+                            + " suggestions=" + suggestions);
+        }
         boolean isBatchMode = mWordComposer.isBatchMode();
         commitChosenWord(settingsValues, stringToCommit, autoCorrectionOrNull, LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);
         if (!typedWord.equals(stringToCommit)) {

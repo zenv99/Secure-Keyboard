@@ -80,6 +80,11 @@ public final class BinaryDictionary extends Dictionary {
 
     private long mNativeDict;
     private final long mDictSize;
+
+    /** File size of the loaded dictionary, or 0 when it is not a file-backed dictionary. */
+    public long getDictSize() {
+        return mDictSize;
+    }
     private final String mDictFilePath;
     private final boolean mUseFullEditDistance;
     private final boolean mIsUpdatable;

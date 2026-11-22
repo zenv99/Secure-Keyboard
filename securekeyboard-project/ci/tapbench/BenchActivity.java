@@ -103,6 +103,7 @@ public class BenchActivity extends Activity {
         if ("grab".equals(mode) || "grab-web".equals(mode)) return grabField(false, "grab-web".equals(mode));
         if ("grab-enter".equals(mode)) return grabField(true, false);
         if ("x-empty".equals(mode)) return xEmptyField();
+        if ("probe".equals(mode)) return probeField(getIntent().getStringExtra("word"));
         EditText edit = field("bench-field", true);
         if ("x-dm".equals(mode) || "whatsapp".equals(mode) || "sms".equals(mode)) {
             edit.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI
@@ -163,6 +164,13 @@ public class BenchActivity extends Activity {
      * X compose opens empty, then answers a moment later, and the only character is zero-width.
      * The big button has to be the mic the whole time.
      */
+    /** The keyboard types [word] itself when it opens, through the composer, not a screen tap. */
+    private EditText probeField(String word) {
+        EditText edit = field("bench-field", true);
+        edit.setPrivateImeOptions("skprobe=" + (word == null ? "" : word));
+        return edit;
+    }
+
     private EditText xEmptyField() {
         final long opened = SystemClock.uptimeMillis();
         EditText edit = new EditText(this) {

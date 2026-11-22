@@ -164,6 +164,7 @@ class AsrService : Service() {
         fun cancel() { cancelled = true; running = false }
 
         private var pending = ShortArray(0)
+        private var captured = ShortArray(0)
 
         private fun loop() {
             val chunk = ShortArray(SAMPLE_RATE / 10) // 100 ms
@@ -207,10 +208,12 @@ class AsrService : Service() {
             when {
                 cancelled -> pending.fill(0)
                 failed -> reply(client, MSG_ERROR, code = ERR_AUDIO)
-                else -> submit(pending.copyOf(), last = true)
+                else -> submit(pending.copyOf(), last = true, full = captured.copyOf())
             }
             pending.fill(0)
             pending = ShortArray(0)
+            captured.fill(0)
+            captured = ShortArray(0)
         }
 
         /** Appends samples and, while the finger is down, decodes each finished phrase. */
@@ -220,6 +223,11 @@ class AsrService : Service() {
             chunk.copyInto(next, pending.size, 0, read)
             pending.fill(0)
             pending = next
+            val all = ShortArray(captured.size + read)
+            captured.copyInto(all)
+            chunk.copyInto(all, captured.size, 0, read)
+            captured.fill(0)
+            captured = all
             if (!flush) return
             val cut = DictationPipeline.streamCut(pending)
             if (cut <= DictationPipeline.OVERLAP_SAMPLES) return
@@ -259,7 +267,7 @@ class AsrService : Service() {
             return false
         }
 
-        private fun submit(pcm: ShortArray, last: Boolean) {
+        private fun submit(pcm: ShortArray, last: Boolean, full: ShortArray? = null) {
             worker.execute {
                 var text = ""
                 var meta = "clip=" + String.format(java.util.Locale.US, "%.1f", pcm.size / SAMPLE_RATE.toDouble()) + "s too-short"
@@ -269,7 +277,10 @@ class AsrService : Service() {
                         val engine = ensureWhisper()
                         val silent = pcm.all { it.toInt() == 0 }
                         // Energy VAD: drop leading and trailing silence, but keep a soft ending.
-                        val speech = DictationPipeline.trimSilence(pcm)
+                        var speech = DictationPipeline.trimSilence(pcm)
+                        if (speech == null && last && full != null && full.size > pcm.size) {
+                            speech = DictationPipeline.trimSilence(full)
+                        }
                         if (silent) {
                             meta = "all-zero audio (mic blocked)"
                             reply(client, MSG_ERROR, code = ERR_SILENT)
@@ -293,10 +304,10 @@ class AsrService : Service() {
                             if (text.isBlank() && last && sessionText.isBlank()) reply(client, MSG_ERROR, code = ERR_NO_SPEECH)
                         }
                     } catch (e: AsrException) {
-                        reply(client, MSG_ERROR, code = e.code)
+                        if (last) reply(client, MSG_ERROR, code = e.code)
                     } catch (_: Exception) {
-                        // A decode failure must still end the session. The keyboard shows the generic error.
-                        reply(client, MSG_ERROR, code = ERR_AUDIO)
+                        // A mid-hold failure must not cancel the rest of the recording.
+                        if (last) reply(client, MSG_ERROR, code = ERR_AUDIO)
                     }
                 }
                 pcm.fill(0)

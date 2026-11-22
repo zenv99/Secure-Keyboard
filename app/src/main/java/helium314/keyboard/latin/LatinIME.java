@@ -933,6 +933,8 @@ public class LatinIME extends InputMethodService implements
 
         // Mic when a read says the field is empty. Any text, including a draft already there, is Send.
         updateVoiceKeyMode();
+        logAutocorrectState();
+        scheduleProbe(editorInfo);
 
         if (TRACE) Debug.startMethodTracing("/data/trace/latinime");
     }
@@ -1459,7 +1461,48 @@ public class LatinIME extends InputMethodService implements
         return true;
     }
 
-    /** Observed by tests. Mic when the field is confirmed empty. Send when it has any text, or when the text cannot be read. */
+    private String mProbeWord;
+
+    /** Types [word] through the composer and a space, so a test can bypass screen coordinates. */
+    private void scheduleProbe(final EditorInfo editorInfo) {
+        if (editorInfo == null || editorInfo.privateImeOptions == null) return;
+        final String marker = "skprobe=";
+        final int at = editorInfo.privateImeOptions.indexOf(marker);
+        if (at < 0) return;
+        final int start = at + marker.length();
+        int end = editorInfo.privateImeOptions.indexOf(',', start);
+        if (end < 0) end = editorInfo.privateImeOptions.length();
+        final String word = editorInfo.privateImeOptions.substring(start, end);
+        if (word.isEmpty() || word.equals(mProbeWord)) return;
+        mProbeWord = word;
+        mHandler.post(() -> typeProbe(word));
+    }
+
+    private void typeProbe(final String word) {
+        logAutocorrectState();
+        android.util.Log.i("SecureKeyboard.Autocorrect", "probe=" + word);
+        for (int i = 0; i < word.length(); ) {
+            final int cp = word.codePointAt(i);
+            onEvent(helium314.keyboard.event.Event.createEventForCodePointFromUnknownSource(cp));
+            i += Character.charCount(cp);
+        }
+        onEvent(helium314.keyboard.event.Event.createEventForCodePointFromUnknownSource(' '));
+    }
+
+    private void logAutocorrectState() {
+        final helium314.keyboard.latin.settings.SettingsValues values = mSettings.getCurrent();
+        if (values == null) return;
+        android.util.Log.i("SecureKeyboard.Autocorrect",
+                "enabled=" + values.mAutoCorrectEnabled
+                        + " autocap=" + values.mAutoCap
+                        + " threshold=" + values.mAutoCorrectionThreshold);
+        if (mDictionaryFacilitator instanceof helium314.keyboard.latin.DictionaryFacilitatorImpl) {
+            ((helium314.keyboard.latin.DictionaryFacilitatorImpl) mDictionaryFacilitator)
+                    .logMainDictionary("SecureKeyboard.Autocorrect");
+        }
+    }
+
+    /** Observed by tests. Mic until a read shows real text. */
     public static boolean voiceKeyIsSendForTest;
 
     private int mVoiceProbeTries;
