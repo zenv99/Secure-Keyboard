@@ -60,6 +60,34 @@ class DictationPipelineTest {
     @Test fun silenceIsNotSentToTheModel() {
         val noise = ShortArray(DictationPipeline.SAMPLE_RATE) { 20 }
         assertEquals(null, DictationPipeline.trimSilence(noise))
+        assertTrue(DictationPipeline.speechSegments(noise).isEmpty())
+    }
+
+    @Test fun quietSpeechAtSixTwelveAndEighteenDbIsKept() {
+        // A normal voice, then the same clip played quieter. The old fixed bar of 300
+        // drops the two quieter steps of a soft voice (peak 700).
+        val spoken = speechBursts(peak = 8000)
+        for (db in intArrayOf(6, 12, 18)) {
+            val quiet = attenuate(spoken, db)
+            val kept = DictationPipeline.trimSilence(quiet)
+            assertNotNull(kept, "-$db dB was dropped")
+            assertTrue(DictationPipeline.speechSegments(quiet).isNotEmpty(), "-$db dB had no phrase")
+            val floats = DictationPipeline.normalizeForDecode(kept)
+            val peak = floats.maxOf { kotlin.math.abs(it) }
+            assertTrue(peak > 0.35f, "-$db dB stayed quiet at $peak")
+            assertTrue(peak <= 1f, "-$db dB clipped at $peak")
+        }
+        val soft = speechBursts(peak = 700)
+        for (db in intArrayOf(12, 18)) {
+            val quiet = attenuate(soft, db)
+            assertTrue(fixedBarDrops(quiet), "old bar unexpectedly kept -${db} dB of a soft voice")
+            assertNotNull(DictationPipeline.trimSilence(quiet), "soft voice at -${db} dB was dropped")
+        }
+        val hiss = ShortArray(DictationPipeline.SAMPLE_RATE * 2) { ((it % 5) - 2).toShort() }
+        assertEquals(null, DictationPipeline.trimSilence(hiss))
+        assertTrue(DictationPipeline.speechSegments(hiss).isEmpty())
+        val raised = DictationPipeline.normalizeForDecode(hiss)
+        assertTrue(raised.all { it == 0f })
     }
 
     @Test fun longClipIsOverlappingWindowsAndNothingIsLeftOut() {
@@ -274,4 +302,40 @@ class DictationPipelineTest {
     }
 
     private fun fmt(ms: Double) = String.format(java.util.Locale.US, "%.2f", ms)
+
+    /** A few voiced bursts with real gaps, so the noise floor is the gap and not the voice. */
+    private fun speechBursts(peak: Int): ShortArray {
+        val rate = DictationPipeline.SAMPLE_RATE
+        val burst = rate * 2 / 10
+        val gap = rate * 2 / 10
+        val pcm = ShortArray(6 * burst + 5 * gap)
+        var at = 0
+        for (n in 0 until 6) {
+            for (i in 0 until burst) {
+                val wave = kotlin.math.sin(i * 0.35)
+                pcm[at + i] = (wave * peak).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            at += burst + gap
+        }
+        return pcm
+    }
+
+    private fun attenuate(pcm: ShortArray, db: Int): ShortArray {
+        val gain = Math.pow(10.0, -db / 20.0)
+        return ShortArray(pcm.size) { (pcm[it] * gain).toInt().coerceIn(-32767, 32767).toShort() }
+    }
+
+    /** The previous detector: a frame counted only when its average amplitude was over 300. */
+    private fun fixedBarDrops(pcm: ShortArray): Boolean {
+        val window = DictationPipeline.VAD_WINDOW
+        var loud = 0
+        var i = 0
+        while (i + window <= pcm.size) {
+            var sum = 0L
+            for (s in i until i + window) sum += kotlin.math.abs(pcm[s].toInt())
+            if (sum / window > DictationPipeline.VAD_MEAN_ABS) loud++
+            i += window
+        }
+        return loud < 4
+    }
 }

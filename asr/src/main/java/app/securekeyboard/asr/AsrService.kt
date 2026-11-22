@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -101,6 +103,7 @@ class AsrService : Service() {
     private inner class Recorder(private val client: Messenger) {
         private val record: AudioRecord?
         private val injected: ShortArray?
+        private val effects = ArrayList<android.media.audiofx.AudioEffect>()
         @Volatile private var running = true
         @Volatile private var cancelled = false
         // Worker thread only. Previous windows of this hold, used as a short prompt. Never logged.
@@ -131,6 +134,15 @@ class AsrService : Service() {
                 if (opened.state != AudioRecord.STATE_INITIALIZED) {
                     opened.release()
                     throw IllegalStateException()
+                }
+                // VOICE_RECOGNITION is the speech source. AGC and the noise suppressor
+                // are used only when this device actually has them. A test clip has no mic.
+                val session = opened.audioSessionId
+                if (AutomaticGainControl.isAvailable()) {
+                    AutomaticGainControl.create(session)?.let { it.enabled = true; effects.add(it) }
+                }
+                if (NoiseSuppressor.isAvailable()) {
+                    NoiseSuppressor.create(session)?.let { it.enabled = true; effects.add(it) }
                 }
                 record = opened
             }
@@ -179,6 +191,8 @@ class AsrService : Service() {
                 failed = true
             } finally {
                 try { record?.stop() } catch (_: Exception) { }
+                effects.forEach { try { it.release() } catch (_: Exception) { } }
+                effects.clear()
                 record?.release()
             }
             main.post { if (recorder === this) recorder = null }
@@ -353,13 +367,8 @@ class AsrService : Service() {
 
     private fun voicedEnough(pcm: ShortArray) = DictationPipeline.voicedSeconds(pcm) >= 1.0
 
-    /** Samples as floats, with quiet recordings amplified (up to 8x) so Whisper gets a normal level. */
-    private fun normalizedFloats(pcm: ShortArray): FloatArray {
-        var peak = 1
-        for (v in pcm) { val a = kotlin.math.abs(v.toInt()); if (a > peak) peak = a }
-        val gain = if (peak < 11000) minOf(8f, 22000f / peak) else 1f
-        return FloatArray(pcm.size) { (pcm[it] * gain).coerceIn(-32767f, 32767f) / 32768f }
-    }
+    /** Samples as floats. Quiet speech is raised, and a noise floor is not. */
+    private fun normalizedFloats(pcm: ShortArray): FloatArray = DictationPipeline.normalizeForDecode(pcm)
 
     // worker thread only
     private fun closeWhisper() {

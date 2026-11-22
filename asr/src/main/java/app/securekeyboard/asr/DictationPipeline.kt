@@ -27,7 +27,14 @@ object DictationPipeline {
     /** At or under this length one whisper pass sees the whole clip (the model window is 30 s). */
     const val SINGLE_PASS_MAX_SAMPLES = SAMPLE_RATE * 29
     const val VAD_WINDOW = SAMPLE_RATE / 50
+    /** Old fixed bar. A quiet voice sits under this, so it is now only a ceiling. */
     const val VAD_MEAN_ABS = 300
+    /** Do not multiply a segment by more than this. Stops a noise floor becoming a voice. */
+    const val GAIN_CAP = 16f
+    /** Peak we aim for, on the 16-bit scale, before the samples become floats. */
+    const val GAIN_TARGET_PEAK = 20_000
+    /** Shorter than this is a click, not a word. */
+    private const val MIN_LOUD_WINDOWS = 4
     const val TRIM_LEAD_SAMPLES = SAMPLE_RATE / 2
     /** Was 300 ms. 500 ms keeps a soft final syllable and the release tail. */
     const val TRIM_TRAIL_SAMPLES = SAMPLE_RATE / 2
@@ -128,13 +135,54 @@ object DictationPipeline {
     }
 
     fun voicedSeconds(pcm: ShortArray): Double {
+        val threshold = activityThreshold(pcm)
         var loud = 0
         var i = 0
         while (i + VAD_WINDOW <= pcm.size) {
-            if (loudWindow(pcm, i)) loud++
+            if (loudWindow(pcm, i, threshold)) loud++
             i += VAD_WINDOW
         }
         return loud * 0.02
+    }
+
+    /**
+     * Level that counts as voice in this clip.
+     *
+     * The noise floor is the quiet fifth of the 20 ms frames. Voice has to rise clearly
+     * above that floor, and it never has to be louder than the old fixed bar of 300.
+     * A clip that is only hiss returns a bar nothing can clear, so it is not decoded.
+     */
+    fun activityThreshold(pcm: ShortArray): Int {
+        val frames = pcm.size / VAD_WINDOW
+        if (frames <= 0) return Int.MAX_VALUE
+        val energy = IntArray(frames)
+        for (w in 0 until frames) energy[w] = windowMeanAbs(pcm, w * VAD_WINDOW)
+        energy.sort()
+        val noise = energy[(frames * 0.20f).toInt().coerceIn(0, frames - 1)]
+        val peak = energy[((frames - 1) * 0.95f).toInt().coerceIn(0, frames - 1)]
+        if (peak < 36) return Int.MAX_VALUE
+        // No quiet gap. A steady loud signal is speech. A steady hiss is not.
+        if (peak < noise * 2) {
+            return if (peak >= 400) min(VAD_MEAN_ABS, maxOf(80, peak / 4)) else Int.MAX_VALUE
+        }
+        val fromNoise = (noise * 2.5f).toInt().coerceAtLeast(30)
+        val fromPeak = (peak * 0.12f).toInt().coerceAtLeast(30)
+        return min(VAD_MEAN_ABS, maxOf(fromNoise, fromPeak))
+    }
+
+    /**
+     * Brings a quiet phrase up to a normal level. The multiplier stops at [GAIN_CAP],
+     * and a near-silent buffer is left at zero so noise is not turned into a voice.
+     */
+    fun normalizeForDecode(pcm: ShortArray): FloatArray {
+        var peak = 0
+        for (v in pcm) {
+            val a = kotlin.math.abs(v.toInt())
+            if (a > peak) peak = a
+        }
+        if (peak < 40) return FloatArray(pcm.size)
+        val gain = if (peak < GAIN_TARGET_PEAK) min(GAIN_CAP, GAIN_TARGET_PEAK.toFloat() / peak) else 1f
+        return FloatArray(pcm.size) { (pcm[it] * gain).coerceIn(-32767f, 32767f) / 32768f }
     }
 
     /**
@@ -146,11 +194,20 @@ object DictationPipeline {
         trailSamples: Int = TRIM_TRAIL_SAMPLES,
         leadSamples: Int = TRIM_LEAD_SAMPLES,
     ): ShortArray? {
-        var first = 0
-        while (first < pcm.size - VAD_WINDOW && !loudWindow(pcm, first)) first += VAD_WINDOW
-        if (first >= pcm.size - VAD_WINDOW) return null
-        var last = pcm.size
-        while (last > first + VAD_WINDOW && !loudWindow(pcm, last - VAD_WINDOW)) last -= VAD_WINDOW
+        val threshold = activityThreshold(pcm)
+        var first = -1
+        var last = -1
+        var loud = 0
+        var i = 0
+        while (i + VAD_WINDOW <= pcm.size) {
+            if (loudWindow(pcm, i, threshold)) {
+                if (first < 0) first = i
+                last = i + VAD_WINDOW
+                loud++
+            }
+            i += VAD_WINDOW
+        }
+        if (first < 0 || loud < MIN_LOUD_WINDOWS) return null
         val from = maxOf(0, first - leadSamples)
         val to = min(pcm.size, last + trailSamples)
         return pcm.copyOfRange(from, to)
@@ -163,13 +220,14 @@ object DictationPipeline {
      */
     fun speechSegments(pcm: ShortArray, gapSamples: Int = PAUSE_SPLIT_SAMPLES): List<IntRange> {
         if (pcm.isEmpty()) return emptyList()
+        val threshold = activityThreshold(pcm)
         val loudAt = ArrayList<Int>()
         var i = 0
         while (i + VAD_WINDOW <= pcm.size) {
-            if (loudWindow(pcm, i)) loudAt.add(i)
+            if (loudWindow(pcm, i, threshold)) loudAt.add(i)
             i += VAD_WINDOW
         }
-        if (loudAt.isEmpty()) return emptyList()
+        if (loudAt.size < MIN_LOUD_WINDOWS) return emptyList()
         val ranges = ArrayList<IntRange>()
         var start = loudAt[0]
         var prev = loudAt[0]
@@ -246,13 +304,16 @@ object DictationPipeline {
         return data ?: error("wav has no data chunk")
     }
 
-    private fun loudWindow(pcm: ShortArray, start: Int): Boolean {
+    private fun windowMeanAbs(pcm: ShortArray, start: Int): Int {
         val end = min(pcm.size, start + VAD_WINDOW)
-        if (end <= start) return false
+        if (end <= start) return 0
         var sum = 0L
         for (i in start until end) sum += kotlin.math.abs(pcm[i].toInt())
-        return sum / (end - start) > VAD_MEAN_ABS
+        return (sum / (end - start)).toInt()
     }
+
+    private fun loudWindow(pcm: ShortArray, start: Int, threshold: Int): Boolean =
+        windowMeanAbs(pcm, start) > threshold
 
     private fun le16(b: ByteArray, at: Int) = (b[at].toInt() and 0xff) or (b[at + 1].toInt() shl 8)
 
