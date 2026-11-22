@@ -12,6 +12,7 @@ import java.util.Locale
 import java.util.WeakHashMap
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Open-source swipe ("glide") typing, fully on device.
@@ -403,10 +404,12 @@ object GlideTyping {
         }
         fun keyDistance(a: Char, b: Char): Float {
             if (a == b) return 0f
+            val qwerty = helium314.keyboard.latin.autocorrect.KeyGeometry.qwertyDistance(a, b)
             val ca = centre(a)
             val cb = centre(b)
-            if (ca == null || cb == null) return helium314.keyboard.latin.autocorrect.KeyGeometry.qwertyDistance(a, b)
-            return hypot(ca[0] - cb[0], ca[1] - cb[1]) / keyW
+            if (ca == null || cb == null) return qwerty
+            // A wide key must not make a same-row slip look like a far key. "tyies" is "types".
+            return min(hypot(ca[0] - cb[0], ca[1] - cb[1]) / keyW, qwerty)
         }
         val source = object : ProximityAutocorrect.WordSource {
             override val size: Int get() = vocab.words.size

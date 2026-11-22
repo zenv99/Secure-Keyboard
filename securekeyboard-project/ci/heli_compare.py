@@ -8,7 +8,8 @@ import urllib.request
 from pathlib import Path
 
 APK = Path("/tmp/HeliBoard_4.2-release.apk")
-URL = "https://github.com/HeliBorg/HeliBoard/releases/download/v4.2/HeliBoard_4.2-release.apk"
+URL = "https://github.com/Helium314/HeliBoard/releases/download/v4.2/HeliBoard_4.2-release.apk"
+HELI = "helium314.keyboard/helium314.keyboard.latin.LatinIME"
 OURS = "app.securekeyboard.keyboard/helium314.keyboard.latin.LatinIME"
 SENTENCES = [
     "Please remind me to call the bank fomoeow morning",
@@ -28,24 +29,15 @@ def main() -> None:
         urllib.request.urlretrieve(URL, APK)
     install = subprocess.run(["adb", "install", "-r", str(APK)], capture_output=True, text=True)
     print(install.stdout, install.stderr)
+    print(sh("pm path helium314.keyboard"))
     listing = sh("ime list -a")
     print(listing)
-    ime = ""
-    for line in listing.splitlines():
-        text = line.strip()
-        if text.startswith("helium314.keyboard/") or "package=helium314.keyboard" in text:
-            ime = text.split()[-1] if "/" not in text else text
-            if "securekeyboard" in ime:
-                ime = ""
-                continue
-            break
-        if "/" in text and "helium314.keyboard" in text and "securekeyboard" not in text:
-            ime = text.split(":")[-1].strip()
-            break
-    if not ime:
+    enabled = sh(f"ime enable {HELI}")
+    selected = sh(f"ime set {HELI}")
+    print(enabled.strip(), selected.strip())
+    if "Unknown" in enabled or "Error" in enabled or "Exception" in enabled:
         print("HELI ime not found")
         return
-    sh(f"ime enable {ime}; ime set {ime}")
     sh("settings put secure show_ime_with_hard_keyboard 1")
     # Reuse the tapbench host already installed by the main gate.
     from release_v110_gates import KEYS, focus_field, launch, read_text, type_word, norm

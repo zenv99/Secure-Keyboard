@@ -107,6 +107,7 @@ class PushToTalkController @JvmOverloads constructor(
     /** Mic key went down. Returns false if the permission screen was opened instead. */
     fun onPress(): Boolean {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            DictationLog.add(context, "no microphone permission")
             context.startActivity(
                 Intent(context, MicPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )

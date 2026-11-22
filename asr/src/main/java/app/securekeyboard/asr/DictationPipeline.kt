@@ -165,7 +165,9 @@ object DictationPipeline {
         if (peak < 36) return Int.MAX_VALUE
         // No quiet gap. A steady loud signal is speech. A steady hiss is not.
         if (peak < noise * 2) {
-            return if (peak >= 400) min(VAD_MEAN_ABS, maxOf(80, peak / 4)) else Int.MAX_VALUE
+            // A phrase cut out of a sentence is steady and not very loud. That is still speech.
+            // Only a near-silent buffer is hiss.
+            return if (peak >= 80) min(VAD_MEAN_ABS, maxOf(40, peak / 4)) else Int.MAX_VALUE
         }
         val fromNoise = (noise * 2.5f).toInt().coerceAtLeast(30)
         val fromPeak = (peak * 0.12f).toInt().coerceAtLeast(30)

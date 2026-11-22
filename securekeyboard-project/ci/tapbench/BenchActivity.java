@@ -167,7 +167,10 @@ public class BenchActivity extends Activity {
     /** The keyboard types [word] itself when it opens, through the composer, not a screen tap. */
     private EditText probeField(String word) {
         EditText edit = field("bench-field", true);
-        edit.setPrivateImeOptions("skprobe=" + (word == null ? "" : word));
+        String token = word == null ? "" : word;
+        edit.setPrivateImeOptions("skprobe=" + token);
+        edit.setHint("skprobe=" + token);
+        Log.i(TAG, "PROBE_ARMED word=" + token);
         return edit;
     }
 

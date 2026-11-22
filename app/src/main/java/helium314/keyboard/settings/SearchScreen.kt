@@ -41,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
@@ -153,7 +155,10 @@ fun <T: Any?> SearchScreen(
                         },
                         actions = {
                             if (icon == null)
-                                IconButton(onClick = { setShowSearch(!showSearch) }) { SearchIcon() }
+                                IconButton(
+                                    onClick = { setShowSearch(!showSearch) },
+                                    modifier = Modifier.semantics { contentDescription = "Search" },
+                                ) { SearchIcon() }
                             else
                                 icon()
                             if (menu != null)

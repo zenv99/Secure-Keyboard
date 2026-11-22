@@ -1465,17 +1465,31 @@ public class LatinIME extends InputMethodService implements
 
     /** Types [word] through the composer and a space, so a test can bypass screen coordinates. */
     private void scheduleProbe(final EditorInfo editorInfo) {
-        if (editorInfo == null || editorInfo.privateImeOptions == null) return;
-        final String marker = "skprobe=";
-        final int at = editorInfo.privateImeOptions.indexOf(marker);
-        if (at < 0) return;
-        final int start = at + marker.length();
-        int end = editorInfo.privateImeOptions.indexOf(',', start);
-        if (end < 0) end = editorInfo.privateImeOptions.length();
-        final String word = editorInfo.privateImeOptions.substring(start, end);
-        if (word.isEmpty() || word.equals(mProbeWord)) return;
+        final String word = probeWord(editorInfo);
+        if (word == null || word.isEmpty() || word.equals(mProbeWord)) return;
         mProbeWord = word;
         mHandler.post(() -> typeProbe(word));
+    }
+
+    private static String probeWord(final EditorInfo editorInfo) {
+        if (editorInfo == null) return null;
+        final String marker = "skprobe=";
+        final String options = editorInfo.privateImeOptions;
+        if (options != null) {
+            final int at = options.indexOf(marker);
+            if (at >= 0) {
+                final int start = at + marker.length();
+                int end = options.indexOf(',', start);
+                if (end < 0) end = options.length();
+                return options.substring(start, end);
+            }
+        }
+        if (editorInfo.hintText != null) {
+            final String hint = editorInfo.hintText.toString();
+            final int at = hint.indexOf(marker);
+            if (at >= 0) return hint.substring(at + marker.length());
+        }
+        return null;
     }
 
     private void typeProbe(final String word) {

@@ -384,11 +384,26 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         // Vertical movement is a visual line. Wrapped text has no newline, so DPAD_UP/DOWN
         // is the move every editor already clamps at the top and bottom.
         if (steps.lines != 0) {
-            val vertical = if (steps.lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
-            repeat(abs(steps.lines)) { tapKey(vertical) }
-            trackpadArrows = true
+            if (!moveLinesByText(steps.lines)) {
+                val vertical = if (steps.lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+                repeat(abs(steps.lines)) { tapKey(vertical) }
+                trackpadArrows = true
+            }
         }
         if (steps.graphemes != 0) moveGraphemes(steps.graphemes)
+    }
+
+    /** A newline in the field is a line. Arrow keys stay for wrapped text, which has no newline. */
+    private fun moveLinesByText(lines: Int): Boolean {
+        if (trackpadArrows) return false
+        val start = connection.expectedSelectionStart
+        if (start < 0) return false
+        val before = connection.getTextBeforeCursor(4000, 0)?.toString() ?: return false
+        val after = connection.getTextAfterCursor(4000, 0)?.toString() ?: return false
+        if (!before.contains('\n') && !after.contains('\n')) return false
+        val doc = TrackpadDocument(before, after)
+        doc.move(0, lines)
+        return connection.moveCursorTo(doc.charOffset())
     }
 
     private fun moveGraphemes(delta: Int) {

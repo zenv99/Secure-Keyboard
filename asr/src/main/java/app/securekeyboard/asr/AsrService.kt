@@ -129,6 +129,10 @@ class AsrService : Service() {
                 }
             } else null
             injected = fromFile
+            android.util.Log.i(
+                "SecureKeyboard.Dictate",
+                "clip=" + (clip?.absolutePath ?: "none") + " samples=" + (fromFile?.size ?: -1),
+            )
             if (fromFile != null) {
                 record = null
             } else {

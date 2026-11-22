@@ -327,13 +327,14 @@ def install_dictation_wav(wav: Path) -> None:
 def probe_word(word: str) -> str:
     sh("am force-stop app.securekeyboard.tapbench")
     sh("logcat -c")
-    sh(f"am start -n {HOST} --es mode probe --es word {word}")
-    time.sleep(2.2)
+    started = sh(f"am start -n {HOST} --es mode probe --es word {word}")
+    print("PROBE start", started.strip())
+    time.sleep(4.0)
     raw = read_text()
-    log = sh("logcat -d -s SecureKeyboard.Autocorrect:I")
+    log = sh("logcat -d -s TapBench:I SecureKeyboard.Autocorrect:I")
     print(f"PROBE raw {word}={raw!r}")
     for line in log.splitlines():
-        if "typed=" in line or "mainLoaded=" in line or "enabled=" in line or "probe=" in line:
+        if "PROBE_ARMED" in line or "typed=" in line or "mainLoaded=" in line or "enabled=" in line or "probe=" in line:
             print(line.strip())
     return raw
 
@@ -415,6 +416,7 @@ def empty_field_shows_mic(failures: list[str]) -> None:
 
 
 def hold_on_send_appends(failures: list[str]) -> None:
+    sh(f"pm grant {PKG} android.permission.RECORD_AUDIO")
     try:
         wav = build_phrase_clip("hello there")
     except Exception as exc:
@@ -439,6 +441,8 @@ def hold_on_send_appends(failures: list[str]) -> None:
             break
         time.sleep(2)
     print(f"HOLD got={got!r}")
+    dictate = sh("logcat -d -s SecureKeyboard.Dictate:I")
+    print("\n".join(dictate.splitlines()[-12:]))
     if "driver is here" not in got or "\n" in got:
         failures.append(f"hold on Send changed the message: {got!r}")
     elif got.strip() == "driver is here":
@@ -706,6 +710,7 @@ def main() -> int:
         failures.append(f"could not build the speech clip: {exc}")
         reference, wav = [], None
     if wav is not None:
+        sh(f"pm grant {PKG} android.permission.RECORD_AUDIO")
         subprocess.check_call(["adb", "push", str(wav), "/data/local/tmp/sk-dictation.wav"])
         sh("chmod 644 /data/local/tmp/sk-dictation.wav")
         # The app cannot read /data/local/tmp under SELinux. Copy into its own files dir.
@@ -760,6 +765,8 @@ def main() -> int:
                     stable = 0
                     transcript = now
             print(f"DICTATION transcript={transcript!r}")
+            dictate = sh("logcat -d -s SecureKeyboard.Dictate:I")
+            print("\n".join(dictate.splitlines()[-20:]))
             got_words = [w for w in re.split(r"[^A-Za-z0-9']+", transcript.lower()) if w]
             hit = 0
             cursor = 0
