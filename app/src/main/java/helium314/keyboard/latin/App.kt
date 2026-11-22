@@ -43,6 +43,8 @@ class App : Application() {
                 SubtypeSettings.init(ctx)
                 RichInputMethodManager.init(ctx)
                 checkVersionUpgrade(ctx)
+                // After an update deletes the extracted copy, and on a fresh install.
+                helium314.keyboard.latin.dictionary.BundledMainDictionary.installIfNeeded(ctx)
             },
             scope.launch { FoldableUtils.init(ctx) },
             // Debug builds may add a toolbar key between installs. This only adds that key

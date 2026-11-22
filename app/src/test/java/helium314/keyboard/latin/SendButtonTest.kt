@@ -200,10 +200,36 @@ class SendButtonTest {
         assertStillShown()
     }
 
+    @Test fun dictationStaysOnTheMicUntilAKeyIsTyped() {
+        startField(whatsAppOptions(), chatInput())
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onDictatedText("hello")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onDictatedText("again")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("hello again", ShadowInputMethodService.text.trim())
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onSendKey()
+        assertEquals(0, ShadowInputMethodService.editorActionCount)
+        type("x")
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        repeat(20) {
+            latinIME.onEvent(Event.createSoftwareKeypressEvent(
+                KeyCode.DELETE, 0, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false,
+            ))
+            ShadowLooper.idleMainLooper()
+        }
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+    }
+
     @Test fun oneShortTapAfterDictationSendsExactlyOnce() {
         startField(whatsAppOptions(), chatInput())
         latinIME.onDictatedText("hello")
         latinIME.onDictationSessionFinished(true)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        type("!")
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
         latinIME.onSendKey()
         assertEquals(1, ShadowInputMethodService.editorActionCount)
         assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
@@ -215,6 +241,10 @@ class SendButtonTest {
         latinIME.onDictatedText("hello")
         latinIME.onDictationSessionFinished(true)
         assertEquals(0, ShadowInputMethodService.editorActionCount)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onSendKey()
+        assertEquals(0, ShadowInputMethodService.editorActionCount)
+        type("!")
         latinIME.onSendKey()
         assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
         assertEquals(1, ShadowInputMethodService.editorActionCount)

@@ -685,6 +685,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     // meaning that it always has default mConfidence. So we cannot choose to only check preferred
     // locale, and instead simply return true if word is in any of the available dictionaries
     override fun autocorrectTypedWord(typed: String): String? {
+        if (typed == "i") return "I"
         val illContraction = typed.equals("ill", ignoreCase = true)
         if (typed.length < 2 || (!illContraction && (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase())))
             || mustKeepTypedWord(typed) || AutocorrectPolicy.isLiteralToken(typed)) return null

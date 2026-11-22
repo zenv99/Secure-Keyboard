@@ -929,8 +929,8 @@ public class LatinIME extends InputMethodService implements
                 currentSettingsValues.mGestureTrailEnabled,
                 currentSettingsValues.mGestureFloatingPreviewTextEnabled);
 
-        // A new / restarted field: the mic must show the mode of THIS field (mic when empty, send arrow when it has text),
-        // not the mode left over from the previous field.
+        // A different field starts on the mic again. The same field keeps a Send face the user already earned by typing.
+        if (isDifferentTextField) mUserTypedInField = false;
         updateVoiceKeyMode();
 
         if (TRACE) Debug.startMethodTracing("/data/trace/latinime");
@@ -1324,7 +1324,28 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
+        if (eventChangesFieldText(event)) noteUserTyped();
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
+    }
+
+    /** True after a key or suggestion in this field. Dictation does not set it, so the button stays a mic. */
+    private boolean mUserTypedInField;
+    private boolean mInsertingDictation;
+
+    private void noteUserTyped() {
+        mUserTypedInField = true;
+        updateVoiceKeyMode();
+    }
+
+    private static boolean eventChangesFieldText(final helium314.keyboard.event.Event event) {
+        final int code = event.getKeyCode();
+        if (code > 0) return true;
+        return code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE
+                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE_WORD
+                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.CLIPBOARD_CUT
+                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.CLIPBOARD_PASTE
+                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.UNDO
+                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.REDO;
     }
 
     /** True between a press of the hold-to-talk mic key and the resulting key event, so it is not treated as a tap. */
@@ -1338,7 +1359,8 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onSendKey() {
         // A short tap, and only a short tap, on the send face. A press or a hold never gets here.
-        if (!fieldHasText()) return;
+        // Dictation leaves the mic face, so this does not send until the user has typed.
+        if (!mUserTypedInField || !fieldHasText()) return;
         performShortTapSend();
     }
 
@@ -1447,15 +1469,16 @@ public class LatinIME extends InputMethodService implements
         return true;
     }
 
-    /** Observed by tests. The big button is Send exactly when the field has text. */
+    /** Observed by tests. Send only after the user types in this field. Dictation leaves the mic. */
     public static boolean voiceKeyIsSendForTest;
 
     private int mVoiceProbeTries;
     private final Runnable mVoiceProbe = this::updateVoiceKeyMode;
 
-    /** The big mic key becomes the send key while the field contains text, including text just dictated. */
+    /** Mic when the field is empty or only dictated. Send after a key or suggestion, until the field is empty. */
     private void updateVoiceKeyMode() {
-        final boolean send = fieldHasText();
+        if (!fieldHasText()) mUserTypedInField = false;
+        final boolean send = mUserTypedInField && fieldHasText();
         voiceKeyIsSendForTest = send;
         if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeySendMode(send);
         // SearchView restarts input before the text is readable. One later look catches it.
@@ -1496,9 +1519,13 @@ public class LatinIME extends InputMethodService implements
             if (before != null && before.length() == 1 && !Character.isWhitespace(before.charAt(0)))
                 toInsert = " " + toInsert;
         }
-        onTextInput(toInsert);
-        // The button has to be Send before the finger comes back down. Waiting for a
-        // selection update left it as the mic, so the next tap dictated again.
+        mInsertingDictation = true;
+        try {
+            onTextInput(toInsert);
+        } finally {
+            mInsertingDictation = false;
+        }
+        // Another hold must still be the mic, so this does not count as typing.
         updateVoiceKeyMode();
     }
 
@@ -1509,6 +1536,7 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction = mInputLogic.onTextInput(mSettings.getCurrent(),
             event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
+        if (!mInsertingDictation) noteUserTyped();
         mInputLogic.restartSuggestionsOnWordTouchedByCursor(mSettings.getCurrent());
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
@@ -1524,6 +1552,7 @@ public class LatinIME extends InputMethodService implements
 
     public void onEndBatchInput(final InputPointers batchPointers) {
         mInputLogic.onEndBatchInput(batchPointers);
+        noteUserTyped();
         mGestureConsumer.onGestureCompleted(batchPointers);
     }
 
@@ -1615,6 +1644,7 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction = mInputLogic.onPickSuggestionManually(
                 mSettings.getCurrent(), suggestionInfo, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
+        noteUserTyped();
     }
 
     /**

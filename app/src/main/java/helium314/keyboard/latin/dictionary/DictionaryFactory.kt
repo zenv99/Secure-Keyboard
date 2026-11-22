@@ -53,6 +53,13 @@ object DictionaryFactory {
             val extractedFile = DictionaryInfoUtils.extractAssetsDictionary(filename, locale, context) ?: return@forEach
             checkAndAddDictionaryToListIfNewType(extractedFile, dictList, locale)
         }
+        // A cached main.dict that failed to open must not hide the copy in the APK.
+        // English being switched off in the language menu wins over the bundled list.
+        if (locale.language == "en" && BundledMainDictionary.englishEnabled()
+            && dictList.none { it.mDictType == Dictionary.TYPE_MAIN }) {
+            val bundled = BundledMainDictionary.installIfNeeded(context)
+            if (bundled != null) checkAndAddDictionaryToListIfNewType(bundled, dictList, locale)
+        }
         return dictList
     }
 

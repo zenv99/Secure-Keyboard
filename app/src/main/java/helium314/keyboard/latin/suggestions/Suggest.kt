@@ -188,6 +188,15 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             false, inputStyle, sequenceNumber)
     }
 
+    private fun isExactDictionaryWord(word: String): Boolean {
+        if (word.length < 2) return false
+        return try {
+            mDictionaryFacilitator.isValidSpellingWord(word)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty() || AutocorrectPolicy.isLiteralToken(word)) return AutocorrectPolicy.isLiteralToken(word)
         return try {
@@ -325,7 +334,11 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         val candidate = suggestion?.word ?: return allows to has
         val forced = suggestion.isKindOf(SuggestedWordInfo.KIND_WHITELIST)
             || suggestion.isKindOf(SuggestedWordInfo.KIND_SHORTCUT)
-        if (AutocorrectPolicy.suppressCorrection(typed, candidate, typedWordInfo != null, forced)) {
+        // The suggestion list can omit a word that was typed on the exact keys ("the")
+        // when a neighbour such as "are" scores higher. The dictionary, not that list,
+        // decides whether the typed word is real and must stay first.
+        val typedIsKnown = typedWordInfo != null || isExactDictionaryWord(typed)
+        if (AutocorrectPolicy.suppressCorrection(typed, candidate, typedIsKnown, forced)) {
             return allows to false
         }
         return allows to has

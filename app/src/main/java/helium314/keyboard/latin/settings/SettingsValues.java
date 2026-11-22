@@ -232,8 +232,9 @@ public class SettingsValues {
                         && !InputTypeUtils.isUriOrEmailType(mInputAttributes.mInputType)));
         mCenterSuggestionTextToEnter = prefs.getBoolean(Settings.PREF_CENTER_SUGGESTION_TEXT_TO_ENTER, Defaults.PREF_CENTER_SUGGESTION_TEXT_TO_ENTER);
         float autoCorrectConfidence = prefs.getFloat(Settings.PREF_AUTO_CORRECT_CONFIDENCE, Defaults.PREF_AUTO_CORRECT_CONFIDENCE);
-        // confidence -> threshold and score limit are just some formulas that give something similar to the old values, so that confidence can be in a nice 0-1 range
-        // The 0.58 intercept (was 0.50) asks for a higher normalized score before a suggestion commits.
+        // HeliBoard's formula is 0.5 - 0.5 * confidence^0.33. The 0.58 intercept keeps a
+        // short unknown token such as a brand from being rewritten, while a known word
+        // is refused separately so "the" is not replaced at maximum confidence.
         mAutoCorrectionThreshold = mAutoCorrectEnabled
                 ? 0.58f - 0.5f * (float)Math.pow(autoCorrectConfidence, 0.33)
                 : Float.MAX_VALUE;

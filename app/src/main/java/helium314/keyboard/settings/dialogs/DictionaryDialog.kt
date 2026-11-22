@@ -67,7 +67,9 @@ fun DictionaryDialog(
                     val color = if (mainDict == null) MaterialTheme.typography.titleSmall.color
                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f) // for disabled look
                     val bottomPadding = if (mainDict == null) 12.dp else 0.dp
-                    Text(stringResource(R.string.internal_dictionary_summary),
+                    val label = if (mainDict == null) R.string.bundled_main_dictionary_in_use
+                        else R.string.internal_dictionary_summary
+                    Text(stringResource(label),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = bottomPadding),
@@ -85,7 +87,9 @@ fun DictionaryDialog(
                     )
                     addonDicts.forEach { DictionaryDetails(it) }
                 }
-                val dictString = createDictionaryTextAnnotated(locale)
+                // The bundled main dictionary is already in use. Don't offer that same list as a download.
+                val dictString = if (hasInternal && mainDict == null) androidx.compose.ui.text.AnnotatedString("")
+                    else createDictionaryTextAnnotated(locale)
                 if (dictString.isNotEmpty()) {
                     HorizontalDivider()
                     Text(stringResource(R.string.dictionary_available),

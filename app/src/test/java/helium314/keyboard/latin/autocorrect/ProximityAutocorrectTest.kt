@@ -23,6 +23,27 @@ class ProximityAutocorrectTest {
         assertEquals("correct", correct("xoredrt"))
     }
 
+    @Test fun fastPhoneTypos() {
+        val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
+            w("the", 220), w("up", 180), w("pick", 160), w("groceries", 140),
+            w("tonight", 160), w("else", 170), w("anything", 150), w("you", 220),
+            w("if", 200), w("are", 200), w("work", 180), w("worn", 90), w("some", 160),
+            w("traffic", 160), w("beat", 170), w("best", 170),
+        ))
+        assertEquals("the", ProximityAutocorrect.correct("tge", words))
+        assertEquals("up", ProximityAutocorrect.correct("uo", words))
+        assertEquals("else", ProximityAutocorrect.correct("ekse", words))
+        assertEquals("traffic", ProximityAutocorrect.correct("trwfidic", words))
+        assertNull(ProximityAutocorrect.correct("the", words))
+        assertNull(ProximityAutocorrect.correct("work", words))
+        assertNull(ProximityAutocorrect.correct("beat", words))
+        assertTrue(AutocorrectPolicy.suppressCorrection("the", "are", typedIsKnown = true, forced = false))
+        assertTrue(AutocorrectPolicy.suppressCorrection("beat", "best", typedIsKnown = true, forced = false))
+        for (slang in listOf("lol", "gonna", "omw", "idk")) {
+            assertNull(ProximityAutocorrect.correct(slang, words), slang)
+        }
+    }
+
     @Test fun zenTyposAndSlang() {
         val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
             w("morning", 200), w("babe", 180), w("types", 180), w("like", 200),

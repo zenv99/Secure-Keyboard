@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -98,11 +100,14 @@ private fun SubtypeRow(subtype: InputMethodSubtype, isEnabled: Boolean) {
         var showNoDictDialog by remember { mutableStateOf(false) }
         Column(modifier = Modifier.weight(1f)) {
             Text(subtype.displayName(), style = MaterialTheme.typography.bodyLarge)
-            val description = if (SubtypeSettings.isAdditionalSubtype(subtype)) {
+            val custom = if (SubtypeSettings.isAdditionalSubtype(subtype)) {
                 val secondaryLocales = subtype.getExtraValueOf(ExtraValue.SECONDARY_LOCALES)?.split(Separators.KV)
                     ?.joinToString(", ") { it.constructLocale().localizedDisplayName(ctx.resources) }
                 stringResource(R.string.custom_subtype) + (secondaryLocales?.let { "\n$it" } ?: "")
             } else null
+            val inUse = if (dictsAvailable(subtype.locale(), ctx))
+                stringResource(R.string.bundled_main_dictionary_in_use) else null
+            val description = listOfNotNull(custom, inUse).joinToString("\n").ifEmpty { null }
             if (description != null)
                 Text(
                     text = description,
@@ -117,7 +122,8 @@ private fun SubtypeRow(subtype: InputMethodSubtype, isEnabled: Boolean) {
                     showNoDictDialog = true
                 if (it) SubtypeSettings.addEnabledSubtype(ctx.prefs(), subtype)
                 else SubtypeSettings.removeEnabledSubtype(ctx, subtype)
-            }
+            },
+            modifier = Modifier.semantics { contentDescription = "Enable ${subtype.displayName()}" },
         )
         if (showNoDictDialog)
             MissingDictionaryDialog({ showNoDictDialog = false }, subtype.locale())
@@ -139,10 +145,13 @@ private fun getSortedSubtypes(context: Context): List<InputMethodSubtype> {
     }
     val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
     val localesWithDictionary = DictionaryInfoUtils.getCacheDirectories(context).mapNotNull { dir ->
-        if (dir.list()?.any { it.endsWith(DictionaryInfoUtils.USER_DICTIONARY_SUFFIX) } == true)
+        val names = dir.list().orEmpty()
+        if (names.any { it.endsWith(DictionaryInfoUtils.USER_DICTIONARY_SUFFIX) || it == DictionaryInfoUtils.MAIN_DICT_FILE_NAME })
             dir.name.constructLocale()
         else null
-    }
+    } + (DictionaryInfoUtils.getAssetsDictionaryList(context).orEmpty().map {
+        DictionaryInfoUtils.extractLocaleFromAssetsDictionaryFile(it)
+    })
 
     val defaultAdditionalSubtypes = Defaults.PREF_ADDITIONAL_SUBTYPES.split(Separators.SETS).map {
         it.substringBefore(Separators.SET) to (it.substringAfter(Separators.SET) + ",AsciiCapable,EmojiCapable,isAdditionalSubtype")

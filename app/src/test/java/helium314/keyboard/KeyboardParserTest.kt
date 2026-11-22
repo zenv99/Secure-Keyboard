@@ -623,6 +623,32 @@ f""", // no newline at the end
         return builder.build() to keysInRowsField.get(builder) as ArrayList<ArrayList<KeyParams>>
     }
 
+    @Test fun letterCentersMatchTheProximityRows() {
+        val editorInfo = EditorInfo()
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET, emojiKey = true)
+        fun key(label: String) = keyboard.sortedKeys.first { it.label == label }
+        val t = key("t"); val h = key("h"); val e = key("e"); val a = key("a"); val r = key("r")
+        fun center(k: helium314.keyboard.keyboard.Key) = k.hitBox.exactCenterX() to k.hitBox.exactCenterY()
+        fun dist(p: Pair<Float, Float>, q: Pair<Float, Float>): Float {
+            val dx = p.first - q.first; val dy = p.second - q.second
+            return kotlin.math.hypot(dx, dy)
+        }
+        val tc = center(t); val hc = center(h); val ec = center(e)
+        assertTrue(dist(tc, center(t)) < dist(tc, center(a)))
+        assertTrue(dist(tc, center(t)) < dist(tc, center(r)))
+        assertTrue(dist(hc, center(h)) < dist(hc, center(r)))
+        assertTrue(dist(ec, center(e)) < dist(ec, center(a)))
+        val stride = keyboard.mMostCommonKeyHeight
+        val rows = keyboard.sortedKeys.filter { (it.label?.length == 1) && it.label!!.first().isLetter() }
+            .groupBy { it.y / stride }
+        // t and e share the top letter row. h is the row below, not the row of a if a were shifted onto t.
+        assertEquals(t.y / stride, e.y / stride)
+        assertTrue(h.y / stride > t.y / stride)
+        assertEquals(a.y / stride, h.y / stride)
+        assertTrue(rows.size >= 3)
+    }
+
     @Test fun iosSymbolsPagesMatchThePhoneLayout() {
         val editorInfo = EditorInfo()
         val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)

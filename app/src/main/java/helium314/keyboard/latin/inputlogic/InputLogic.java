@@ -2474,6 +2474,21 @@ public final class InputLogic {
         mSpaceSlipReady = false;
         String typedWord = mWordComposer.getTypedWord();
         String stringToCommit = (autoCorrectionOrNull != null) ? autoCorrectionOrNull.getWord() : typedWord;
+        // A spelled word stays ("the" must not become "are", "work" must not become "worn").
+        // A non-word is not replaced by a suggestion that is not a nearby slip; the
+        // dictionary fallback below then corrects it, including a missed space.
+        if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)) {
+            final boolean valid = mDictionaryFacilitator.isValidSpellingWord(typedWord);
+            final boolean caseOnly = helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
+                    .isCaseApostropheOrAccentOnly(typedWord, stringToCommit);
+            final boolean plausible = !stringToCommit.contains(" ")
+                    && helium314.keyboard.latin.autocorrect.ProximityAutocorrect.INSTANCE
+                    .isPlausibleCorrection(typedWord, stringToCommit);
+            if ((valid && !caseOnly) || (!valid && !plausible)) {
+                stringToCommit = typedWord;
+                autoCorrectionOrNull = null;
+            }
+        }
         if (settingsValues.mAutoCorrectEnabled && typedWord != null && typedWord.equals(stringToCommit)) {
             final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
             if (fixed != null && !fixed.equals(typedWord)) {

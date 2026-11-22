@@ -233,6 +233,85 @@ def to_pcm16_mono_16k(path: Path) -> bytes:
     return out.tobytes()
 
 
+def enabled_subtypes() -> str:
+    subprocess.call(["adb", "root"])
+    time.sleep(1)
+    xml = sh("cat /data/user_de/0/app.securekeyboard.keyboard/shared_prefs/app.securekeyboard.keyboard_preferences.xml /data/user/0/app.securekeyboard.keyboard/shared_prefs/app.securekeyboard.keyboard_preferences.xml")
+    match = re.search(r'name="enabled_subtypes">(.*?)</string>', xml)
+    return match.group(1) if match else ""
+
+
+def open_languages() -> None:
+    sh("am force-stop app.securekeyboard.keyboard")
+    sh("am start -n app.securekeyboard.keyboard/helium314.keyboard.settings.SettingsActivity -e start_destination languages")
+    time.sleep(2.5)
+
+
+def toggle_language(query: str, desc: str) -> bool:
+    open_languages()
+    if not tap_desc("Search"):
+        return False
+    time.sleep(0.4)
+    sh(f"input text {query}")
+    time.sleep(0.8)
+    ok = tap_desc(desc)
+    sh("input keyevent 4")
+    return ok
+
+
+def language_choice_survives_update(final_apk: str, failures: list[str]) -> str:
+    """Disable English, enable German, then update. The bundled list must stay unused."""
+    lower = Path(final_apk).resolve().parent / "sk-4436.apk"
+    first = str(lower) if lower.is_file() else final_apk
+    if first != final_apk:
+        installed = subprocess.run(["adb", "install", "-r", first], capture_output=True, text=True)
+        if "Success" not in installed.stdout:
+            failures.append("could not install the pre-update build")
+            return final_apk
+    if not toggle_language("German", "Enable German"):
+        failures.append("could not enable German")
+    if not toggle_language("English", "Enable English (US)"):
+        failures.append("could not disable English")
+    sh("logcat -c")
+    sh("am force-stop app.securekeyboard.keyboard")
+    sh("am start -n app.securekeyboard.keyboard/helium314.keyboard.settings.SettingsActivity")
+    time.sleep(2.5)
+    log = sh("logcat -d")
+    chosen = enabled_subtypes()
+    print(f"LANG before update enabled={chosen!r}")
+    print("\n".join(line for line in log.splitlines() if "BundledDict" in line)[-4:])
+    if "en-US" in chosen or "en_US" in chosen:
+        failures.append(f"English still enabled: {chosen!r}")
+    if not chosen.startswith("de") and "de§" not in chosen and ">de" not in chosen and "de<" not in chosen:
+        if "de" not in chosen:
+            failures.append(f"German was not enabled: {chosen!r}")
+    if "en-US main not in use" not in log:
+        failures.append("bundled English dictionary was still marked in use")
+    if first != final_apk:
+        upgraded = subprocess.run(["adb", "install", "-r", final_apk], capture_output=True, text=True)
+        if "Success" not in upgraded.stdout:
+            failures.append("update install failed")
+        sh("logcat -c")
+        sh("am force-stop app.securekeyboard.keyboard")
+        sh("am start -n app.securekeyboard.keyboard/helium314.keyboard.settings.SettingsActivity")
+        time.sleep(2.5)
+        log = sh("logcat -d")
+        chosen = enabled_subtypes()
+        print(f"LANG after update enabled={chosen!r}")
+        print("\n".join(line for line in log.splitlines() if "BundledDict" in line)[-4:])
+        if "en-US" in chosen or "en_US" in chosen:
+            failures.append(f"update turned English back on: {chosen!r}")
+        if "de" not in chosen:
+            failures.append(f"update dropped German: {chosen!r}")
+        if "en-US main not in use" not in log:
+            failures.append("update started using the bundled English dictionary")
+    # The other gates type on the English keyboard, so turn English back on.
+    toggle_language("English", "Enable English (US)")
+    toggle_language("German", "Enable German")
+    sh("am force-stop app.securekeyboard.keyboard")
+    return final_apk
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: release_v110_gates.py RELEASE.apk", file=sys.stderr)
@@ -244,7 +323,16 @@ def main() -> int:
         print("REFUSING: wrong certificate")
         return 1
     sh("pm uninstall app.securekeyboard.keyboard.debug")
-    install = subprocess.run(["adb", "install", "-r", apk], capture_output=True, text=True)
+    import zipfile
+    with zipfile.ZipFile(apk) as archive:
+        asset = archive.getinfo("assets/dicts/main_en-US.dict")
+        print(f"DICT_ASSET path=assets/dicts/main_en-US.dict size={asset.file_size}")
+        if asset.file_size < 1_000_000:
+            print("REFUSING: bundled English dictionary is missing")
+            return 1
+    lower = Path(apk).resolve().parent / "sk-4436.apk"
+    first = str(lower) if lower.is_file() else apk
+    install = subprocess.run(["adb", "install", "-r", first], capture_output=True, text=True)
     if "Success" not in install.stdout:
         print(install.stdout, install.stderr)
         return 1
@@ -258,7 +346,8 @@ def main() -> int:
     sh("settings put secure show_ime_with_hard_keyboard 1")
     KEYS.locate()
 
-    failures = []
+    failures: list[str] = []
+    language_choice_survives_update(apk, failures)
     for mode, seed, expect in (
         ("x-compose", "hello", "hello"),
         ("x-dm", "hey", ""),
@@ -298,6 +387,14 @@ def main() -> int:
     want = "the keyboard types like this maybe need to press button on device"
     if sentence != want:
         failures.append(f"sentence: got {sentence!r}")
+    # Exact "the" and "beat" must stay. trwfidic is the uncorrected non-word from the phone.
+    launch("plain", "")
+    type_word("I think we should leave early to beat the trwfidic", cancel_cap=False)
+    traffic = norm(read_text())
+    print(f"TRAFFIC {traffic!r}")
+    want_traffic = "i think we should leave early to beat the traffic"
+    if traffic != want_traffic:
+        failures.append(f"traffic sentence: got {traffic!r}")
 
     changed = []
     for word in SLANG:

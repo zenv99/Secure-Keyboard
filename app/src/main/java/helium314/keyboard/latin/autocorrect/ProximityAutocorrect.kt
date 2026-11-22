@@ -316,6 +316,8 @@ object ProximityAutocorrect {
         if (isExactVocabularyWord(typed, words, distance)) return null
         if (letters in DO_NOT_SPLIT) return null
         var best = bestSplit(letters, words)
+        val fuzzyBoth = fuzzyBothSides(letters, words, distance)
+        if (fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) best = fuzzyBoth
         if (letters.length >= 6) {
             for (i in 1 until letters.lastIndex) {
                 val ch = letters[i]
@@ -390,8 +392,63 @@ object ProximityAutocorrect {
         "be right" to 30, "right back" to 40, "on the" to 30, "in the" to 30,
         "to the" to 30, "for you" to 30, "with me" to 30, "call me" to 40,
         "tell me" to 40, "meet you" to 30, "need to" to 20, "want to" to 20,
+        "if you" to 80, "you need" to 40,
         "have to" to 20, "going to" to 40, "to go" to 30, "at home" to 30,
     )
+
+    /**
+     * Both sides of a missed space may themselves be short slips ("idnyi" → "if you"
+     * after the space-bar n is set aside, or directly when each half corrects).
+     */
+    private fun fuzzyBothSides(
+        letters: String,
+        words: WordSource,
+        distance: (Char, Char) -> Float,
+    ): Pair<String, Int>? {
+        var best = fuzzyBothOn(letters, words, distance)
+        if (letters.length >= 5) {
+            for (i in letters.indices) {
+                val ch = letters[i]
+                if (ch != 'c' && ch != 'v' && ch != 'b' && ch != 'n' && ch != 'm') continue
+                val cut = letters.removeRange(i, i + 1)
+                val split = fuzzyBothOn(cut, words, distance)
+                if (split != null && (best == null || split.second > best.second)) best = split
+            }
+        }
+        return best
+    }
+
+    private fun fuzzyBothOn(
+        letters: String,
+        words: WordSource,
+        distance: (Char, Char) -> Float,
+    ): Pair<String, Int>? {
+        if (letters.length < 4) return null
+        var best: Pair<String, Int>? = null
+        for (i in 2 until letters.length - 1) {
+            val left = letters.substring(0, i)
+            val right = letters.substring(i)
+            val leftText = resolvedHalf(left, words, distance) ?: continue
+            val rightText = resolvedHalf(right, words, distance) ?: continue
+            if (bigram(leftText, rightText) < 40) continue
+            val score = 200 + bigram(leftText, rightText)
+            if (best == null || score > best.second) best = "$leftText $rightText" to score
+        }
+        return best
+    }
+
+    private fun resolvedHalf(slice: String, words: WordSource, distance: (Char, Char) -> Float): String? {
+        if (slice == "i") return "I"
+        if (slice == "a") return "a"
+        val exact = words.exact(slice)
+        if (exact != null && exact.second >= 40 && AutocorrectPolicy.lettersOf(exact.first) == slice) return exact.first
+        val fixed = correct(slice, words, distance) ?: return null
+        val letters = AutocorrectPolicy.lettersOf(fixed)
+        if (kotlin.math.abs(slice.length - letters.length) > 1) return null
+        val raw = alignmentCost(slice, letters, distance, 2.6f)
+        if (raw > 2.4f) return null
+        return fixed
+    }
 
     private fun bestSplit(letters: String, words: WordSource): Pair<String, Int>? {
         val n = letters.length

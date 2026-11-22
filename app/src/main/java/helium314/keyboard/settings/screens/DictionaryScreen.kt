@@ -97,7 +97,7 @@ fun DictionaryScreen(
                     val (dicts, hasInternal) = getUserAndInternalDictionaries(ctx, locale)
                     val types = dicts.mapTo(mutableListOf()) { it.name.substringBefore("_${DictionaryInfoUtils.USER_DICTIONARY_SUFFIX}") }
                     if (hasInternal && !types.contains(Dictionary.TYPE_MAIN))
-                        types.add(0, stringResource(R.string.internal_dictionary_summary))
+                        types.add(0, stringResource(R.string.bundled_main_dictionary_in_use))
                     Text(locale.localizedDisplayName(LocalResources.current))
                     Text(
                         types.joinToString(", "),

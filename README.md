@@ -4,6 +4,14 @@ A private Android keyboard. It works like the iOS keyboard, and nothing you type
 
 By Zen V. Based on [HeliBoard](https://github.com/HeliBorg/HeliBoard) (GPL-3.0), which is based on OpenBoard and AOSP LatinIME (Apache-2.0). Free software, GPL-3.0. See [NOTICE](NOTICE) for the other keyboards whose behavior this app follows.
 
+## Setup
+
+The English (US) dictionary is included. Words are corrected as soon as the keyboard is enabled. Nothing is downloaded.
+
+For another language, or to switch the dictionary: open the keyboard's Settings, choose Languages, tap the language, then add a dictionary file from this phone. A dictionary you add is kept. The included English list is not written over it.
+
+The English word list is HeliBoard's experimental AOSP build (`main_en_us__experimental`), Creative Commons Attribution 4.0. See [NOTICE](NOTICE).
+
 ## What it does
 
 - **Learning autocorrect.** Fixes mistyped words, including neighbouring-key slips, and learns how you type. Everything it learns stays on the device and can be wiped in Settings > Text correction.

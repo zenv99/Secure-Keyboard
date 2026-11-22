@@ -9,12 +9,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import helium314.keyboard.latin.settings.Defaults
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.locale
+import helium314.keyboard.latin.utils.prefs
 import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.JniUtils
@@ -58,6 +71,7 @@ fun MainSettingsScreen(
             Column(
                 Modifier.verticalScroll(rememberScrollState()).then(Modifier.padding(innerPadding))
             ) {
+                MissingMainDictionaryNotice()
                 Preference(
                     name = stringResource(R.string.language_and_layouts_title),
                     description = enabledSubtypes.joinToString(", ") { it.displayName() },
@@ -129,6 +143,36 @@ fun MainSettingsScreen(
                 ) { NextScreenIcon() }
             }
         }
+    }
+}
+
+/** Shown once in Settings, never on the keyboard, and only when the active language has no main dictionary. */
+@Composable
+private fun MissingMainDictionaryNotice() {
+    val ctx = LocalContext.current
+    val prefs = ctx.prefs()
+    var dismissed by remember {
+        mutableStateOf(prefs.getBoolean(
+            Settings.PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE,
+            Defaults.PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE,
+        ))
+    }
+    if (dismissed) return
+    val locale = SubtypeSettings.getSelectedSubtype(prefs).locale()
+    val (files, internal) = getUserAndInternalDictionaries(ctx, locale)
+    val hasMain = internal || files.any { it.name.startsWith("main") }
+    if (hasMain) return
+    Text(
+        stringResource(R.string.no_main_dictionary_notice),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+    TextButton(onClick = {
+        prefs.edit { putBoolean(Settings.PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE, true) }
+        dismissed = true
+    }) {
+        Text(stringResource(R.string.no_main_dictionary_notice_dismiss))
     }
 }
 
