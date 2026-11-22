@@ -39,25 +39,28 @@ class BigButtonClipboardTest {
         assertButton(ime, "portrait clipboard history")
 
         device.setOrientationLandscape()
-        Thread.sleep(800)
-        instrumentation.runOnMainSync { ime.showLongClipChipForTest(clip) }
+        // Rotation can hide the keyboard. v1.0.7 does not show it again until the field is tapped.
+        open()
+        val landscape = LatinIME.instanceForTest ?: throw AssertionError("keyboard was not created after rotation")
+        instrumentation.runOnMainSync { landscape.showLongClipChipForTest(clip) }
         Thread.sleep(400)
-        assertButton(ime, "landscape clip chip")
-        instrumentation.runOnMainSync { ime.showClipboardHistoryForTest() }
+        assertButton(landscape, "landscape clip chip")
+        instrumentation.runOnMainSync { landscape.showClipboardHistoryForTest() }
         Thread.sleep(500)
-        assertButton(ime, "landscape clipboard history")
+        assertButton(landscape, "landscape clipboard history")
 
         device.setOrientationNatural()
-        Thread.sleep(800)
-        instrumentation.runOnMainSync { ime.setOneHandedForTest(true) }
+        open()
+        val portrait = LatinIME.instanceForTest ?: throw AssertionError("keyboard was not created after returning to portrait")
+        instrumentation.runOnMainSync { portrait.setOneHandedForTest(true) }
         Thread.sleep(500)
-        instrumentation.runOnMainSync { ime.showLongClipChipForTest(clip) }
+        instrumentation.runOnMainSync { portrait.showLongClipChipForTest(clip) }
         Thread.sleep(400)
-        assertButton(ime, "one-handed clip chip")
-        instrumentation.runOnMainSync { ime.showClipboardHistoryForTest() }
+        assertButton(portrait, "one-handed clip chip")
+        instrumentation.runOnMainSync { portrait.showClipboardHistoryForTest() }
         Thread.sleep(500)
-        assertButton(ime, "one-handed clipboard history")
-        instrumentation.runOnMainSync { ime.setOneHandedForTest(false) }
+        assertButton(portrait, "one-handed clipboard history")
+        instrumentation.runOnMainSync { portrait.setOneHandedForTest(false) }
     }
 
     private fun assertButton(ime: LatinIME, label: String) {
