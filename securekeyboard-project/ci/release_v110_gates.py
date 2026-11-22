@@ -19,7 +19,7 @@ ROWS = [
     [("a", 0.10), ("s", 0.20), ("d", 0.30), ("f", 0.40), ("g", 0.50),
      ("h", 0.60), ("j", 0.70), ("k", 0.80), ("l", 0.90)],
     [("shift", 0.075), ("z", 0.20), ("x", 0.30), ("c", 0.40), ("v", 0.50),
-     ("b", 0.60), ("n", 0.70), ("m", 0.80)],
+     ("b", 0.60), ("n", 0.70), ("m", 0.80), ("delete", 0.925)],
     [("space", 0.405)],
 ]
 SLANG = [
@@ -42,6 +42,7 @@ class Keys:
         self.top = 1600
         self.width = 1080
         self.height = 700
+        self.density = 420
 
     def locate(self) -> None:
         density = 420
@@ -55,11 +56,19 @@ class Keys:
         sm = re.search(r"(\d+)x(\d+)", size)
         if sm:
             screen_w, screen_h = int(sm.group(1)), int(sm.group(2))
+        self.density = density
         self.height = int(205.6 * density / 160)
         self.width = screen_w
         self.top = screen_h - self.height
         self.left = 0
         print(f"KEYS top={self.top} h={self.height} w={self.width}")
+
+    def big_button(self) -> str:
+        # The mic/Send key sits in the suggestion strip, on the right, above the letter keys.
+        strip = int(60 * self.density / 160)
+        x = self.width - int(52 * self.density / 160)
+        y = self.top - strip // 2
+        return f"input tap {x} {y}"
 
     def tap(self, name: str) -> str:
         gap = 0.03527 * self.height
@@ -144,17 +153,41 @@ def norm(text: str) -> str:
     return " ".join(text.replace(".", " ").split()).lower()
 
 
+def focus_field() -> None:
+    tap_desc("bench-field")
+    time.sleep(0.7)
+
+
 def send_case(mode: str, seed: str, expect: str) -> str:
     launch(mode, seed)
-    time.sleep(0.6)
+    focus_field()
+    # A draft already in the field stays the mic until a key is used. Type and delete
+    # one letter so the face becomes Send and the original text is unchanged.
+    sh(KEYS.tap("x") + "; sleep 0.15; " + KEYS.tap("delete") + "; sleep 0.3")
     if not tap_desc("Send"):
-        return f"{mode}: Send button missing, field={read_text()!r}"
+        sh(KEYS.big_button())
     time.sleep(0.6)
     got = read_text()
     print(f"SEND {mode} seed={seed!r} got={got!r}")
     if got != expect:
         return f"{mode}: got {got!r} want {expect!r}"
     return ""
+
+
+def calibrate_keys() -> None:
+    base = KEYS.top
+    for shift in (0, -50, 50, -100, 100, -150, 150):
+        KEYS.top = base + shift
+        launch("plain", "")
+        focus_field()
+        sh("logcat -c")
+        sh(KEYS.tap("q") + "; sleep 0.3")
+        got = read_text().lower()
+        print(f"CAL q shift={shift} got={got!r}")
+        if got.startswith("q"):
+            return
+    KEYS.top = base
+    print("CAL no shift received q; keeping the computed top")
 
 
 def wav_seconds(path: Path) -> float:
@@ -348,6 +381,7 @@ def main() -> int:
 
     failures: list[str] = []
     language_choice_survives_update(apk, failures)
+    calibrate_keys()
     for mode, seed, expect in (
         ("x-compose", "hello", "hello"),
         ("x-dm", "hey", ""),
@@ -369,18 +403,21 @@ def main() -> int:
     }
     for typed, expected in typos.items():
         launch("plain", "")
+        focus_field()
         type_word(typed, cancel_cap=True)
         got = norm(read_text())
         print(f"TYPO {typed} -> {got!r}")
         if got != expected:
             failures.append(f"{typed}: got {got!r} want {expected!r}")
     launch("plain", "")
+    focus_field()
     type_word("Gpod", cancel_cap=False)
     got = norm(read_text())
     print(f"TYPO Gpod -> {got!r}")
     if got != "good":
         failures.append(f"Gpod: got {got!r}")
     launch("plain", "")
+    focus_field()
     type_word("The keyboard tyies kke tgus maybe need to press button om device", cancel_cap=False)
     sentence = norm(read_text())
     print(f"SENTENCE {sentence!r}")
@@ -389,6 +426,7 @@ def main() -> int:
         failures.append(f"sentence: got {sentence!r}")
     # Exact "the" and "beat" must stay. trwfidic is the uncorrected non-word from the phone.
     launch("plain", "")
+    focus_field()
     type_word("I think we should leave early to beat the trwfidic", cancel_cap=False)
     traffic = norm(read_text())
     print(f"TRAFFIC {traffic!r}")
@@ -399,6 +437,7 @@ def main() -> int:
     changed = []
     for word in SLANG:
         launch("plain", "")
+        focus_field()
         type_word(word, cancel_cap=True)
         got = norm(read_text())
         if got != word:
@@ -441,45 +480,48 @@ def main() -> int:
             if not match:
                 match = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*content-desc="Voice input"', xml)
             if not match:
-                failures.append("mic button was not on screen")
+                # The IME window is often missing from the accessibility dump. Use the strip position.
+                parts = KEYS.big_button().split()
+                x, y = int(parts[-2]), int(parts[-1])
+                print(f"DICTATION mic from strip x={x} y={y}")
             else:
                 l, t, r, b = (int(match.group(i)) for i in range(1, 5))
                 x, y = (l + r) // 2, (t + b) // 2
-                # The clip is read at 1x only while the finger is down. Extra time covers
-                # the service starting, so the ending is recorded before the finger lifts.
-                seconds = max(75, wav_seconds(wav) + 15)
-                print(f"DICTATION hold={seconds}s reference_words={len(reference)}")
-                sh(f"input swipe {x} {y} {x} {y} {int(seconds * 1000)}", timeout=int(seconds + 30))
-                deadline = time.time() + 240
-                transcript = ""
-                stable = 0
-                while time.time() < deadline:
-                    time.sleep(3)
-                    now = read_text()
-                    if now == transcript and now:
-                        stable += 1
-                        if stable >= 3:
-                            break
-                    else:
-                        stable = 0
-                        transcript = now
-                print(f"DICTATION transcript={transcript!r}")
-                got_words = [w for w in re.split(r"[^A-Za-z0-9']+", transcript.lower()) if w]
-                hit = 0
-                cursor = 0
-                for word in reference:
-                    while cursor < len(got_words) and got_words[cursor] != word:
-                        cursor += 1
-                    if cursor < len(got_words) and got_words[cursor] == word:
-                        hit += 1
-                        cursor += 1
-                last = ["garden", "gate"]
-                garden = got_words.index("garden") if "garden" in got_words else -1
-                gate = got_words.index("gate") if "gate" in got_words else -1
-                ending = garden >= 0 and gate > garden
-                print(f"DICTATION recognized={hit} reference={len(reference)} ending_ok={ending} last={last}")
-                if not ending:
-                    failures.append(f"dictation truncated, transcript={transcript!r}")
+            # The clip is read at 1x only while the finger is down. Extra time covers
+            # the service starting, so the ending is recorded before the finger lifts.
+            seconds = max(75, wav_seconds(wav) + 15)
+            print(f"DICTATION hold={seconds}s reference_words={len(reference)}")
+            sh(f"input swipe {x} {y} {x} {y} {int(seconds * 1000)}", timeout=int(seconds + 30))
+            deadline = time.time() + 240
+            transcript = ""
+            stable = 0
+            while time.time() < deadline:
+                time.sleep(3)
+                now = read_text()
+                if now == transcript and now:
+                    stable += 1
+                    if stable >= 3:
+                        break
+                else:
+                    stable = 0
+                    transcript = now
+            print(f"DICTATION transcript={transcript!r}")
+            got_words = [w for w in re.split(r"[^A-Za-z0-9']+", transcript.lower()) if w]
+            hit = 0
+            cursor = 0
+            for word in reference:
+                while cursor < len(got_words) and got_words[cursor] != word:
+                    cursor += 1
+                if cursor < len(got_words) and got_words[cursor] == word:
+                    hit += 1
+                    cursor += 1
+            last = ["garden", "gate"]
+            garden = got_words.index("garden") if "garden" in got_words else -1
+            gate = got_words.index("gate") if "gate" in got_words else -1
+            ending = garden >= 0 and gate > garden
+            print(f"DICTATION recognized={hit} reference={len(reference)} ending_ok={ending} last={last}")
+            if not ending:
+                failures.append(f"dictation truncated, transcript={transcript!r}")
         sh(
             "rm -f /data/local/tmp/sk-dictation.wav "
             f"/data/user_de/0/{PKG}/files/sk-dictation.wav /data/user/0/{PKG}/files/sk-dictation.wav"
