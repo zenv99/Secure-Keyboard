@@ -134,8 +134,7 @@ class DictationSendPolicyTest {
         val options = EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         assertEquals("no-action-multiline", DictationSendPolicy.routeName(options, input, 0, false))
         val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
-        assertTrue(plan.first().isEnter)
-        assertTrue(plan.none { it.isEditorAction })
+        assertEquals(EditorInfo.IME_ACTION_SEND, plan.first().actionId)
         assertTrue(plan.any { it.isEnter })
         assertTrue(plan.none { it.isNewline })
         var text = "hello"
@@ -223,8 +222,7 @@ class DictationSendPolicyTest {
             assertEquals(DictationSendPolicy.SEND_DRAWABLE, DictationSendPolicy.drawableName(true))
             assertNotEquals(DictationSendPolicy.RETURN_DRAWABLE, DictationSendPolicy.drawableName(true))
             val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
-            assertTrue(plan.first().isEnter)
-            assertTrue(plan.none { it.isEditorAction })
+            assertEquals(EditorInfo.IME_ACTION_SEND, plan[0].actionId)
             assertFalse(plan.first().isNewline)
             val enter = plan.indexOfFirst { it.isEnter }
             val newline = plan.indexOfFirst { it.isNewline }
@@ -255,8 +253,8 @@ class DictationSendPolicyTest {
     @Test fun unspecifiedSingleLineIsStillSend() {
         val plan = DictationSendPolicy.sendPlan(EditorInfo.IME_ACTION_UNSPECIFIED, InputType.TYPE_CLASS_TEXT, 0, false)
         assertEquals(DictationSendPolicy.FACE_SEND, DictationSendPolicy.face(true))
-        assertTrue(plan.first().isEnter)
-        assertTrue(plan.none { it.isEditorAction })
+        assertEquals(EditorInfo.IME_ACTION_SEND, plan[0].actionId)
+        assertTrue(plan.any { it.isEnter })
         assertFalse(plan.any { it.isNewline })
     }
 
@@ -267,7 +265,8 @@ class DictationSendPolicyTest {
             0,
             false,
         )
-        assertTrue(plan.first().isEnter)
+        assertEquals(EditorInfo.IME_ACTION_SEND, plan[0].actionId)
+        assertTrue(plan.any { it.isEnter })
         assertTrue(plan.any { it.isNumpadEnter })
         assertTrue(plan.none { it.isNewline })
     }
@@ -318,12 +317,12 @@ class DictationSendPolicyTest {
             Row("SMS", EditorInfo.IME_ACTION_SEND, chat, "declared-send", EditorInfo.IME_ACTION_SEND),
             Row("X DM", EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "declared-send", EditorInfo.IME_ACTION_SEND),
             // No declared action. Shopee consumes Enter. X compose and reply, and a web textarea, turn Enter into a newline.
-            Row("Shopee", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", -android.view.KeyEvent.KEYCODE_ENTER),
-            Row("X compose", EditorInfo.IME_ACTION_UNSPECIFIED or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "no-action-multiline", -android.view.KeyEvent.KEYCODE_ENTER),
-            Row("X reply", EditorInfo.IME_ACTION_UNSPECIFIED or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "no-action-multiline", -android.view.KeyEvent.KEYCODE_ENTER),
-            Row("Grab", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", -android.view.KeyEvent.KEYCODE_ENTER),
-            Row("web textarea", EditorInfo.IME_ACTION_NONE or noEnter, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, "no-action-multiline", -android.view.KeyEvent.KEYCODE_ENTER),
-            Row("Gmail body", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", -android.view.KeyEvent.KEYCODE_ENTER),
+            Row("Shopee", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("X compose", EditorInfo.IME_ACTION_UNSPECIFIED or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("X reply", EditorInfo.IME_ACTION_UNSPECIFIED or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("Grab", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("web textarea", EditorInfo.IME_ACTION_NONE or noEnter, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("Gmail body", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
             Row("K-9 body", EditorInfo.IME_ACTION_DONE or noEnter, chat, "done-as-send", EditorInfo.IME_ACTION_SEND),
             Row("Chrome address", EditorInfo.IME_ACTION_GO, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, "go", EditorInfo.IME_ACTION_GO),
             Row("Firefox address", EditorInfo.IME_ACTION_GO, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, "go", EditorInfo.IME_ACTION_GO),
@@ -344,7 +343,7 @@ class DictationSendPolicyTest {
         val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         val options = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
         val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
-        assertTrue(plan.none { it.isEditorAction })
+        assertEquals(EditorInfo.IME_ACTION_SEND, plan.first().actionId)
         assertTrue(plan.none { it.isNewline })
         var text = "Your driver is arriving"
         var actions = 0
@@ -365,7 +364,7 @@ class DictationSendPolicyTest {
             commitNewline = { text += "\n"; true },
             restore = { snapshot -> text = snapshot.substringBefore('\u0001') },
         )
-        assertEquals(0, actions)
+        assertTrue(actions >= 1)
         assertEquals("Your driver is arriving", text)
         assertFalse(text.contains("\n"))
     }

@@ -88,9 +88,9 @@ class SendButtonTest {
                 assertTrue(ShadowInputMethodService.enterPresses >= 1)
                 assertEquals("hello", ShadowInputMethodService.text)
             } else {
-                // No declared action, so no editor action is invented. The enter key is
-                // sent. On this multiline field it only added a newline, so that newline is removed.
-                assertNull(ShadowInputMethodService.lastEditorAction)
+                // No declared action. Send is still offered. On this multiline field the
+                // enter key only added a newline, so that newline is removed.
+                assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
                 assertTrue(ShadowInputMethodService.enterPresses >= 1)
                 assertEquals("hello", ShadowInputMethodService.text)
             }
@@ -130,6 +130,7 @@ class SendButtonTest {
     @Test fun lostSelectionStillDoesNotLeaveANewline() {
         // No declared action. Enter is the only signal, and on this field it only adds a newline.
         val x = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        ShadowInputMethodService.editorActionHandled = false
         startField(x, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         type("hello")
         latinIME.onUpdateSelection(5, 5, -1, -1, -1, -1)
@@ -137,7 +138,7 @@ class SendButtonTest {
         latinIME.onSendKey()
         assertEquals("hello", ShadowInputMethodService.text)
         assertTrue(ShadowInputMethodService.enterPresses >= 1)
-        assertNull(ShadowInputMethodService.lastEditorAction)
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
         assertStillShown()
     }
 
@@ -252,13 +253,14 @@ class SendButtonTest {
         ShadowInputMethodService.text = message
         ShadowInputMethodService.selectionStart = message.length
         ShadowInputMethodService.selectionEnd = message.length
+        ShadowInputMethodService.editorActionHandled = false
         val options = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
         startField(options, chatInput(), message.length)
         assertEquals(true, LatinIME.voiceKeyIsSendForTest)
         latinIME.onSendKey()
         assertEquals(message, ShadowInputMethodService.text)
         assertTrue(ShadowInputMethodService.enterPresses >= 1)
-        assertNull(ShadowInputMethodService.lastEditorAction)
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
         assertStillShown()
     }
 

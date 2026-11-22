@@ -128,17 +128,16 @@ object DictationSendPolicy {
             addKeyFallbacks(steps, newline = false)
             return steps
         }
-        // No declared action. Grab's driver chat and X compose are this shape: multiline,
-        // IME_ACTION_NONE or UNSPECIFIED, and IME_FLAG_NO_ENTER_ACTION. The app's own Send
-        // button is not an IME action. performEditorAction(SEND) on that field falls through
-        // to Enter (BaseInputConnection sends KEYCODE_ENTER and returns true), which is how
-        // a tap left a newline. Do not invent an action. Deliver KEYCODE_ENTER with
-        // sendKeyEvent, never commitText("\n"). A newline-only result is restored in
-        // [executeSendPlan]. An app that consumes the key and clears the text (Shopee) stops.
+        // No declared action. Try Send, then the enter key. A field that only turns that
+        // into newlines (Grab, X compose) is restored in [executeSendPlan]. A field that
+        // consumes the key and clears the text (Shopee) stops. commitText("\n") is never used.
         if (!hasActionLabel && (
                 declared == EditorInfo.IME_ACTION_NONE || declared == EditorInfo.IME_ACTION_UNSPECIFIED
             )
         ) {
+            addAction(steps, EditorInfo.IME_ACTION_SEND)
+            addAction(steps, EditorInfo.IME_ACTION_GO)
+            addAction(steps, EditorInfo.IME_ACTION_SEARCH)
             addKeyFallbacks(steps, newline = false)
             return steps
         }
