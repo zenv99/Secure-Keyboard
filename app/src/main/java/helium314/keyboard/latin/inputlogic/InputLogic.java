@@ -1806,8 +1806,7 @@ public final class InputLogic {
             }
         ));
         // This line may cause the current thread to wait.
-        final SuggestedWords suggestedWords = holder.get(null,
-                Constants.GET_SUGGESTED_WORDS_TIMEOUT);
+        final SuggestedWords suggestedWords = holder.get(null, 1000L);
         if (suggestedWords != null) {
             // Prefer clipboard suggestions (if available and setting is enabled) over beginning of sentence predictions.
             if (!(suggestedWords.getInputStyle() == InputStyle.BEGINNING_OF_SENTENCE_PREDICTION
@@ -2456,15 +2455,43 @@ public final class InputLogic {
      * @param settingsValues the current value of the settings.
      * @param separator the separator that's causing the commit to happen.
      */
-    /** Our correction, unless a dictionary suggestion is a closer edit of the same typed word. */
-    private String nearerCorrection(final String typed, final String ours) {
-        final java.util.ArrayList<String> alternatives = new java.util.ArrayList<>();
-        final int n = Math.min(5, mSuggestedWords.getSize());
-        for (int i = 0; i < n; i++) {
-            final String word = mSuggestedWords.getInfo(i).getWord();
-            if (word != null && mDictionaryFacilitator.isValidSpellingWord(word)) alternatives.add(word);
+    private static boolean sameLetters(final String a, final String b) {
+        if (a == null || b == null) return false;
+        return helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(a)
+                .equalsIgnoreCase(helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(b));
+    }
+
+    /** All-caps only if the user typed all caps. Otherwise only a leading capital can remain. */
+    private static String capsMatchingTypedWord(final String typed, final String commit) {
+        if (typed == null || commit == null || commit.isEmpty()) return commit;
+        if ("i".equals(typed) && commit.equalsIgnoreCase("i")) return "I";
+        int typedLetters = 0;
+        int typedCaps = 0;
+        for (int i = 0; i < typed.length(); ) {
+            final int cp = typed.codePointAt(i);
+            if (Character.isLetter(cp)) {
+                typedLetters++;
+                if (Character.isUpperCase(cp)) typedCaps++;
+            }
+            i += Character.charCount(cp);
         }
-        return helium314.keyboard.latin.autocorrect.ProximityAutocorrect.prefer(typed, ours, alternatives);
+        if (typedLetters > 1 && typedCaps == typedLetters) return commit;
+        int commitLetters = 0;
+        int commitCaps = 0;
+        for (int i = 0; i < commit.length(); ) {
+            final int cp = commit.codePointAt(i);
+            if (Character.isLetter(cp)) {
+                commitLetters++;
+                if (Character.isUpperCase(cp)) commitCaps++;
+            }
+            i += Character.charCount(cp);
+        }
+        if (commitLetters <= 1 || commitCaps != commitLetters) return commit;
+        final String lower = commit.toLowerCase(java.util.Locale.ROOT);
+        if (typedLetters > 0 && Character.isUpperCase(typed.codePointAt(0)) && !lower.isEmpty()) {
+            return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+        }
+        return lower;
     }
 
     private void commitCurrentAutoCorrection(SettingsValues settingsValues, String separator, LatinIME.UIHandler handler) {
@@ -2485,32 +2512,27 @@ public final class InputLogic {
         mSpaceSlipReady = false;
         String typedWord = mWordComposer.getTypedWord();
         String stringToCommit = (autoCorrectionOrNull != null) ? autoCorrectionOrNull.getWord() : typedWord;
-        // A spelled word stays ("the" must not become "are", "beat" must not become "best").
-        // For a non-word, our dictionary correction wins over a nearer but rarer suggestion
-        // ("tgus" is "this", not "thus").
-        if (settingsValues.mAutoCorrectEnabled && typedWord != null && typedWord.length() > 0
-                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
-            final String fixed = nearerCorrection(typedWord, mDictionaryFacilitator.autocorrectTypedWord(typedWord));
-            if (fixed != null && !fixed.equals(typedWord)) {
-                stringToCommit = fixed;
-                autoCorrectionOrNull = new SuggestedWordInfo(fixed, "", SuggestedWordInfo.MAX_SCORE,
-                        SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
-                        SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
-                mWordComposer.setAutoCorrection(autoCorrectionOrNull);
-            }
-        }
+        stringToCommit = capsMatchingTypedWord(typedWord, stringToCommit);
+        // The dictionary suggestion stands. A real word, slang, and a brand stay as typed.
+        // "i" may become "I". Our own guess runs only when that suggestion left the typo unchanged.
         if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
-                && mDictionaryFacilitator.isValidSpellingWord(typedWord)
+                && (mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                    || mDictionaryFacilitator.isValidSpellingWord(typedWord))
                 && !helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
                     .isCaseApostropheOrAccentOnly(typedWord, stringToCommit)) {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
-        if (settingsValues.mAutoCorrectEnabled && typedWord != null && typedWord.equals(stringToCommit)) {
-            final String fixed = nearerCorrection(typedWord, mDictionaryFacilitator.autocorrectTypedWord(typedWord));
-            if (fixed != null && !fixed.equals(typedWord)) {
-                stringToCommit = fixed;
-                autoCorrectionOrNull = new SuggestedWordInfo(fixed, "", SuggestedWordInfo.MAX_SCORE,
+        final boolean suggestionCorrected = stringToCommit != null && typedWord != null
+                && !sameLetters(typedWord, stringToCommit);
+        if (settingsValues.mAutoCorrectEnabled && !suggestionCorrected && typedWord != null
+                && typedWord.length() > 1
+                && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
+            final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
+            if (fixed != null && !sameLetters(typedWord, fixed)) {
+                stringToCommit = capsMatchingTypedWord(typedWord, fixed);
+                autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
                         SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
                         SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
                 mWordComposer.setAutoCorrection(autoCorrectionOrNull);

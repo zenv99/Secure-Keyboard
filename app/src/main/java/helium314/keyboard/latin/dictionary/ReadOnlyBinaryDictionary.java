@@ -49,13 +49,21 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
             final SettingsValuesForSuggestion settingsValuesForSuggestion,
             final int sessionId, final float weightForLocale,
             final float[] inOutWeightOfLangModelVsSpatialModel) {
-        if (mLock.readLock().tryLock()) {
+        for (int attempt = 0; attempt < 8; attempt++) {
+            if (mLock.readLock().tryLock()) {
+                try {
+                    return mBinaryDictionary.getSuggestions(composedData, ngramContext,
+                            proximityInfoHandle, settingsValuesForSuggestion, sessionId,
+                            weightForLocale, inOutWeightOfLangModelVsSpatialModel);
+                } finally {
+                    mLock.readLock().unlock();
+                }
+            }
             try {
-                return mBinaryDictionary.getSuggestions(composedData, ngramContext,
-                        proximityInfoHandle, settingsValuesForSuggestion, sessionId,
-                        weightForLocale, inOutWeightOfLangModelVsSpatialModel);
-            } finally {
-                mLock.readLock().unlock();
+                Thread.sleep(20);
+            } catch (final InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return null;
             }
         }
         return null;

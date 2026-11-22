@@ -738,6 +738,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     override fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false
         if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+        if (word.lowercase() in BRANDS_KEPT_AS_TYPED) return true
         if (TextReplacements.expand(word) != null) return true
         if (dictionaryContains(Dictionary.TYPE_USER, word)) return true
         // Password, incognito, and no-personalized-learning fields do not consult learned history
@@ -807,6 +808,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
         // HACK: This threshold is being used when adding a capitalized entry in the User History dictionary.
         private const val CAPITALIZED_FORM_MAX_PROBABILITY_FOR_INSERT = 140
+        private val BRANDS_KEPT_AS_TYPED = setOf(
+            "shopee", "webull", "robinhood", "coinbase", "venmo", "grab", "revolut", "whatsapp",
+        )
 
         private fun createSubDict(
             dictType: String, context: Context, locale: Locale, dictFile: File?, dictNamePrefix: String

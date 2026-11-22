@@ -136,6 +136,13 @@ object DictationPipeline {
         return words.joinToString(" ")
     }
 
+    fun rms(pcm: ShortArray): Int {
+        if (pcm.isEmpty()) return 0
+        var sum = 0.0
+        for (sample in pcm) sum += sample.toDouble() * sample
+        return kotlin.math.sqrt(sum / pcm.size).toInt()
+    }
+
     fun voicedSeconds(pcm: ShortArray): Double {
         val threshold = activityThreshold(pcm)
         var loud = 0

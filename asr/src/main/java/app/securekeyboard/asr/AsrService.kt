@@ -131,7 +131,10 @@ class AsrService : Service() {
             injected = fromFile
             android.util.Log.i(
                 "SecureKeyboard.Dictate",
-                "clip=" + (clip?.absolutePath ?: "none") + " samples=" + (fromFile?.size ?: -1),
+                "recorder start injected=" + (fromFile != null)
+                    + " samples=" + (fromFile?.size ?: -1)
+                    + " rms=" + (if (fromFile != null) DictationPipeline.rms(fromFile) else -1)
+                    + " file=" + (clip?.absolutePath ?: "none"),
             )
             if (fromFile != null) {
                 record = null
@@ -209,6 +212,11 @@ class AsrService : Service() {
                 record?.release()
             }
             main.post { if (recorder === this) recorder = null }
+            android.util.Log.i(
+                "SecureKeyboard.Dictate",
+                "captured samples=" + captured.size + " rms=" + DictationPipeline.rms(captured)
+                    + " failed=" + failed + " cancelled=" + cancelled,
+            )
             when {
                 cancelled -> pending.fill(0)
                 failed -> reply(client, MSG_ERROR, code = ERR_AUDIO)
@@ -280,11 +288,21 @@ class AsrService : Service() {
                     try {
                         val engine = ensureWhisper()
                         val silent = pcm.all { it.toInt() == 0 }
+                        val level = DictationPipeline.rms(pcm)
                         // Energy VAD: drop leading and trailing silence, but keep a soft ending.
                         var speech = DictationPipeline.trimSilence(pcm)
                         if (speech == null && last && full != null && full.size > pcm.size) {
                             speech = DictationPipeline.trimSilence(full)
                         }
+                        if (speech == null && level > 300) {
+                            android.util.Log.i("SecureKeyboard.Dictate", "vad dropped audible audio rms=$level, using the buffer")
+                            speech = pcm
+                        }
+                        val segments = if (speech == null) 0 else DictationPipeline.speechSegments(speech).size
+                        android.util.Log.i(
+                            "SecureKeyboard.Dictate",
+                            "submit last=$last samples=${pcm.size} rms=$level speech=${speech?.size ?: 0} segments=$segments",
+                        )
                         if (silent) {
                             meta = "all-zero audio (mic blocked)"
                             reply(client, MSG_ERROR, code = ERR_SILENT)
@@ -308,8 +326,10 @@ class AsrService : Service() {
                             if (text.isBlank() && last && sessionText.isBlank()) reply(client, MSG_ERROR, code = ERR_NO_SPEECH)
                         }
                     } catch (e: AsrException) {
+                        android.util.Log.i("SecureKeyboard.Dictate", "stage failed last=$last ${e.javaClass.simpleName} ${e.message}")
                         if (last) reply(client, MSG_ERROR, code = e.code)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        android.util.Log.i("SecureKeyboard.Dictate", "stage failed last=$last ${e.javaClass.simpleName} ${e.message}")
                         // A mid-hold failure must not cancel the rest of the recording.
                         if (last) reply(client, MSG_ERROR, code = ERR_AUDIO)
                     }
@@ -406,7 +426,13 @@ class AsrService : Service() {
             val floats = FloatArray(SAMPLE_RATE * 3 / 10) + body
             body.fill(0f)
             val carry = DictationPipeline.carryPrompt(if (committed.isBlank()) prompt else committed)
-            var text = DictationPipeline.clean(engine.transcribe(floats, LANGUAGE, threads(), carry), seconds)
+            val raw = engine.transcribe(floats, LANGUAGE, threads(), carry)
+            android.util.Log.i(
+                "SecureKeyboard.Dictate",
+                "whisper input=" + floats.size + " seconds=" + String.format(java.util.Locale.US, "%.2f", seconds)
+                    + " raw=" + raw.take(120),
+            )
+            var text = DictationPipeline.clean(raw, seconds)
             floats.fill(0f)
             if (voicedEnough(trimmed) && DictationPipeline.wordCount(text) == 1 && text.trim().length == 1 &&
                 text.trim().lowercase() !in listOf("a", "i")) text = ""

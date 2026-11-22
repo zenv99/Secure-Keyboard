@@ -556,13 +556,16 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
 
         /** returns CapsMode.MANUAL, CapsMode.MANUAL_LOCKED, or CAPS_MODE_OFF */
         private fun getCapsModeForTyping(wordComposer: WordComposer, keyboard: Keyboard): CapsMode {
+            // All-caps only when the letters the user typed are uppercase.
+            // A shifted layout must not turn "kke" into "KKE".
+            if (wordComposer.size() > 1 && wordComposer.isAllUpperCase && !wordComposer.isResumed)
+                return CapsMode.MANUAL_LOCKED
             val capsMode = keyboard.mId.element.capsMode
-            if (capsMode == CapsMode.MANUAL || capsMode == CapsMode.MANUAL_LOCKED)
-                return capsMode
-            // we have some auto-mode which we ignore
-            // instead we determine mode from the typed word (that's how it was done for a long time, todo: maybe adjust if necessary?)
-            if (wordComposer.isAllUpperCase && !wordComposer.isResumed) return CapsMode.MANUAL_LOCKED
-            if (wordComposer.isOrWillBeOnlyFirstCharCapitalized) return CapsMode.MANUAL
+            if (wordComposer.isOrWillBeOnlyFirstCharCapitalized
+                || capsMode == CapsMode.AUTO
+                || capsMode == CapsMode.MANUAL
+                || capsMode == CapsMode.MANUAL_LOCKED
+            ) return CapsMode.MANUAL
             return CapsMode.OFF
         }
 
