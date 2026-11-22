@@ -215,7 +215,7 @@ jobs:
           force-avd-creation: false
           disable-animations: true
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
           script: bash securekeyboard-project/ci/emulator_smoke.sh
       - name: Upload emulator test report
         if: always()

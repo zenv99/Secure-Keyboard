@@ -293,16 +293,11 @@ ENGINE = {
 
 
 def inject_word(word: str) -> str:
-    launch("plain", "")
-    focus_field()
-    time.sleep(0.6)
+    sh("am force-stop app.securekeyboard.tapbench")
     sh("logcat -c")
-    sent = sh(
-        "am broadcast -a app.securekeyboard.keyboard.INJECT "
-        f"-n {PKG}/helium314.keyboard.latin.InjectProbeReceiver --es word {word}"
-    )
-    print("INJECT", sent.strip().replace("\n", " ")[:240])
-    time.sleep(1.4)
+    started = sh(f"am start -n {HOST} --es mode probe --es word {word}")
+    print("INJECT", started.strip().replace("\n", " ")[:180])
+    time.sleep(2.2)
     raw = exact(read_text())
     log = sh("logcat -d -s SecureKeyboard.Autocorrect:I")
     print(f"ENGINE {word} -> {raw!r}")
@@ -566,6 +561,7 @@ def set_confidence(value: str) -> None:
             f"sed -i 's#<float name=\"auto_correct_confidence\" value=\"[^\"]*\" />#{snippet}#' {pref}; "
             f"else sed -i 's#</map>#{snippet}</map>#' {pref}; fi"
         )
+    sh(f"ime enable {IME}; ime set {IME}")
     print("CONFIDENCE", sh(
         f"grep auto_correct_confidence /data/user_de/0/{PKG}/shared_prefs/{PKG}_preferences.xml "
         f"/data/user/0/{PKG}/shared_prefs/{PKG}_preferences.xml"
@@ -625,9 +621,10 @@ def enabled_subtypes() -> str:
 
 
 def open_languages() -> None:
+    sh(f"ime enable {IME}; ime set {IME}")
     sh("am force-stop app.securekeyboard.keyboard")
     sh("am start -n app.securekeyboard.keyboard/helium314.keyboard.settings.SettingsActivity -e start_destination languages")
-    time.sleep(2.5)
+    time.sleep(3.5)
 
 
 def toggle_language(query: str, desc: str) -> bool:
@@ -736,6 +733,8 @@ def main() -> int:
 
     failures: list[str] = []
     language_choice_survives_update(apk, failures)
+    if not load_layout():
+        failures.append("keyboard layout did not report a-z")
     for mode, seed, expect in (
         ("x-compose", "hello", "hello"),
         ("x-dm", "hey", ""),
@@ -752,9 +751,6 @@ def main() -> int:
     empty_field_shows_mic(failures)
     x_empty_shows_mic(failures)
     setup_checklist(failures)
-    layout_ready = load_layout()
-    if not layout_ready:
-        failures.append("keyboard layout did not report a-z")
     hold_on_send_appends(failures)
     print("ENGINE default")
     engine_words(failures, "default")

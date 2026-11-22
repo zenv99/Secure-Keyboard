@@ -77,8 +77,18 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
     public void forEachWord(final WordVisitor visitor) {
         int token = 0;
         do {
-            // lock per word, so closing the dictionary is never blocked for long
-            if (!mLock.readLock().tryLock()) return;
+            // A failed tryLock used to abandon the rest of the dictionary, so the
+            // autocorrect vocabulary was a short prefix and most typos never matched.
+            int spins = 0;
+            while (!mLock.readLock().tryLock()) {
+                if (++spins > 40) return;
+                try {
+                    Thread.sleep(25);
+                } catch (final InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
             final BinaryDictionary.GetNextWordPropertyResult result;
             try {
                 result = mBinaryDictionary.getNextWordProperty(token);

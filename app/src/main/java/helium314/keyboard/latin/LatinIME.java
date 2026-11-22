@@ -934,6 +934,7 @@ public class LatinIME extends InputMethodService implements
         // Mic when a read says the field is empty. Any text, including a draft already there, is Send.
         updateVoiceKeyMode();
         logAutocorrectState();
+        if (!restarting) mProbeWord = null;
         scheduleProbe(editorInfo);
         mHandler.post(this::logKeyLayout);
 
@@ -1469,7 +1470,7 @@ public class LatinIME extends InputMethodService implements
         final String word = probeWord(editorInfo);
         if (word == null || word.isEmpty() || word.equals(mProbeWord)) return;
         mProbeWord = word;
-        mHandler.post(() -> typeProbe(word));
+        mHandler.post(() -> injectProbeWord(word));
     }
 
     private static String probeWord(final EditorInfo editorInfo) {
@@ -1551,9 +1552,16 @@ public class LatinIME extends InputMethodService implements
 
     /** Screen center of every letter, plus shift, space, delete, and the mic/Send key. */
     public void logKeyLayout() {
+        logKeyLayout(0);
+    }
+
+    private void logKeyLayout(final int attempt) {
         final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
         final helium314.keyboard.keyboard.Keyboard keyboard = view == null ? null : view.getKeyboard();
-        if (view == null || keyboard == null || view.getWidth() <= 0) return;
+        if (view == null || keyboard == null || view.getWidth() <= 0) {
+            if (attempt < 12) mHandler.postDelayed(() -> logKeyLayout(attempt + 1), 100);
+            return;
+        }
         final int[] origin = new int[2];
         view.getLocationOnScreen(origin);
         for (final helium314.keyboard.keyboard.Key key : keyboard.getSortedKeys()) {

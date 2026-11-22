@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the emulator: installs the debug keyboard, makes it the active keyboard, runs the smoke tests.
 set -euo pipefail
-# Pixel 7 class. A 320-wide cached image makes every letter tap miss.
-adb shell wm size 1080x2400
-adb shell wm density 420
-sleep 1
 echo "DISPLAY $(adb shell wm size) $(adb shell wm density)"
 PKG=app.securekeyboard.keyboard.debug
 # A cached emulator image can still have the release package. Its provider

@@ -2456,6 +2456,17 @@ public final class InputLogic {
      * @param settingsValues the current value of the settings.
      * @param separator the separator that's causing the commit to happen.
      */
+    /** Our correction, unless a dictionary suggestion is a closer edit of the same typed word. */
+    private String nearerCorrection(final String typed, final String ours) {
+        final java.util.ArrayList<String> alternatives = new java.util.ArrayList<>();
+        final int n = Math.min(5, mSuggestedWords.getSize());
+        for (int i = 0; i < n; i++) {
+            final String word = mSuggestedWords.getInfo(i).getWord();
+            if (word != null && mDictionaryFacilitator.isValidSpellingWord(word)) alternatives.add(word);
+        }
+        return helium314.keyboard.latin.autocorrect.ProximityAutocorrect.prefer(typed, ours, alternatives);
+    }
+
     private void commitCurrentAutoCorrection(SettingsValues settingsValues, String separator, LatinIME.UIHandler handler) {
         // Complete any pending suggestions query first
         if (handler.hasPendingUpdateSuggestions() && !mSpaceSlipReady) {
@@ -2479,7 +2490,7 @@ public final class InputLogic {
         // ("tgus" is "this", not "thus").
         if (settingsValues.mAutoCorrectEnabled && typedWord != null && typedWord.length() > 0
                 && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
-            final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
+            final String fixed = nearerCorrection(typedWord, mDictionaryFacilitator.autocorrectTypedWord(typedWord));
             if (fixed != null && !fixed.equals(typedWord)) {
                 stringToCommit = fixed;
                 autoCorrectionOrNull = new SuggestedWordInfo(fixed, "", SuggestedWordInfo.MAX_SCORE,
@@ -2496,7 +2507,7 @@ public final class InputLogic {
             autoCorrectionOrNull = null;
         }
         if (settingsValues.mAutoCorrectEnabled && typedWord != null && typedWord.equals(stringToCommit)) {
-            final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
+            final String fixed = nearerCorrection(typedWord, mDictionaryFacilitator.autocorrectTypedWord(typedWord));
             if (fixed != null && !fixed.equals(typedWord)) {
                 stringToCommit = fixed;
                 autoCorrectionOrNull = new SuggestedWordInfo(fixed, "", SuggestedWordInfo.MAX_SCORE,

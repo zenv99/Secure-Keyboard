@@ -171,7 +171,11 @@ object ProximityAutocorrect {
         // Both spellings are real words. Only a strong previous word may switch them.
         // AOSP ranks candidates with the previous word's bigram; this is that idea on a closed set.
         contextRewrite(typedLetters, previous)?.let { return applyCase(typed, it, sentenceStart) }
-        if (isExactVocabularyWord(typed, words, distance)) {
+        val exactHit = words.exact(typedLetters)
+        // "om" is in the dictionary and "on" is the word people mean. A common
+        // two-letter word (probability at or above 160) still stays.
+        val rareDigram = typedLetters.length == 2 && (exactHit == null || exactHit.second < 160)
+        if (!rareDigram && isExactVocabularyWord(typed, words, distance)) {
             if (sentenceStart && typed.first().isLowerCase()) {
                 return applyCase(typed, typed, true)
             }
@@ -644,6 +648,32 @@ object ProximityAutocorrect {
      * so a shifted typo ("xoredrt" / "correct") is not forced into a bad column-by-column match.
      * Returns a value greater than [limit] when every alignment exceeds it.
      */
+    /**
+     * The custom correction and the dictionary's own suggestions. The closer edit wins,
+     * so a native "else" is not replaced by a farther custom "sense".
+     */
+    @JvmStatic
+    fun prefer(typed: String, ours: String?, alternatives: List<String>): String? {
+        fun cost(candidate: String): Float = alignmentCost(
+            AutocorrectPolicy.lettersOf(typed),
+            AutocorrectPolicy.lettersOf(candidate),
+            KeyGeometry::qwertyDistance,
+            20f,
+        )
+        var best = ours
+        var bestCost = if (ours == null) INF else cost(ours)
+        for (alternative in alternatives) {
+            if (AutocorrectPolicy.lettersOf(alternative)
+                    .equals(AutocorrectPolicy.lettersOf(typed), ignoreCase = true)) continue
+            val next = cost(alternative)
+            if (best == null || next + 0.05f < bestCost) {
+                best = alternative
+                bestCost = next
+            }
+        }
+        return best
+    }
+
     fun alignmentCost(
         typed: String,
         target: String,
