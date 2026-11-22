@@ -3,7 +3,7 @@ name: Secure Keyboard quality gates
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421']
+    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421', 'cursor/ime-show-hotfix-7421']
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
@@ -108,12 +108,11 @@ jobs:
             export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
             export SK_KEYSTORE_PASSWORD="$PW"
             export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-            # Published v1.0.7 is versionCode 4459. Stay above it.
-            if [ "$SK_VERSION_CODE" -le 4459 ]; then
-              export SK_VERSION_CODE=4460
+            # Published v1.0.8 is versionCode 4479. Stay above it. Do not publish from this branch.
+            if [ "$SK_VERSION_CODE" -le 4479 ]; then
+              export SK_VERSION_CODE=4480
             fi
-            # New release. Do not replace v1.0.7 or any older release.
-            export SK_VERSION_NAME="1.0.8"
+            export SK_VERSION_NAME="1.0.9"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -263,14 +262,33 @@ jobs:
           export GH_REPO="$GITHUB_REPOSITORY"
           cp apk/*.apk release/SecureKeyboard.apk
           VERSION_NAME="$(tr -d '[:space:]' < buildinfo/version_name || true)"
-          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ]; then
+          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ] || [ "$VERSION_NAME" = "1.0.9" ]; then
             TAG="v${VERSION_NAME}"
           else
             TAG="v1.0.${GITHUB_RUN_NUMBER}"
           fi
           cp release/SecureKeyboard.apk "release/SecureKeyboard-${TAG}.apk"
           (cd release && sha256sum "SecureKeyboard-${TAG}.apk" > SHA256SUMS.txt)
-          if [ "$TAG" = "v1.0.8" ]; then
+          if [ "$TAG" = "v1.0.9" ]; then
+            cat > release/notes.md <<EOF
+          Secure Keyboard v1.0.9 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
+
+          What changed
+          - The keyboard opens and closes the way it did in v1.0.7. It no longer asks to be shown after another app hides it.
+
+          Limits
+          - WhatsApp's own voice-note button hides the keyboard. It stays hidden until you tap the text field.
+          - X's Post button, and Send in Gmail, K-9, and a web form, are buttons in those apps.
+
+          License
+          Secure Keyboard is free software under the GNU General Public License v3.0. It is a modified version of HeliBoard (copyright Helium314 and contributors), which is based on OpenBoard and the Android Open Source Keyboard (Apache License 2.0).
+
+          Signing certificate SHA-256
+          33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4
+
+          Install: download SecureKeyboard-v1.0.9.apk, then enable Secure Keyboard in Settings > System > Keyboard. Check the file against SHA256SUMS.txt before installing.
+          EOF
+          elif [ "$TAG" = "v1.0.8" ]; then
             cat > release/notes.md <<EOF
           Secure Keyboard v1.0.8 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
 
@@ -479,7 +497,7 @@ jobs:
             exit 0
           fi
           # v1.0.6 is a full release. Older tags stay as they are and are never replaced.
-          if [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
+          if [ "$TAG" = "v1.0.9" ] || [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
             gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
               --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
           else
