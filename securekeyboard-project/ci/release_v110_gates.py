@@ -13,14 +13,19 @@ PKG = "app.securekeyboard.keyboard"
 IME = "app.securekeyboard.keyboard/helium314.keyboard.latin.LatinIME"
 HOST = "app.securekeyboard.tapbench/.BenchActivity"
 CERT = "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4"
+def _key_x(index: float, count: float) -> float:
+    # The keyboard keeps 8% padding on each side. Centers are inside that area.
+    pad = 0.08
+    return pad + ((index + 0.5) / count) * (1 - 2 * pad)
+
+
 ROWS = [
-    [("q", 0.05), ("w", 0.15), ("e", 0.25), ("r", 0.35), ("t", 0.45),
-     ("y", 0.55), ("u", 0.65), ("i", 0.75), ("o", 0.85), ("p", 0.95)],
-    [("a", 0.10), ("s", 0.20), ("d", 0.30), ("f", 0.40), ("g", 0.50),
-     ("h", 0.60), ("j", 0.70), ("k", 0.80), ("l", 0.90)],
-    [("shift", 0.075), ("z", 0.20), ("x", 0.30), ("c", 0.40), ("v", 0.50),
-     ("b", 0.60), ("n", 0.70), ("m", 0.80), ("delete", 0.925)],
-    [("space", 0.405)],
+    [(ch, _key_x(i, 10)) for i, ch in enumerate("qwertyuiop")],
+    [(ch, _key_x(i + 0.5, 10)) for i, ch in enumerate("asdfghjkl")],
+    [("shift", 0.09), ("z", _key_x(1.5, 10)), ("x", _key_x(2.5, 10)),
+     ("c", _key_x(3.5, 10)), ("v", _key_x(4.5, 10)), ("b", _key_x(5.5, 10)),
+     ("n", _key_x(6.5, 10)), ("m", _key_x(7.5, 10)), ("delete", 0.91)],
+    [("space", 0.42)],
 ]
 SLANG = [
     "lol", "lmao", "lmfao", "rofl", "omg", "omw", "brb", "btw", "imo", "imho",
@@ -193,7 +198,7 @@ def button_face() -> str:
 
 def calibrate_keys() -> None:
     base = KEYS.top
-    for shift in (0, -50, 50, -100, 100, -150, 150):
+    for shift in (0, 25, -25, 50, -50, 75, -75, 100, -100, 125, -125):
         KEYS.top = base + shift
         launch("plain", "")
         focus_field()
@@ -443,6 +448,8 @@ def open_languages() -> None:
 def toggle_language(query: str, desc: str) -> bool:
     open_languages()
     if not tap_desc("Search"):
+        sh("uiautomator dump /sdcard/ui.xml")
+        print(sh("cat /sdcard/ui.xml")[:1500])
         return False
     time.sleep(0.4)
     sh(f"input text {query}")

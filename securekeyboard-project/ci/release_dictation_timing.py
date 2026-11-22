@@ -94,10 +94,22 @@ def one_run(seconds: int, cold: bool) -> str:
     sh("logcat -c")
     sh("am start -n app.securekeyboard.tapbench/.BenchActivity --es mode plain --ez clear true")
     time.sleep(2.5 if cold else 1.2)
+    sh("uiautomator dump /sdcard/ui.xml >/dev/null")
+    xml = sh("cat /sdcard/ui.xml")
+    import re
+    field = re.search(r'content-desc="bench-field"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+    if field:
+        l, t, r, b = (int(field.group(i)) for i in range(1, 5))
+        sh(f"input tap {(l + r) // 2} {(t + b) // 2}")
+        time.sleep(0.6)
     x, y = big_button()
-    sh(f"input swipe {x} {y} {x} {y} {int((seconds + 3) * 1000)}", timeout=seconds + 30)
-    time.sleep(8)
-    log = sh("logcat -d -s SecureKeyboard.Dictate:I")
+    sh(f"input swipe {x} {y} {x} {y} {int((seconds + 3) * 1000)}", timeout=seconds + 40)
+    log = ""
+    for _ in range(12):
+        time.sleep(5)
+        log = sh("logcat -d -s SecureKeyboard.Dictate:I")
+        if "release-to-text" in log:
+            break
     line = ""
     for row in log.splitlines():
         if "release-to-text" in row or "hold_decode" in row or "load=" in row:
