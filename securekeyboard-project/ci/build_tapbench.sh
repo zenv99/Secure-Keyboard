@@ -19,7 +19,9 @@ mkdir -p apk/classes
 # d8 writes classes.dex
 cp classes.dex apk/classes.dex 2>/dev/null || cp "$OUT/classes.dex" apk/classes.dex
 cd apk
-zip -q -r "$OUT/tapbench.apk" .
+# resources.arsc must stay uncompressed and 4-byte aligned on Android 11+.
+zip -q -r -n .arsc "$OUT/unaligned.apk" .
+"$BT/zipalign" -f -p 4 "$OUT/unaligned.apk" "$OUT/tapbench.apk"
 "$BT/apksigner" sign --ks "$OUT/debug.keystore" --ks-pass pass:android --key-pass pass:android \
   --ks-key-alias androiddebugkey "$OUT/tapbench.apk" 2>/dev/null || {
   keytool -genkeypair -keystore "$OUT/debug.keystore" -storepass android -keypass android \

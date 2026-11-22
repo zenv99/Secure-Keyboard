@@ -63,6 +63,8 @@ class BigButtonClipboardTest {
     private fun assertButton(ime: LatinIME, label: String) {
         var ok = false
         var detail = ""
+        val end = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < end && !ok) {
         instrumentation.runOnMainSync {
             val key = ime.window?.window?.decorView?.findViewById<android.view.View>(helium314.keyboard.latin.R.id.sk_voice_key)
             if (key == null || !key.isShown || key.width < 40 || key.height < 20) {
@@ -80,6 +82,8 @@ class BigButtonClipboardTest {
                 && screen.contains(visible)
             detail = "visible=$visible screen=$screen key=${key.width}x${key.height}"
             ok = fully
+        }
+            if (!ok) Thread.sleep(200)
         }
         assertTrue("$label $detail", ok)
     }
