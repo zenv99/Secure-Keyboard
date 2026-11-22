@@ -19,6 +19,10 @@ object DictationPipeline {
     /** Overlap kept when a hold crosses a whisper window, so a word on the cut is in both clips. */
     const val OVERLAP_SAMPLES = SAMPLE_RATE
     const val MAX_CHUNK_SECONDS = 28
+    /** A hold must keep recording at least this long, including pauses. The service allows longer. */
+    const val MIN_HOLD_SECONDS = 120
+    /** A gap this long is a pause between phrases, not the end of the hold. */
+    const val PAUSE_SPLIT_SAMPLES = SAMPLE_RATE * 350 / 1000
     const val WINDOW_SAMPLES = SAMPLE_RATE * 25
     /** At or under this length one whisper pass sees the whole clip (the model window is 30 s). */
     const val SINGLE_PASS_MAX_SAMPLES = SAMPLE_RATE * 29
@@ -150,6 +154,40 @@ object DictationPipeline {
         val from = maxOf(0, first - leadSamples)
         val to = min(pcm.size, last + trailSamples)
         return pcm.copyOfRange(from, to)
+    }
+
+    /**
+     * Phrases separated by a pause. Whisper ends a no-timestamp decode at the first
+     * pause and then skips the rest of that window, so each phrase is transcribed
+     * on its own. The ranges include a little audio before and after the voice.
+     */
+    fun speechSegments(pcm: ShortArray, gapSamples: Int = PAUSE_SPLIT_SAMPLES): List<IntRange> {
+        if (pcm.isEmpty()) return emptyList()
+        val loudAt = ArrayList<Int>()
+        var i = 0
+        while (i + VAD_WINDOW <= pcm.size) {
+            if (loudWindow(pcm, i)) loudAt.add(i)
+            i += VAD_WINDOW
+        }
+        if (loudAt.isEmpty()) return emptyList()
+        val ranges = ArrayList<IntRange>()
+        var start = loudAt[0]
+        var prev = loudAt[0]
+        for (at in loudAt) {
+            if (at - (prev + VAD_WINDOW) > gapSamples) {
+                ranges.add(padded(pcm.size, start, prev + VAD_WINDOW))
+                start = at
+            }
+            prev = at
+        }
+        ranges.add(padded(pcm.size, start, prev + VAD_WINDOW))
+        return ranges
+    }
+
+    private fun padded(length: Int, from: Int, to: Int): IntRange {
+        val start = maxOf(0, from - TRIM_LEAD_SAMPLES)
+        val end = min(length, to + TRIM_TRAIL_SAMPLES)
+        return start until end
     }
 
     /**

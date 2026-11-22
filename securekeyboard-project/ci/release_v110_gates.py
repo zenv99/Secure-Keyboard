@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+PKG = "app.securekeyboard.keyboard"
 IME = "app.securekeyboard.keyboard/helium314.keyboard.latin.LatinIME"
 HOST = "app.securekeyboard.tapbench/.BenchActivity"
 CERT = "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4"
@@ -156,6 +157,82 @@ def send_case(mode: str, seed: str, expect: str) -> str:
     return ""
 
 
+def wav_seconds(path: Path) -> float:
+    import wave
+    with wave.open(str(path), "rb") as handle:
+        return handle.getnframes() / handle.getframerate()
+
+
+def build_speech_clip() -> tuple[list[str], Path]:
+    import shutil
+    import wave
+    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not espeak:
+        subprocess.check_call(["sudo", "apt-get", "update", "-qq"])
+        subprocess.check_call(["sudo", "apt-get", "install", "-y", "espeak-ng"])
+        espeak = shutil.which("espeak-ng") or "espeak-ng"
+    body = [
+        "the cat sat on the mat",
+        "please remember this spoken sentence",
+        "a short pause is still part of the message",
+    ]
+    final = "the final words are garden gate"
+    spoken = []
+    pieces: list[bytes] = []
+    silence = b"\x00\x00" * int(16000 * 1.5)
+    raw = Path("/tmp/sk-espeak.wav")
+    while True:
+        cycle = body if spoken else body
+        # Repeat the body until the clip is in the 60 to 90 second range, then say the ending once.
+        if sum(len(p) for p in pieces) / 2 / 16000 >= 62:
+            cycle = [final]
+        for sentence in cycle:
+            subprocess.check_call([espeak, "-s", "120", "-w", str(raw), sentence])
+            pieces.append(to_pcm16_mono_16k(raw))
+            pieces.append(silence)
+            spoken.append(sentence)
+        if cycle == [final]:
+            break
+    pcm = b"".join(pieces)
+    out = Path("/tmp/sk-dictation.wav")
+    with wave.open(str(out), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(pcm)
+    reference = " ".join(spoken).split()
+    print(f"DICTATION clip_seconds={wav_seconds(out):.1f} reference={' '.join(reference)}")
+    return reference, out
+
+
+def to_pcm16_mono_16k(path: Path) -> bytes:
+    import wave
+    with wave.open(str(path), "rb") as handle:
+        channels = handle.getnchannels()
+        width = handle.getsampwidth()
+        rate = handle.getframerate()
+        frames = handle.readframes(handle.getnframes())
+    if width != 2:
+        raise RuntimeError(f"espeak wav is {width * 8}-bit")
+    import array
+    samples = array.array("h")
+    samples.frombytes(frames)
+    if channels == 2:
+        samples = array.array("h", (samples[i] for i in range(0, len(samples), 2)))
+    if rate == 16000:
+        return samples.tobytes()
+    out = array.array("h")
+    step = rate / 16000
+    pos = 0.0
+    while int(pos) < len(samples) - 1:
+        i = int(pos)
+        frac = pos - i
+        value = int(samples[i] * (1 - frac) + samples[i + 1] * frac)
+        out.append(max(-32768, min(32767, value)))
+        pos += step
+    return out.tobytes()
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: release_v110_gates.py RELEASE.apk", file=sys.stderr)
@@ -232,6 +309,84 @@ def main() -> int:
     print(f"SLANG n={len(SLANG)} changed={len(changed)} {' '.join(changed[:8])}")
     if changed:
         failures.append(f"slang changed: {changed[:8]}")
+
+    try:
+        reference, wav = build_speech_clip()
+    except Exception as exc:
+        failures.append(f"could not build the speech clip: {exc}")
+        reference, wav = [], None
+    if wav is not None:
+        subprocess.check_call(["adb", "push", str(wav), "/data/local/tmp/sk-dictation.wav"])
+        sh("chmod 644 /data/local/tmp/sk-dictation.wav")
+        # The app cannot read /data/local/tmp under SELinux. Copy into its own files dir.
+        subprocess.call(["adb", "root"])
+        subprocess.call(["adb", "wait-for-device"])
+        time.sleep(2)
+        for root in (f"/data/user_de/0/{PKG}", f"/data/user/0/{PKG}"):
+            files = f"{root}/files"
+            copied = sh(
+                f"mkdir -p {files} && cp /data/local/tmp/sk-dictation.wav {files}/sk-dictation.wav && "
+                f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
+                f"chown $uid:$gid {files}/sk-dictation.wav && "
+                f"(chcon --reference={files} {files}/sk-dictation.wav || restorecon {files}/sk-dictation.wav || true) && "
+                f"ls -lZ {files}/sk-dictation.wav"
+            )
+            print(copied.strip())
+        launch("plain", "")
+        time.sleep(0.8)
+        if not tap_desc("bench-field"):
+            failures.append("dictation field was not on screen")
+        else:
+            time.sleep(1.2)
+            sh("uiautomator dump /sdcard/ui.xml")
+            xml = sh("cat /sdcard/ui.xml")
+            match = re.search(r'content-desc="Voice input"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+            if not match:
+                match = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*content-desc="Voice input"', xml)
+            if not match:
+                failures.append("mic button was not on screen")
+            else:
+                l, t, r, b = (int(match.group(i)) for i in range(1, 5))
+                x, y = (l + r) // 2, (t + b) // 2
+                # The clip is read at 1x only while the finger is down. Extra time covers
+                # the service starting, so the ending is recorded before the finger lifts.
+                seconds = max(75, wav_seconds(wav) + 15)
+                print(f"DICTATION hold={seconds}s reference_words={len(reference)}")
+                sh(f"input swipe {x} {y} {x} {y} {int(seconds * 1000)}", timeout=int(seconds + 30))
+                deadline = time.time() + 240
+                transcript = ""
+                stable = 0
+                while time.time() < deadline:
+                    time.sleep(3)
+                    now = read_text()
+                    if now == transcript and now:
+                        stable += 1
+                        if stable >= 3:
+                            break
+                    else:
+                        stable = 0
+                        transcript = now
+                print(f"DICTATION transcript={transcript!r}")
+                got_words = [w for w in re.split(r"[^A-Za-z0-9']+", transcript.lower()) if w]
+                hit = 0
+                cursor = 0
+                for word in reference:
+                    while cursor < len(got_words) and got_words[cursor] != word:
+                        cursor += 1
+                    if cursor < len(got_words) and got_words[cursor] == word:
+                        hit += 1
+                        cursor += 1
+                last = ["garden", "gate"]
+                garden = got_words.index("garden") if "garden" in got_words else -1
+                gate = got_words.index("gate") if "gate" in got_words else -1
+                ending = garden >= 0 and gate > garden
+                print(f"DICTATION recognized={hit} reference={len(reference)} ending_ok={ending} last={last}")
+                if not ending:
+                    failures.append(f"dictation truncated, transcript={transcript!r}")
+        sh(
+            "rm -f /data/local/tmp/sk-dictation.wav "
+            f"/data/user_de/0/{PKG}/files/sk-dictation.wav /data/user/0/{PKG}/files/sk-dictation.wav"
+        )
 
     if failures:
         print("V110_FAIL")

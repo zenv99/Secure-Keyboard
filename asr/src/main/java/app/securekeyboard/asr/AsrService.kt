@@ -99,22 +99,40 @@ class AsrService : Service() {
     }
 
     private inner class Recorder(private val client: Messenger) {
-        private val record: AudioRecord
+        private val record: AudioRecord?
+        private val injected: ShortArray?
         @Volatile private var running = true
         @Volatile private var cancelled = false
         // Worker thread only. Previous windows of this hold, used as a short prompt. Never logged.
         private var sessionText = ""
 
         init {
-            val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            if (minBuffer <= 0) throw IllegalStateException()
-            record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 4
-            )
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                record.release()
-                throw IllegalStateException()
+            val clip = listOf(
+                java.io.File(this@AsrService.filesDir, "sk-dictation.wav"),
+                java.io.File("/data/local/tmp/sk-dictation.wav"),
+            ).firstOrNull { it.isFile && it.canRead() }
+            val fromFile = if (clip != null) {
+                try {
+                    DictationPipeline.readWavPcm16Mono(clip.readBytes())
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            injected = fromFile
+            if (fromFile != null) {
+                record = null
+            } else {
+                val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                if (minBuffer <= 0) throw IllegalStateException()
+                val opened = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 4
+                )
+                if (opened.state != AudioRecord.STATE_INITIALIZED) {
+                    opened.release()
+                    throw IllegalStateException()
+                }
+                record = opened
             }
         }
 
@@ -131,11 +149,14 @@ class AsrService : Service() {
             val capture = PcmCapture(SAMPLE_RATE * MAX_CHUNK_SECONDS)
             var total = 0L
             var failed = false
+            val file = injected
             try {
-                record.startRecording()
-                reply(client, MSG_STARTED) // the microphone is really open now: the user may speak
-                while (running && !failed) {
-                    val read = record.read(chunk, 0, chunk.size)
+                if (file == null) record?.startRecording()
+                reply(client, MSG_STARTED) // capture has really begun: the user may speak
+                if (file != null) {
+                    failed = readInjected(file, chunk, capture)
+                } else while (running && !failed) {
+                    val read = record!!.read(chunk, 0, chunk.size)
                     if (read < 0) { failed = true; break }
                     if (read == 0) continue
                     capture.append(chunk, read)?.let { submit(it, last = false) }
@@ -144,10 +165,11 @@ class AsrService : Service() {
                 }
                 // Finger is up, but AudioRecord.stop() discards samples the HAL already captured,
                 // and the last syllable is often still arriving. Keep the mic for the tail only.
-                if (!cancelled && !failed) {
+                // A test clip already included its own tail inside readInjected.
+                if (file == null && !cancelled && !failed) {
                     val deadline = System.nanoTime() + DictationPipeline.TAIL_NS
                     while (!cancelled && System.nanoTime() < deadline) {
-                        val read = record.read(chunk, 0, chunk.size)
+                        val read = record!!.read(chunk, 0, chunk.size)
                         if (read < 0) break // keep what we already have
                         if (read == 0) continue
                         capture.append(chunk, read)?.let { submit(it, last = false) }
@@ -156,8 +178,8 @@ class AsrService : Service() {
             } catch (_: Exception) {
                 failed = true
             } finally {
-                try { record.stop() } catch (_: Exception) { }
-                record.release()
+                try { record?.stop() } catch (_: Exception) { }
+                record?.release()
             }
             main.post { if (recorder === this) recorder = null }
             when {
@@ -166,6 +188,35 @@ class AsrService : Service() {
                 else -> submit(capture.snapshot(), last = true)
             }
             capture.wipe()
+        }
+
+        /** Reads a test clip at 100 ms per step, and only while the button is still held. */
+        private fun readInjected(file: ShortArray, chunk: ShortArray, capture: PcmCapture): Boolean {
+            var index = 0
+            var total = 0L
+            while (running) {
+                if (index >= file.size) {
+                    try { Thread.sleep(100) } catch (_: InterruptedException) { }
+                    continue
+                }
+                val n = minOf(chunk.size, file.size - index)
+                file.copyInto(chunk, 0, index, index + n)
+                index += n
+                capture.append(chunk, n)?.let { submit(it, last = false) }
+                total += n
+                if (total > SAMPLE_RATE.toLong() * MAX_HOLD_SECONDS) running = false
+                try { Thread.sleep(100) } catch (_: InterruptedException) { }
+            }
+            if (!cancelled) {
+                val tailEnd = minOf(file.size, index + DictationPipeline.TAIL_SAMPLES)
+                while (index < tailEnd) {
+                    val n = minOf(chunk.size, tailEnd - index)
+                    file.copyInto(chunk, 0, index, index + n)
+                    index += n
+                    capture.append(chunk, n)?.let { submit(it, last = false) }
+                }
+            }
+            return false
         }
 
         private fun submit(pcm: ShortArray, last: Boolean) {
@@ -229,7 +280,25 @@ class AsrService : Service() {
      * One whisper pass when the clip fits in the 30 s window. Longer audio is overlapping
      * windows with the previous text as a short prompt, then joined in order.
      */
-    private fun transcribeSpeech(engine: WhisperBridge, speech: ShortArray, prompt: String): String {
+    private fun transcribeSpeech(engine: WhisperBridge, speech: ShortArray, prompt: String, split: Boolean = true): String {
+        if (split) {
+            val phrases = DictationPipeline.speechSegments(speech)
+            if (phrases.size > 1) {
+                var joined = ""
+                for (phrase in phrases) {
+                    val piece = speech.copyOfRange(phrase.first, phrase.last + 1)
+                    if (piece.size < MIN_SAMPLES) continue
+                    val part = transcribeSpeech(
+                        engine, piece,
+                        DictationPipeline.carryPrompt(if (joined.isBlank()) prompt else joined),
+                        split = false,
+                    )
+                    if (part.isNotBlank()) joined = DictationPipeline.joinChunk(joined, part)
+                    piece.fill(0)
+                }
+                return joined
+            }
+        }
         val ranges = if (speech.size <= DictationPipeline.SINGLE_PASS_MAX_SAMPLES) listOf(0 until speech.size)
             else DictationPipeline.windows(speech.size)
         var text = transcribeRanges(engine, speech, ranges, prompt)
@@ -348,7 +417,7 @@ class AsrService : Service() {
 
         private const val SAMPLE_RATE = DictationPipeline.SAMPLE_RATE
         private const val MAX_CHUNK_SECONDS = DictationPipeline.MAX_CHUNK_SECONDS
-        private const val MAX_HOLD_SECONDS = 300
+        private const val MAX_HOLD_SECONDS = 300 // longer than DictationPipeline.MIN_HOLD_SECONDS
         private const val MIN_SAMPLES = SAMPLE_RATE / 4 // ignore accidental taps under 250 ms
         private const val IDLE_UNLOAD_MS = 600_000L
         private const val LANGUAGE = "en"

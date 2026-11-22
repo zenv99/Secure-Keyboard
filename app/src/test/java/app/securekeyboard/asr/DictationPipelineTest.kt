@@ -131,6 +131,49 @@ class DictationPipelineTest {
         assertEquals("hello", DictationPipeline.clean("[BLANK_AUDIO] hello (noise)", 2.0))
     }
 
+    @Test fun aTwoMinuteHoldWithPausesKeepsEveryWord() {
+        assertTrue(300 >= DictationPipeline.MIN_HOLD_SECONDS)
+        val rate = DictationPipeline.SAMPLE_RATE
+        val burst = rate / 5
+        val pause = rate * 3 / 2
+        val words = 72
+        val pcm = ShortArray(words * burst + (words - 1) * pause)
+        val loudStarts = ArrayList<Int>()
+        var at = 0
+        for (w in 0 until words) {
+            loudStarts.add(at)
+            for (i in 0 until burst) pcm[at + i] = 8000
+            at += burst
+            if (w != words - 1) at += pause
+        }
+        assertTrue(at / rate >= DictationPipeline.MIN_HOLD_SECONDS)
+        val segments = DictationPipeline.speechSegments(pcm)
+        assertTrue(segments.size >= words - 2)
+        for (start in loudStarts) {
+            assertTrue(segments.any { start in it }, "burst at $start was dropped")
+        }
+        assertTrue(loudStarts.last() in segments.last())
+        val capture = PcmCapture(rate * DictationPipeline.MAX_CHUNK_SECONDS)
+        val chunk = ShortArray(rate / 10)
+        var pos = 0
+        val flushed = ArrayList<ShortArray>()
+        while (pos < pcm.size) {
+            val n = min(chunk.size, pcm.size - pos)
+            pcm.copyInto(chunk, 0, pos, pos + n)
+            capture.append(chunk, n)?.let { flushed.add(it) }
+            pos += n
+        }
+        flushed.add(capture.snapshot())
+        assertEquals(pcm.first(), flushed.first().first())
+        assertEquals(pcm.last(), flushed.last().last())
+        var covered = 0
+        for (i in flushed.indices) {
+            covered += flushed[i].size
+            if (i > 0) covered -= DictationPipeline.OVERLAP_SAMPLES
+        }
+        assertEquals(pcm.size, covered)
+    }
+
     @Test fun audioContextCoversTheClip() {
         for (seconds in listOf(5.0, 20.0, 20.3, 28.0)) {
             val frames = DictationPipeline.audioContextFrames(seconds)

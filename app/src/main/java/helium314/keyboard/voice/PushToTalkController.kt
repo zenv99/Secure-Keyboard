@@ -50,9 +50,10 @@ class PushToTalkController @JvmOverloads constructor(
                 val now = System.currentTimeMillis()
                 val accept = awaiting // stray/duplicate deliveries outside a session are dropped
                 if (isLast) awaiting = false
-                // Never insert the same text twice in one hold (duplicate delivery guard). Saying the same
-                // thing again in a NEW hold is of course allowed.
-                if (accept && text.isNotBlank() && !(text == lastText && sessionId == lastTextSession)) {
+                // A messenger retry can deliver the same result twice within a few hundred milliseconds.
+                // The same words spoken again later in this hold are still inserted.
+                val duplicate = text == lastText && sessionId == lastTextSession && now - lastTextTime < 400
+                if (accept && text.isNotBlank() && !duplicate) {
                     lastText = text
                     lastTextTime = now
                     lastTextSession = sessionId
