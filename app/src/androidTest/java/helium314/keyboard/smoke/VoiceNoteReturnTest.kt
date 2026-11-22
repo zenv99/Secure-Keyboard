@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.smoke
 
-import android.content.ComponentName
-import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import helium314.keyboard.latin.LatinIME
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
  * WhatsApp's own voice-note button, stood in for: record, hide the keyboard, clear focus,
  * then focus the same field and restart input without asking the keyboard to show.
+ * v1.0.7 left it hidden. v1.0.8 asked to be shown again, which also popped the keyboard
+ * open on unrelated focus changes. It stays hidden until the user taps the field.
  */
 class VoiceNoteReturnTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -26,13 +24,13 @@ class VoiceNoteReturnTest {
         KeyboardTestActivity.instance?.finish()
     }
 
-    @Test fun whatsAppVoiceNoteKeepsTheKeyboard() {
+    @Test fun whatsAppVoiceNoteDoesNotReshowTheKeyboard() {
         grantMic()
-        returnsAfterVoiceNote(KeyboardTestActivity.FIELD_WHATSAPP)
-        returnsAfterVoiceNote(KeyboardTestActivity.FIELD_SINGLE)
+        staysHidden(KeyboardTestActivity.FIELD_WHATSAPP)
+        staysHidden(KeyboardTestActivity.FIELD_SINGLE)
     }
 
-    private fun returnsAfterVoiceNote(field: String) {
+    private fun staysHidden(field: String) {
         open(field)
         val ime = LatinIME.instanceForTest ?: throw AssertionError("keyboard service was not created")
         val hides = LatinIME.hideRequestsForTest
@@ -42,7 +40,8 @@ class VoiceNoteReturnTest {
         }
         Thread.sleep(700)
         instrumentation.runOnMainSync { KeyboardTestActivity.instance!!.endWhatsAppVoiceNote() }
-        val end = System.currentTimeMillis() + 5000
+        // Long enough to catch a posted requestShowSelf.
+        val end = System.currentTimeMillis() + 1500
         var shown = false
         while (System.currentTimeMillis() < end) {
             instrumentation.runOnMainSync {
@@ -50,14 +49,14 @@ class VoiceNoteReturnTest {
                 shown = ime.isInputViewShown && activity.field.hasFocus()
             }
             if (shown) break
-            Thread.sleep(200)
+            Thread.sleep(150)
         }
-        assertTrue("$field keyboard after a voice note", shown)
+        assertFalse("$field keyboard came back without a tap", shown)
         assertEquals("the keyboard asked to hide during $field", hides, LatinIME.hideRequestsForTest)
         var text = ""
         instrumentation.runOnMainSync { text = KeyboardTestActivity.instance!!.field.text.toString() }
         assertEquals("still here", text)
-        println("voice note recorded=${KeyboardTestActivity.instance?.voiceNoteRecorded} field=$field")
+        println("voice note recorded=${KeyboardTestActivity.instance?.voiceNoteRecorded} field=$field shown=$shown")
     }
 
     private fun grantMic() {
