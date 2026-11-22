@@ -83,7 +83,7 @@ object AospAutoCommit {
         if ((oneSlip || twoNearSlips) && !midSentenceName) return true
         // A short extra letter ("shopee" → "shoes") is not one slip. A long word whose
         // keys still sit on the target ("trwfidic" → "traffic") is.
-        if (lenDiff == 1 && distance >= 2 && (typedLetters.length < 7 || proximityRaw > 3.0f)) return false
+        if (lenDiff == 1 && distance >= 2 && proximityRaw > 2.6f) return false
         val need = if (midSentenceName) (bar + 0.15f).coerceAtMost(0.90f) else bar
         return norm >= need
     }

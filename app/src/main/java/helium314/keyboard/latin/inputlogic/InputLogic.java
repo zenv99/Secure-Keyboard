@@ -2474,20 +2474,26 @@ public final class InputLogic {
         mSpaceSlipReady = false;
         String typedWord = mWordComposer.getTypedWord();
         String stringToCommit = (autoCorrectionOrNull != null) ? autoCorrectionOrNull.getWord() : typedWord;
-        // A spelled word stays ("the" must not become "are", "work" must not become "worn").
-        // A non-word is not replaced by a suggestion that is not a nearby slip; the
-        // dictionary fallback below then corrects it, including a missed space.
-        if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)) {
-            final boolean valid = mDictionaryFacilitator.isValidSpellingWord(typedWord);
-            final boolean caseOnly = helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
-                    .isCaseApostropheOrAccentOnly(typedWord, stringToCommit);
-            final boolean plausible = !stringToCommit.contains(" ")
-                    && helium314.keyboard.latin.autocorrect.ProximityAutocorrect.INSTANCE
-                    .isPlausibleCorrection(typedWord, stringToCommit);
-            if ((valid && !caseOnly) || (!valid && !plausible)) {
-                stringToCommit = typedWord;
-                autoCorrectionOrNull = null;
+        // A spelled word stays ("the" must not become "are", "beat" must not become "best").
+        // For a non-word, our dictionary correction wins over a nearer but rarer suggestion
+        // ("tgus" is "this", not "thus").
+        if (settingsValues.mAutoCorrectEnabled && typedWord != null && typedWord.length() > 0
+                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
+            final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
+            if (fixed != null && !fixed.equals(typedWord)) {
+                stringToCommit = fixed;
+                autoCorrectionOrNull = new SuggestedWordInfo(fixed, "", SuggestedWordInfo.MAX_SCORE,
+                        SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
+                        SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+                mWordComposer.setAutoCorrection(autoCorrectionOrNull);
             }
+        }
+        if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
+                && mDictionaryFacilitator.isValidSpellingWord(typedWord)
+                && !helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
+                    .isCaseApostropheOrAccentOnly(typedWord, stringToCommit)) {
+            stringToCommit = typedWord;
+            autoCorrectionOrNull = null;
         }
         if (settingsValues.mAutoCorrectEnabled && typedWord != null && typedWord.equals(stringToCommit)) {
             final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);

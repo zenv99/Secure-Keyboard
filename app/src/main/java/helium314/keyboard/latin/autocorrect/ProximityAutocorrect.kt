@@ -191,7 +191,10 @@ object ProximityAutocorrect {
         var bestScore = INF
         var bestWord: String? = null
         var bestRaw = INF
+        var bestProb = 0
         var secondScore = INF
+        var commonWord: String? = null
+        var commonRaw = INF
         for (index in indexes) {
             val probability = words.probability(index)
             if (probability < MIN_PROBABILITY) continue
@@ -215,14 +218,25 @@ object ProximityAutocorrect {
             if (context >= 40) score -= 0.55f
             else if (context > 12) score -= 0.25f
             val sameAsBest = bestWord != null && AutocorrectPolicy.lettersOf(bestWord!!) == candidateLetters
+            if (probability >= 180 && raw < commonRaw) {
+                commonRaw = raw
+                commonWord = candidate
+            }
             if (score < bestScore) {
                 if (!sameAsBest) secondScore = bestScore
                 bestScore = score
                 bestRaw = raw
+                bestProb = probability
                 bestWord = candidate
             } else if (!sameAsBest && score < secondScore) {
                 secondScore = score
             }
+        }
+        // "tgus" is one key from "thus" and two keys from "this". "this" is the word.
+        if (bestWord != null && bestProb < 110 && commonWord != null
+            && commonWord != bestWord && commonRaw - bestRaw <= 1.0f) {
+            bestWord = commonWord
+            bestRaw = commonRaw
         }
         val chosen = bestWord ?: return null
         // Nearly identical cheap candidates are ambiguous. A clearly better score is kept.
@@ -590,6 +604,8 @@ object ProximityAutocorrect {
     }
 
     private fun rank(raw: Float, probability: Int, sharedLetters: Int, lenDiff: Int): Float {
+        // A very common word ("this") beats a rarer one-slip neighbour ("thus")
+        // when the extra cost is only another adjacent key.
         val freq = (1f - probability.coerceIn(0, 255) / 255f) * 0.15f
         return raw - 0.22f * sharedLetters + freq + 0.45f * lenDiff
     }

@@ -400,6 +400,20 @@ def main() -> int:
         "om": "on",
         "tyies": "types",
         "iamgoing": "i am going",
+        "thoijg": "thing",
+        "fycjed": "fucked",
+        "oxxirws": "occurs",
+        "sejd": "send",
+        "lrwned": "learned",
+        "bhutto": "button",
+        "dosnr": "doesn't",
+        "remmebr": "remember",
+        "tgr": "the",
+        "tge": "the",
+        "uo": "up",
+        "ekse": "else",
+        "trwfidic": "traffic",
+        "tinuggf": "tonight",
     }
     for typed, expected in typos.items():
         launch("plain", "")
@@ -433,6 +447,23 @@ def main() -> int:
     want_traffic = "i think we should leave early to beat the traffic"
     if traffic != want_traffic:
         failures.append(f"traffic sentence: got {traffic!r}")
+    for typed, expected in (
+        ("I need to oiix uo tge frociers after work",
+         "i need to pick up some groceries after work"),
+        ("What time does the movie start tinuggf",
+         "what time does the movie start tonight"),
+        ("Let me know idnyi need angdbbf ekse",
+         "let me know if you need anything else"),
+        ("See my thoijg is fycjed up",
+         "see my thing is fucked up"),
+    ):
+        launch("plain", "")
+        focus_field()
+        type_word(typed, cancel_cap=False)
+        got = norm(read_text())
+        print(f"SENTENCE {typed!r} -> {got!r}")
+        if got != expected:
+            failures.append(f"sentence {typed!r}: got {got!r}")
 
     changed = []
     for word in SLANG:

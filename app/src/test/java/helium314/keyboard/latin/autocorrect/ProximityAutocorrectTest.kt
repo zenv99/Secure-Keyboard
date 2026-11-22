@@ -28,8 +28,14 @@ class ProximityAutocorrectTest {
             w("the", 220), w("up", 180), w("pick", 160), w("groceries", 140),
             w("tonight", 160), w("else", 170), w("anything", 150), w("you", 220),
             w("if", 200), w("are", 200), w("work", 180), w("worn", 90), w("some", 160),
-            w("traffic", 160), w("beat", 170), w("best", 170),
+            w("traffic", 160), w("beat", 170), w("best", 170), w("this", 230), w("thus", 80),
+            w("pick", 160), w("groceries", 150), w("tonight", 160), w("anything", 150),
+            w("thing", 170), w("fucked", 170), w("occurs", 140), w("send", 160),
+            w("learned", 140), w("button", 150), w("doesn't", 180), w("remember", 150),
         ))
+        assertEquals("fucked", ProximityAutocorrect.correct("fycjed", words))
+        assertEquals("doesn't", ProximityAutocorrect.correct("dosnr", words))
+        assertEquals("this", ProximityAutocorrect.correct("tgus", words))
         assertEquals("the", ProximityAutocorrect.correct("tge", words))
         assertEquals("up", ProximityAutocorrect.correct("uo", words))
         assertEquals("else", ProximityAutocorrect.correct("ekse", words))
