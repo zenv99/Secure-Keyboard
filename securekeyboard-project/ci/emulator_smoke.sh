@@ -34,6 +34,8 @@ v110=$?
 python3 securekeyboard-project/ci/release_dictation_timing.py
 timing=$?
 v110=$((v110 || timing))
+# Stock HeliBoard on the same sentences. A miss here does not fail the keyboard gate.
+PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/heli_compare.py || true
 set -e
 mkdir -p emulator-screenshots
 adb shell ls -l /data/local/tmp/sk-*.png
