@@ -88,9 +88,9 @@ class SendButtonTest {
                 assertTrue(ShadowInputMethodService.enterPresses >= 1)
                 assertEquals("hello", ShadowInputMethodService.text)
             } else {
-                // No declared action. The enter key is sent for Shopee. On this multiline
-                // field it only added a newline, so that newline is removed.
-                assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
+                // No declared action, so no editor action is invented. The enter key is
+                // sent. On this multiline field it only added a newline, so that newline is removed.
+                assertNull(ShadowInputMethodService.lastEditorAction)
                 assertTrue(ShadowInputMethodService.enterPresses >= 1)
                 assertEquals("hello", ShadowInputMethodService.text)
             }
@@ -127,15 +127,17 @@ class SendButtonTest {
         assertTrue(text.contains("teh") || text.contains("the"), text)
     }
 
-    @Test fun lostSelectionStillSendsAndDoesNotHide() {
+    @Test fun lostSelectionStillDoesNotLeaveANewline() {
+        // No declared action. Enter is the only signal, and on this field it only adds a newline.
         val x = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         startField(x, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         type("hello")
         latinIME.onUpdateSelection(5, 5, -1, -1, -1, -1)
         ShadowLooper.idleMainLooper()
         latinIME.onSendKey()
-        assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
-        assertEquals(1, ShadowInputMethodService.editorActionCount)
+        assertEquals("hello", ShadowInputMethodService.text)
+        assertTrue(ShadowInputMethodService.enterPresses >= 1)
+        assertNull(ShadowInputMethodService.lastEditorAction)
         assertStillShown()
     }
 
@@ -200,26 +202,25 @@ class SendButtonTest {
         assertStillShown()
     }
 
-    @Test fun dictationStaysOnTheMicUntilAKeyIsTyped() {
+    @Test fun dictationMakesTheButtonSendUntilTheFieldIsEmpty() {
         startField(whatsAppOptions(), chatInput())
         assertEquals(false, LatinIME.voiceKeyIsSendForTest)
         latinIME.onDictatedText("hello")
         latinIME.onDictationSessionFinished(true)
-        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
         latinIME.onDictatedText("again")
         latinIME.onDictationSessionFinished(true)
         assertEquals("hello again", ShadowInputMethodService.text.trim())
-        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
-        latinIME.onSendKey()
-        assertEquals(0, ShadowInputMethodService.editorActionCount)
-        type("x")
         assertEquals(true, LatinIME.voiceKeyIsSendForTest)
-        repeat(20) {
+        assertEquals(0, ShadowInputMethodService.editorActionCount)
+        repeat(ShadowInputMethodService.text.length + 2) {
+            if (ShadowInputMethodService.text.isEmpty()) return@repeat
             latinIME.onEvent(Event.createSoftwareKeypressEvent(
                 KeyCode.DELETE, 0, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false,
             ))
             ShadowLooper.idleMainLooper()
         }
+        assertEquals("", ShadowInputMethodService.text)
         assertEquals(false, LatinIME.voiceKeyIsSendForTest)
     }
 
@@ -227,8 +228,6 @@ class SendButtonTest {
         startField(whatsAppOptions(), chatInput())
         latinIME.onDictatedText("hello")
         latinIME.onDictationSessionFinished(true)
-        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
-        type("!")
         assertEquals(true, LatinIME.voiceKeyIsSendForTest)
         latinIME.onSendKey()
         assertEquals(1, ShadowInputMethodService.editorActionCount)
@@ -241,14 +240,33 @@ class SendButtonTest {
         latinIME.onDictatedText("hello")
         latinIME.onDictationSessionFinished(true)
         assertEquals(0, ShadowInputMethodService.editorActionCount)
-        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
-        latinIME.onSendKey()
-        assertEquals(0, ShadowInputMethodService.editorActionCount)
-        type("!")
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
         latinIME.onSendKey()
         assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
         assertEquals(1, ShadowInputMethodService.editorActionCount)
         assertStillShown()
+    }
+
+    @Test fun prefilledTextShowsSendAndATapDoesNotLeaveANewline() {
+        val message = "Your driver is arriving"
+        ShadowInputMethodService.text = message
+        ShadowInputMethodService.selectionStart = message.length
+        ShadowInputMethodService.selectionEnd = message.length
+        val options = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        startField(options, chatInput(), message.length)
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onSendKey()
+        assertEquals(message, ShadowInputMethodService.text)
+        assertTrue(ShadowInputMethodService.enterPresses >= 1)
+        assertNull(ShadowInputMethodService.lastEditorAction)
+        assertStillShown()
+    }
+
+    @Test fun anUnreadableFieldShowsSendRatherThanTheMic() {
+        ShadowInputMethodService.cursorReadsReturnNull = true
+        val options = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        startField(options, chatInput(), -1)
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
     }
 
     @Test fun doneFieldStillSendsSoDictationDoesNotCloseTheKeyboard() {
@@ -260,12 +278,14 @@ class SendButtonTest {
         assertEquals(hides, LatinIME.hideRequestsForTest)
     }
 
-    private fun startField(imeOptions: Int, inputType: Int) {
+    private fun startField(imeOptions: Int, inputType: Int, initialSel: Int = 0) {
         ShadowInputMethodService.currentInputType = inputType
         ShadowInputMethodService.currentImeOptions = imeOptions
         val info = EditorInfo()
         info.inputType = inputType
         info.imeOptions = imeOptions
+        info.initialSelStart = initialSel
+        info.initialSelEnd = initialSel
         latinIME.mHandler.onStartInput(info, false)
         latinIME.mHandler.onStartInputView(info, true)
         ShadowLooper.idleMainLooper()

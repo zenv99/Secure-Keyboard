@@ -863,6 +863,8 @@ public class LatinIME extends InputMethodService implements
             // We also tell the input logic about the combining rules for the current subtype, so
             // it can adjust its combiners if needed.
             mInputLogic.startInput(mRichImm.getCombiningRulesExtraValueOfCurrentSubtype(), currentSettingsValues);
+            mInputLogic.mConnection.noteEditorInfo(editorInfo);
+            mInputLogic.mConnection.monitorExtractedText();
 
             resetDictionaryFacilitatorIfNecessary();
 
@@ -929,8 +931,7 @@ public class LatinIME extends InputMethodService implements
                 currentSettingsValues.mGestureTrailEnabled,
                 currentSettingsValues.mGestureFloatingPreviewTextEnabled);
 
-        // A different field starts on the mic again. The same field keeps a Send face the user already earned by typing.
-        if (isDifferentTextField) mUserTypedInField = false;
+        // Mic when a read says the field is empty. Any text, including a draft already there, is Send.
         updateVoiceKeyMode();
 
         if (TRACE) Debug.startMethodTracing("/data/trace/latinime");
@@ -984,6 +985,7 @@ public class LatinIME extends InputMethodService implements
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
                                   int composingSpanStart, int composingSpanEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+        mInputLogic.mConnection.noteSelection(newSelStart, newSelEnd);
         updateVoiceKeyMode();
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
@@ -1007,6 +1009,13 @@ public class LatinIME extends InputMethodService implements
                 return;
             mKeyboardSwitcher.updateShiftState(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
         }
+    }
+
+    @Override
+    public void onUpdateExtractedText(final int token, final android.view.inputmethod.ExtractedText text) {
+        super.onUpdateExtractedText(token, text);
+        if (text != null) mInputLogic.mConnection.noteExtractedText(text.text);
+        updateVoiceKeyMode();
     }
 
     /**
@@ -1324,28 +1333,8 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
-        if (eventChangesFieldText(event)) noteUserTyped();
-        mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
-    }
-
-    /** True after a key or suggestion in this field. Dictation does not set it, so the button stays a mic. */
-    private boolean mUserTypedInField;
-    private boolean mInsertingDictation;
-
-    private void noteUserTyped() {
-        mUserTypedInField = true;
         updateVoiceKeyMode();
-    }
-
-    private static boolean eventChangesFieldText(final helium314.keyboard.event.Event event) {
-        final int code = event.getKeyCode();
-        if (code > 0) return true;
-        return code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE
-                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE_WORD
-                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.CLIPBOARD_CUT
-                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.CLIPBOARD_PASTE
-                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.UNDO
-                || code == helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.REDO;
+        mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
 
     /** True between a press of the hold-to-talk mic key and the resulting key event, so it is not treated as a tap. */
@@ -1358,9 +1347,10 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onSendKey() {
-        // A short tap, and only a short tap, on the send face. A press or a hold never gets here.
-        // Dictation leaves the mic face, so this does not send until the user has typed.
-        if (!mUserTypedInField || !fieldHasText()) return;
+        // A short tap, and only a short tap, on the send face. A hold never gets here.
+        // A confirmed-empty field is the mic, so this does not run. An unreadable field is Send,
+        // and the plan below still must not leave a newline.
+        if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
         performShortTapSend();
     }
 
@@ -1469,18 +1459,19 @@ public class LatinIME extends InputMethodService implements
         return true;
     }
 
-    /** Observed by tests. Send only after the user types in this field. Dictation leaves the mic. */
+    /** Observed by tests. Mic when the field is confirmed empty. Send when it has any text, or when the text cannot be read. */
     public static boolean voiceKeyIsSendForTest;
 
     private int mVoiceProbeTries;
     private final Runnable mVoiceProbe = this::updateVoiceKeyMode;
 
-    /** Mic when the field is empty or only dictated. Send after a key or suggestion, until the field is empty. */
+    /** Mic when a read says the field is empty. Any text is Send. An unreadable field is Send, never Return. */
     private void updateVoiceKeyMode() {
-        if (!fieldHasText()) mUserTypedInField = false;
-        final boolean send = mUserTypedInField && fieldHasText();
+        final int occupancy = mInputLogic.mConnection.fieldOccupancy();
+        final boolean send = occupancy != RichInputConnection.FIELD_EMPTY;
         voiceKeyIsSendForTest = send;
         if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeySendMode(send);
+        android.util.Log.i("SecureKeyboard.Send", "face=" + (send ? "send" : "mic") + " occupancy=" + occupancy);
         // SearchView restarts input before the text is readable. One later look catches it.
         final boolean unreadable = mInputLogic.mConnection.wasTextUnreadable();
         if (unreadable && mVoiceProbeTries < 3) {
@@ -1490,11 +1481,6 @@ public class LatinIME extends InputMethodService implements
         } else if (!unreadable) {
             mVoiceProbeTries = 0;
         }
-    }
-
-    private boolean fieldHasText() {
-        if (mInputLogic.getComposingLength() > 0) return true;
-        return mInputLogic.mConnection.fieldContainsText();
     }
 
     public void onPushToTalkRelease() {
@@ -1519,13 +1505,8 @@ public class LatinIME extends InputMethodService implements
             if (before != null && before.length() == 1 && !Character.isWhitespace(before.charAt(0)))
                 toInsert = " " + toInsert;
         }
-        mInsertingDictation = true;
-        try {
-            onTextInput(toInsert);
-        } finally {
-            mInsertingDictation = false;
-        }
-        // Another hold must still be the mic, so this does not count as typing.
+        onTextInput(toInsert);
+        // The field now has text, so the button is Send. Another sentence is a hold on Send.
         updateVoiceKeyMode();
     }
 
@@ -1536,7 +1517,7 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction = mInputLogic.onTextInput(mSettings.getCurrent(),
             event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
-        if (!mInsertingDictation) noteUserTyped();
+        updateVoiceKeyMode();
         mInputLogic.restartSuggestionsOnWordTouchedByCursor(mSettings.getCurrent());
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
@@ -1552,7 +1533,7 @@ public class LatinIME extends InputMethodService implements
 
     public void onEndBatchInput(final InputPointers batchPointers) {
         mInputLogic.onEndBatchInput(batchPointers);
-        noteUserTyped();
+        updateVoiceKeyMode();
         mGestureConsumer.onGestureCompleted(batchPointers);
     }
 
@@ -1644,7 +1625,7 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction = mInputLogic.onPickSuggestionManually(
                 mSettings.getCurrent(), suggestionInfo, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
-        noteUserTyped();
+        updateVoiceKeyMode();
     }
 
     /**

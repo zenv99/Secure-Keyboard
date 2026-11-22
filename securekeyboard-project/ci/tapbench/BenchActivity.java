@@ -97,6 +97,8 @@ public class BenchActivity extends Activity {
 
     private EditText buildField(String mode) {
         if ("x-compose".equals(mode)) return new XComposeField(this);
+        if ("grab".equals(mode) || "grab-web".equals(mode)) return grabField(false, "grab-web".equals(mode));
+        if ("grab-enter".equals(mode)) return grabField(true, false);
         EditText edit = field("bench-field", true);
         if ("x-dm".equals(mode) || "whatsapp".equals(mode) || "sms".equals(mode)) {
             edit.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI
@@ -151,6 +153,38 @@ public class BenchActivity extends Activity {
                 }
             };
         }
+    }
+
+    /**
+     * Grab's driver chat: a multiline field, no IME action, and the app's own Send button.
+     * Enter inserts a newline unless the app consumes KEYCODE_ENTER in dispatchKeyEvent.
+     */
+    private EditText grabField(final boolean consumeEnter, final boolean web) {
+        EditText edit = new EditText(this) {
+            @Override
+            public boolean dispatchKeyEvent(KeyEvent event) {
+                if (consumeEnter && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN) {
+                    setText("");
+                    Log.i(TAG, "TEXT=");
+                    return true;
+                }
+                return super.dispatchKeyEvent(event);
+            }
+        };
+        int type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
+        if (web) type = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT;
+        edit.setInputType(type);
+        edit.setImeOptions(EditorInfo.IME_ACTION_NONE | EditorInfo.IME_FLAG_NO_ENTER_ACTION);
+        edit.setSingleLine(false);
+        edit.setContentDescription("bench-field");
+        edit.setHint("bench-field");
+        edit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { Log.i(TAG, "TEXT=" + s); }
+        });
+        return edit;
     }
 
     private EditText field(final String desc, boolean sentences) {

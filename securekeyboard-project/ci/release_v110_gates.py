@@ -89,7 +89,7 @@ SHIFTED = True
 def launch(mode: str, seed: str | None, quiet: bool = False) -> None:
     extra = f" --es mode {mode}"
     if seed:
-        extra += f" --es seed {seed}"
+        extra += " --es seed " + "'" + seed.replace("'", "") + "'"
     else:
         extra += " --ez clear true"
     if quiet:
@@ -161,16 +161,33 @@ def focus_field() -> None:
 def send_case(mode: str, seed: str, expect: str) -> str:
     launch(mode, seed)
     focus_field()
-    # A draft already in the field stays the mic until a key is used. Type and delete
-    # one letter so the face becomes Send and the original text is unchanged.
-    sh(KEYS.tap("x") + "; sleep 0.15; " + KEYS.tap("delete") + "; sleep 0.3")
+    time.sleep(0.4)
+    shown = button_face()
+    print(f"FACE {mode} before-send={shown}")
+    if shown == "mic":
+        return f"{mode}: pre-filled field showed the mic"
     if not tap_desc("Send"):
         sh(KEYS.big_button())
     time.sleep(0.6)
     got = read_text()
     print(f"SEND {mode} seed={seed!r} got={got!r}")
+    if "\n" in got and expect.find("\n") < 0:
+        return f"{mode}: newline left in {got!r}"
     if got != expect:
         return f"{mode}: got {got!r} want {expect!r}"
+    return ""
+
+
+def button_face() -> str:
+    log = sh("logcat -d -s SecureKeyboard.Send:I")
+    last = ""
+    for line in log.splitlines():
+        if "face=" in line:
+            last = line
+    if "face=mic" in last:
+        return "mic"
+    if "face=send" in last:
+        return "send"
     return ""
 
 
@@ -264,6 +281,83 @@ def to_pcm16_mono_16k(path: Path) -> bytes:
         out.append(max(-32768, min(32767, value)))
         pos += step
     return out.tobytes()
+
+
+def build_phrase_clip(phrase: str) -> Path:
+    import shutil
+    import wave
+    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not espeak:
+        subprocess.check_call(["sudo", "apt-get", "update", "-qq"])
+        subprocess.check_call(["sudo", "apt-get", "install", "-y", "espeak-ng"])
+        espeak = shutil.which("espeak-ng") or "espeak-ng"
+    raw = Path("/tmp/sk-espeak-short.wav")
+    subprocess.check_call([espeak, "-s", "120", "-w", str(raw), phrase])
+    pcm = to_pcm16_mono_16k(raw)
+    out = Path("/tmp/sk-dictation-short.wav")
+    with wave.open(str(out), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(pcm)
+    return out
+
+
+def install_dictation_wav(wav: Path) -> None:
+    subprocess.check_call(["adb", "push", str(wav), "/data/local/tmp/sk-dictation.wav"])
+    sh("chmod 644 /data/local/tmp/sk-dictation.wav")
+    subprocess.call(["adb", "root"])
+    subprocess.call(["adb", "wait-for-device"])
+    time.sleep(1)
+    for root in (f"/data/user_de/0/{PKG}", f"/data/user/0/{PKG}"):
+        files = f"{root}/files"
+        print(sh(
+            f"mkdir -p {files} && cp /data/local/tmp/sk-dictation.wav {files}/sk-dictation.wav && "
+            f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
+            f"chown $uid:$gid {files}/sk-dictation.wav && "
+            f"(chcon --reference={files} {files}/sk-dictation.wav || restorecon {files}/sk-dictation.wav || true)"
+        ).strip())
+
+
+def empty_field_shows_mic(failures: list[str]) -> None:
+    launch("plain", "")
+    focus_field()
+    time.sleep(0.6)
+    shown = button_face()
+    print(f"FACE empty={shown}")
+    if shown != "mic":
+        failures.append(f"empty field face={shown!r}")
+
+
+def hold_on_send_appends(failures: list[str]) -> None:
+    try:
+        wav = build_phrase_clip("hello there")
+    except Exception as exc:
+        failures.append(f"could not build the hold clip: {exc}")
+        return
+    install_dictation_wav(wav)
+    launch("grab", "driver is here")
+    focus_field()
+    time.sleep(0.6)
+    shown = button_face()
+    print(f"FACE grab-hold={shown}")
+    if shown != "send":
+        failures.append(f"grab hold face={shown!r}")
+    parts = KEYS.big_button().split()
+    x, y = int(parts[-2]), int(parts[-1])
+    sh(f"input swipe {x} {y} {x} {y} 2000", timeout=20)
+    deadline = time.time() + 90
+    got = ""
+    while time.time() < deadline:
+        got = read_text()
+        if "driver is here" in got and "\n" not in got and len(got.strip()) > len("driver is here"):
+            break
+        time.sleep(2)
+    print(f"HOLD got={got!r}")
+    if "driver is here" not in got or "\n" in got:
+        failures.append(f"hold on Send changed the message: {got!r}")
+    elif got.strip() == "driver is here":
+        failures.append(f"hold on Send did not append: {got!r}")
 
 
 def enabled_subtypes() -> str:
@@ -388,10 +482,15 @@ def main() -> int:
         ("whatsapp", "ping", ""),
         ("sms", "yo", ""),
         ("plain", "note", "note"),
+        ("grab", "driver is here", "driver is here"),
+        ("grab-web", "driver is here", "driver is here"),
+        ("grab-enter", "ping", ""),
     ):
         problem = send_case(mode, seed, expect)
         if problem:
             failures.append(problem)
+    empty_field_shows_mic(failures)
+    hold_on_send_appends(failures)
 
     typos = {
         "mornonfbbabe": "morning babe",

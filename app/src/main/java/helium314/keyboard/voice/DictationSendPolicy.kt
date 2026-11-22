@@ -77,8 +77,10 @@ object DictationSendPolicy {
      * [EditorInfo.IME_FLAG_NO_ENTER_ACTION] on a multiline field means that enter character is
      * a newline (TextView, and React Native when submitBehavior is not submit). HeliBoard
      * issue 1989: the flag does not cancel an action the app declared.
-     * FlorisBoard issue 3262: committing "\n" never delivers a key event, so a field with no
-     * action (Shopee) gets the enter key instead, and a newline-only result is not a send.
+     * FlorisBoard issue 3262: committing "\n" never delivers a key event. A field with no
+     * action (Grab, Shopee, X compose) gets KEYCODE_ENTER via sendKeyEvent. If that key only
+     * inserts newlines, [executeSendPlan] restores the original text. A consumed key that
+     * clears the text is a send.
      */
     fun sendPlan(imeOptions: Int, inputType: Int, editorActionId: Int, hasActionLabel: Boolean): List<SendStep> {
         val declared = imeOptions and EditorInfo.IME_MASK_ACTION
@@ -126,17 +128,17 @@ object DictationSendPolicy {
             addKeyFallbacks(steps, newline = false)
             return steps
         }
-        // No declared action. TextView sets IME_FLAG_NO_ENTER_ACTION on every multiline field.
-        // Shopee is this shape and sends on the enter key. Compose Default (X compose and
-        // reply) is the same shape and turns that key into a newline; a newline-only change
-        // is rejected in [executeSendPlan]. A committed "\n" is never first (FlorisBoard 3262).
+        // No declared action. Grab's driver chat and X compose are this shape: multiline,
+        // IME_ACTION_NONE or UNSPECIFIED, and IME_FLAG_NO_ENTER_ACTION. The app's own Send
+        // button is not an IME action. performEditorAction(SEND) on that field falls through
+        // to Enter (BaseInputConnection sends KEYCODE_ENTER and returns true), which is how
+        // a tap left a newline. Do not invent an action. Deliver KEYCODE_ENTER with
+        // sendKeyEvent, never commitText("\n"). A newline-only result is restored in
+        // [executeSendPlan]. An app that consumes the key and clears the text (Shopee) stops.
         if (!hasActionLabel && (
                 declared == EditorInfo.IME_ACTION_NONE || declared == EditorInfo.IME_ACTION_UNSPECIFIED
             )
         ) {
-            addAction(steps, EditorInfo.IME_ACTION_SEND)
-            addAction(steps, EditorInfo.IME_ACTION_GO)
-            addAction(steps, EditorInfo.IME_ACTION_SEARCH)
             addKeyFallbacks(steps, newline = false)
             return steps
         }
@@ -174,14 +176,23 @@ object DictationSendPolicy {
     fun addedOnlyNewlines(before: String?, after: String?): Boolean {
         if (onlyAddedNewline(before, after)) return true
         if (before == null || after == null || before == after) return false
-        val left = before.split('\u0001', limit = 2)
-        val right = after.split('\u0001', limit = 2)
-        if (left.size != 2 || right.size != 2) return false
-        fun plain(parts: List<String>) = parts[0].replace("\n", "") + parts[1].replace("\n", "")
-        if (plain(left) != plain(right)) return false
-        val beforeBreaks = left[0].count { it == '\n' } + left[1].count { it == '\n' }
-        val afterBreaks = right[0].count { it == '\n' } + right[1].count { it == '\n' }
-        return afterBreaks > beforeBreaks
+        fun halves(value: String): List<String>? {
+            if (!value.contains('\u0001')) return null
+            val parts = value.split('\u0001', limit = 2)
+            return if (parts.size == 2) parts else null
+        }
+        val left = halves(before)
+        val right = halves(after)
+        if (left != null && right != null) {
+            fun plain(parts: List<String>) = parts[0].replace("\n", "") + parts[1].replace("\n", "")
+            if (plain(left) != plain(right)) return false
+            val beforeBreaks = left[0].count { it == '\n' } + left[1].count { it == '\n' }
+            val afterBreaks = right[0].count { it == '\n' } + right[1].count { it == '\n' }
+            return afterBreaks > beforeBreaks
+        }
+        if (left != null || right != null) return false
+        if (before.replace("\n", "") != after.replace("\n", "")) return false
+        return after.count { it == '\n' } > before.count { it == '\n' }
     }
 
     /**
@@ -207,6 +218,13 @@ object DictationSendPolicy {
             when {
                 step.isEditorAction -> {
                     if (!performAction(step.actionId)) continue
+                    val after = snapshot()
+                    // performEditorAction often delivers KEYCODE_ENTER and returns true.
+                    // A newline is that fall-through, not a send. Put the text back.
+                    if (addedOnlyNewlines(origin, after) || onlyAddedNewline(before, after)) {
+                        if (restore != null && origin != null) restore(origin) else undoNewline()
+                        continue
+                    }
                     // Go and Search count only when the field declared them. A fallback Go
                     // that returns true and leaves the text must not skip the enter key.
                     if (trustsTrueReturn(step.actionId, inputType) &&
@@ -214,7 +232,7 @@ object DictationSendPolicy {
                             || step.actionId == EditorInfo.IME_ACTION_PREVIOUS
                             || step.actionId == declared)
                     ) return
-                    if (changed(before, snapshot())) return
+                    if (changed(before, after)) return
                 }
                 step.isEnter || step.isCtrlEnter || step.isNumpadEnter || step.isDpadCenter -> {
                     sendKey(step.keyCode, step.meta)
@@ -232,9 +250,13 @@ object DictationSendPolicy {
                     } else if (changed(before, after)) return
                 }
                 step.isNewline -> {
-                    if (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
-                        commitNewline()
-                        if (changed(before, snapshot())) return
+                    // commitText("\n") is not a key event, so an app that sends from
+                    // dispatchKeyEvent never sees it, and the character stays in the field.
+                    // Prefer sendKeyEvent. If a newline was committed anyway, take it back.
+                    commitNewline()
+                    val after = snapshot()
+                    if (addedOnlyNewlines(origin, after) || onlyAddedNewline(before, after) || changed(before, after)) {
+                        if (restore != null && origin != null) restore(origin) else undoNewline()
                     }
                 }
             }
@@ -297,7 +319,7 @@ object DictationSendPolicy {
      * Dictation itself does not perform an action. That is what was sending the WhatsApp
      * message and closing the keyboard the moment the button was used.
      */
-    const val HOLD_TO_DICTATE_MS = 400L
+    const val HOLD_TO_DICTATE_MS = 300L
 
     enum class Release { TRANSCRIBE, SEND, NONE }
 
