@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -795,6 +796,114 @@ def language_choice_survives_update(final_apk: str, failures: list[str]) -> str:
     return final_apk
 
 
+def highlight_log() -> list[int]:
+    log = sh("logcat -d -s SecureKeyboard.Trackpad:I")
+    values = []
+    for line in log.splitlines():
+        match = re.search(r"highlight=(\d)", line)
+        if match:
+            values.append(int(match.group(1)))
+    return values
+
+
+def screen_pixels() -> tuple[int, int, bytes] | None:
+    data = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    if len(data) < 16:
+        return None
+    width, height, _fmt = struct.unpack_from("<III", data, 0)
+    pixels = data[12:]
+    if width < 100 or height < 100 or len(pixels) < width * height * 4:
+        return None
+    return width, height, pixels
+
+
+def patch_has_ink(pixels: bytes, width: int, height: int, x: int, y: int) -> bool:
+    """A drawn letter is a dark mark. The trackpad surface has none."""
+    dark = 0
+    for dy in range(-6, 7):
+        yy = y + dy
+        if yy < 0 or yy >= height:
+            continue
+        for dx in range(-6, 7):
+            xx = x + dx
+            if xx < 0 or xx >= width:
+                continue
+            index = (yy * width + xx) * 4
+            red, green, blue = pixels[index], pixels[index + 1], pixels[index + 2]
+            if red < 90 and green < 90 and blue < 90:
+                dark += 1
+    return dark >= 4
+
+
+def trackpad_highlight_holds(failures: list[str]) -> None:
+    """Hold the space bar, drag in two directions with pauses, and keep the highlight up."""
+    if "space" not in KEYS.centers:
+        failures.append("trackpad highlight: space key was not logged")
+        return
+    launch("plain", "hello world this is a longer line")
+    focus_field()
+    time.sleep(0.8)
+    x, y = KEYS.centers["space"]
+    letters = [name for name in ("q", "w", "e", "a", "s", "d", "z", "x", "c") if name in KEYS.centers]
+    sh("logcat -c")
+
+    def dropped(where: str) -> bool:
+        values = highlight_log()
+        print(f"TRACKPAD {where} highlight={values}")
+        if not values or values[-1] != 1 or 0 in values:
+            failures.append(f"trackpad highlight dropped at {where}: {values}")
+            return True
+        return False
+
+    sh(f"input motionevent DOWN {x} {y}")
+    time.sleep(0.55)
+    if dropped("hold"):
+        sh(f"input motionevent UP {x} {y}")
+        return
+    shot("trackpad-hold")
+    hold = screen_pixels()
+    moves = [(90, 0, "drag-right"), (0, -70, "drag-up"), (-120, 0, "drag-left"), (0, 80, "drag-down"), (40, -20, "drag-turn")]
+    cx, cy = x, y
+    for dx, dy, name in moves:
+        cx += dx
+        cy += dy
+        sh(f"input motionevent MOVE {cx} {cy}")
+        time.sleep(0.45)
+        if dropped(name):
+            sh(f"input motionevent UP {cx} {cy}")
+            return
+        if name in ("drag-up", "drag-turn"):
+            shot(f"trackpad-{name}")
+    pause = screen_pixels()
+    sh(f"input motionevent UP {cx} {cy}")
+    time.sleep(0.4)
+    shot("trackpad-release")
+    released = screen_pixels()
+    values = highlight_log()
+    print(f"TRACKPAD release highlight={values}")
+    if not values or values[-1] != 0 or values.count(0) != 1:
+        failures.append(f"trackpad highlight did not stay up until release: {values}")
+    ink_during = []
+    for frame, label in ((hold, "hold"), (pause, "pause")):
+        if frame is None:
+            failures.append(f"trackpad highlight: screenshot missing at {label}")
+            continue
+        width, height, pixels = frame
+        ink = [name for name in letters if patch_has_ink(pixels, width, height, *KEYS.centers[name])]
+        ink_during.extend(ink)
+        print(f"TRACKPAD {label} ink={ink}")
+    if ink_during:
+        failures.append(f"trackpad highlight: key labels visible during the gesture: {ink_during}")
+    if released is not None and letters:
+        width, height, pixels = released
+        ink = [name for name in letters if patch_has_ink(pixels, width, height, *KEYS.centers[name])]
+        print(f"TRACKPAD release ink={ink}")
+        if not ink:
+            failures.append("trackpad highlight: keys did not return after the finger lifted")
+    elif released is None:
+        failures.append("trackpad highlight: screenshot missing after release")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print("usage: release_v110_gates.py RELEASE.apk", file=sys.stderr)
@@ -837,6 +946,7 @@ def main() -> int:
     learning_gate(apk, failures)
     if not load_layout():
         failures.append("keyboard layout did not report a-z")
+    trackpad_highlight_holds(failures)
     for mode, seed, expect in (
         ("x-compose", "hello", "hello"),
         ("x-dm", "hey", ""),

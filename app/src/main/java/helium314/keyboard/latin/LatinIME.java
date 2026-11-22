@@ -1470,7 +1470,7 @@ public class LatinIME extends InputMethodService implements
         final String word = probeWord(editorInfo);
         if (word == null || word.isEmpty() || word.equals(mProbeWord)) return;
         mProbeWord = word;
-        mHandler.post(() -> injectProbeWord(word));
+        mHandler.post(() -> runProbeScript(word, 0));
     }
 
     private static String probeWord(final EditorInfo editorInfo) {
@@ -1503,6 +1503,48 @@ public class LatinIME extends InputMethodService implements
             i += Character.charCount(cp);
         }
         onEvent(helium314.keyboard.event.Event.createEventForCodePointFromUnknownSource(' '));
+    }
+
+    /**
+     * Types a word, or a script of words separated by '+'.
+     * "sp" is space and "bs" is backspace. A plain word is typed and then a space.
+     */
+    private void runProbeScript(final String script, final int attempt) {
+        if (script.indexOf('+') < 0) {
+            injectProbeWord(script);
+            return;
+        }
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        if (keyboard == null || mKeyboardSwitcher.getMainKeyboardView() == null) {
+            if (attempt < 8) {
+                mHandler.postDelayed(() -> runProbeScript(script, attempt + 1), 200);
+            } else {
+                android.util.Log.i("SecureKeyboard.Autocorrect", "probe keyboard not ready word=" + script);
+            }
+            return;
+        }
+        for (final String step : script.split("\\+")) {
+            if (step.isEmpty()) continue;
+            if ("sp".equals(step)) {
+                typeProbeCode(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+            } else if ("bs".equals(step)) {
+                typeProbeCode(helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE);
+            } else {
+                for (int i = 0; i < step.length(); ) {
+                    final int cp = step.codePointAt(i);
+                    typeProbeCode(cp);
+                    i += Character.charCount(cp);
+                }
+            }
+        }
+    }
+
+    private void typeProbeCode(final int code) {
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.Key key = keyboard == null ? null : keyFor(keyboard, code);
+        final int x = key == null ? helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE : key.getX() + key.getWidth() / 2;
+        final int y = key == null ? helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE : key.getY() + key.getHeight() / 2;
+        mKeyboardActionListener.onCodeInput(code, x, y, false);
     }
 
     /** Types [word] through the real key path, each letter at that key's center, then a space. */

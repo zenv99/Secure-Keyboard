@@ -90,8 +90,12 @@ public class KeyboardView extends View {
     private Bitmap mOffscreenBuffer;
     /** Flag for whether the key hints should be displayed */
     private boolean mShowsHints;
-    /** 255 shows labels. A space-bar trackpad fades them without hiding the keys. */
+    /** 255 shows labels. A space-bar trackpad blanks them until the finger lifts. */
     private int mTrackpadLabelAlpha = Constants.Color.ALPHA_OPAQUE;
+    /** True for the whole space-bar trackpad gesture. A redraw must not clear it. */
+    private boolean mTrackpadHighlight;
+    /** Survives a keyboard reload while the finger is still down. */
+    private static boolean sTrackpadHighlightRequested;
     /** Scale for downscaling icons and fixed size backgrounds if keyboard height is set below 80% */
     private float mIconScaleFactor;
     /** The canvas for the above mutable keyboard bitmap */
@@ -158,10 +162,30 @@ public class KeyboardView extends View {
     }
 
     public void setTrackpadLabelAlpha(final float fraction) {
+        if (mTrackpadHighlight && fraction >= 1f) return;
         final int alpha = Math.max(0, Math.min(Constants.Color.ALPHA_OPAQUE, Math.round(fraction * Constants.Color.ALPHA_OPAQUE)));
         if (alpha == mTrackpadLabelAlpha) return;
         mTrackpadLabelAlpha = alpha;
         invalidateAllKeys();
+    }
+
+    /** Blank the keys and show the trackpad surface. Only a finger lift turns this off. */
+    public void setTrackpadHighlight(final boolean shown) {
+        sTrackpadHighlightRequested = shown;
+        if (shown == mTrackpadHighlight) return;
+        mTrackpadHighlight = shown;
+        mTrackpadLabelAlpha = shown ? 0 : Constants.Color.ALPHA_OPAQUE;
+        if (shown) {
+            setContentDescription("trackpad-highlight");
+        } else if ("trackpad-highlight".contentEquals(String.valueOf(getContentDescription()))) {
+            setContentDescription(null);
+        }
+        android.util.Log.i("SecureKeyboard.Trackpad", "highlight=" + (shown ? 1 : 0));
+        invalidateAllKeys();
+    }
+
+    public boolean isTrackpadHighlightShown() {
+        return mTrackpadHighlight;
     }
 
     private static void blendAlpha(@NonNull final Paint paint, final int alpha) {
@@ -193,6 +217,10 @@ public class KeyboardView extends View {
         }
 
         mKeyboard = keyboard;
+        if (sTrackpadHighlightRequested) {
+            mTrackpadHighlight = true;
+            mTrackpadLabelAlpha = 0;
+        }
         mKeyScaleForText = (float) Math.sqrt(1 / Settings.getValues().mKeyboardHeightScale);
         int scale = Math.min(2 * keyboard.mMostCommonKeyWidth, keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap);
         int scaledKeySize = (int) (scale * mKeyScaleForText);
@@ -332,6 +360,13 @@ public class KeyboardView extends View {
             }
         }
 
+        if (mTrackpadHighlight) {
+            paint.setAlpha(255);
+            paint.clearShadowLayer();
+            paint.setColor(0xF2E4E4EA);
+            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
+        }
+
         mInvalidatedKeys.clear();
         mInvalidateAllKeys = false;
     }
@@ -352,7 +387,7 @@ public class KeyboardView extends View {
                     mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, mActionKeyBackground);
             onDrawKeyBackground(key, canvas, background);
         }
-        onDrawKeyTopVisuals(key, canvas, paint, params);
+        if (!mTrackpadHighlight) onDrawKeyTopVisuals(key, canvas, paint, params);
 
         canvas.translate(-keyDrawX, -keyDrawY);
     }

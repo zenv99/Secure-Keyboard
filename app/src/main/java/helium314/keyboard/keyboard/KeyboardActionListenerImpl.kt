@@ -329,8 +329,16 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     private var trackpadArrows = false
     private val trackpadFrame = Choreographer.FrameCallback {
         trackpadFramePosted = false
+        holdTrackpadHighlight()
         val steps = trackpadMotion.consume(System.nanoTime())
         applyTrackpadSteps(steps)
+    }
+
+    /** A keyboard reload mid-drag must not bring the key labels back. */
+    private fun holdTrackpadHighlight() {
+        if (!trackpadActive) return
+        val view = keyboardSwitcher.mainKeyboardView ?: return
+        if (!view.isTrackpadHighlightShown) view.setTrackpadHighlight(true)
     }
 
     private fun beginTrackpad() {
@@ -348,8 +356,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             Resources.getSystem().displayMetrics.density,
             settings.current.mTouchpadSensitivity
         )
-        // Labels fade. The keys stay put, and this gesture does not buzz.
-        keyboardSwitcher.mainKeyboardView?.setTrackpadLabelAlpha(0.2f)
+        // Blank the keys and keep that surface up until the finger lifts.
+        keyboardSwitcher.mainKeyboardView?.setTrackpadHighlight(true)
     }
 
     private fun endTrackpad() {
@@ -358,7 +366,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             trackpadFramePosted = false
             applyTrackpadSteps(trackpadMotion.consume(System.nanoTime()))
         }
-        keyboardSwitcher.mainKeyboardView?.setTrackpadLabelAlpha(1f)
+        keyboardSwitcher.mainKeyboardView?.setTrackpadHighlight(false)
         // Arrow-key moves do not update the cached selection. Setting it from that cache
         // is what jumped the caret to the end of the field.
         if (!trackpadArrows) {
@@ -372,6 +380,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     override fun onTouchpadDelta(dxPx: Float, dyPx: Float, eventNs: Long) {
         if (!trackpadActive) return
+        holdTrackpadHighlight()
         trackpadMotion.offer(dxPx, dyPx, eventNs)
         if (!trackpadFramePosted) {
             trackpadFramePosted = true
