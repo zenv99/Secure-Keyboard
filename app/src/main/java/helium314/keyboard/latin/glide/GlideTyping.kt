@@ -37,35 +37,52 @@ object GlideTyping {
         val bySecond: Map<Int, IntArray>,
         val bySwap: Map<Long, IntArray>,
         val byLetters: Map<String, Int>,
-    )
+    ) {
+        /** Candidate indexes for a typed prefix, so a key does not walk the letter buckets again. */
+        val prefixCache = java.util.concurrent.ConcurrentHashMap<Long, IntArray>()
+    }
 
     private val vocabs: MutableMap<Dictionary, Vocab> = Collections.synchronizedMap(WeakHashMap())
     private val loading: MutableSet<Dictionary> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Dictionary, Boolean>()))
     /** The last finished word list. A new dictionary object for the same language can use it immediately. */
     @Volatile private var reusable: Vocab? = null
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
 
-    /** The dictionary the user is typing against. Built on first use so a correction is not skipped while a background load is still running. */
+    /** Fallback corrections that returned immediately because the word list was still loading. */
+    @JvmField var correctionsSkippedWhileLoading: Int = 0
+
+    /** The dictionary the user is typing against. The walk always runs off the key thread. */
     private fun vocabOf(dict: Dictionary): Vocab? {
         vocabs[dict]?.let { return it }
-        // Never walk the dictionary on the key thread. An 8 second wait there is an
-        // input ANR, and the field is read before the correction exists. prepare()
-        // loads it in the background; until that finishes, this returns null.
-        // A list already built for this language is reused so a field restart does not
-        // skip the correction while the new walk is still running.
-        // Unit tests type the next word before that background walk can finish.
-        if (runningUnderTest()) {
-            return try {
-                buildVocab(dict).also {
-                    vocabs[dict] = it
-                    reusable = it
-                }
-            } catch (_: Throwable) {
-                null
-            }
-        }
         val ready = reusable
         prepare(dict)
         return vocabs[dict] ?: ready
+    }
+
+    /** Drop the word list so the next correction starts the background walk again. */
+    @JvmStatic
+    fun dropCachedVocabulary() {
+        generation.incrementAndGet()
+        vocabs.clear()
+        reusable = null
+        loading.clear()
+    }
+
+    /** Wait until the background walk for [dict] has finished. Not used on a key press. */
+    @JvmStatic
+    fun awaitVocabulary(dict: Dictionary, timeoutMs: Long): Boolean {
+        prepare(dict)
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            if (vocabs[dict] != null) return true
+            try {
+                Thread.sleep(15)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return vocabs[dict] != null
+            }
+        }
+        return vocabs[dict] != null
     }
 
     @JvmStatic
@@ -76,20 +93,18 @@ object GlideTyping {
         return if (loading.contains(dict)) "loading" else "missing"
     }
 
-    private fun runningUnderTest(): Boolean {
-        val fingerprint = android.os.Build.FINGERPRINT
-        return fingerprint != null && fingerprint.contains("robolectric", ignoreCase = true)
-    }
-
     /** Starts loading the vocabulary of [dict] in the background (once). */
     @JvmStatic
     fun prepare(dict: Dictionary) {
         if (vocabs.containsKey(dict) || !loading.add(dict)) return
+        val gen = generation.get()
         Thread({
             try {
                 val built = buildVocab(dict)
-                vocabs[dict] = built
-                reusable = built
+                if (generation.get() == gen) {
+                    vocabs[dict] = built
+                    reusable = built
+                }
             } catch (_: Throwable) {
                 // no vocabulary: swipes simply produce no suggestions
             } finally {
@@ -354,6 +369,10 @@ object GlideTyping {
         pointers: helium314.keyboard.latin.common.InputPointers? = null,
         previous: String? = null,
     ): String? {
+        if (vocabOf(dict) == null) {
+            correctionsSkippedWhileLoading++
+            return null
+        }
         val opened = openSource(dict, keyboard) ?: return null
         val keyW = max(1f, keyboard.mMostCommonKeyWidth.toFloat())
         val touches = touchPoints(typed, pointers, keyW)
@@ -368,6 +387,10 @@ object GlideTyping {
     /** "gobi" + "g" → "going". Null until the vocabulary has loaded, or when the tokens should stay apart. */
     @JvmStatic
     fun spaceSlip(dict: Dictionary, previous: String, fragment: String, keyboard: Keyboard?): String? {
+        if (vocabOf(dict) == null) {
+            correctionsSkippedWhileLoading++
+            return null
+        }
         val opened = openSource(dict, keyboard) ?: return null
         return ProximityAutocorrect.spaceSlip(previous, fragment, opened.first, opened.second)
     }
@@ -375,27 +398,52 @@ object GlideTyping {
     /** "isgoing" → "is going". */
     @JvmStatic
     fun missingSpace(dict: Dictionary, typed: String, keyboard: Keyboard): String? {
+        if (vocabOf(dict) == null) {
+            correctionsSkippedWhileLoading++
+            return null
+        }
         val opened = openSource(dict, keyboard) ?: return null
         return ProximityAutocorrect.missingSpace(typed, opened.first, opened.second)
+    }
+
+    /**
+     * Touch points in key-width units, one per letter.
+     * The pointer list has one entry per typed code point, including an apostrophe.
+     * The aligner walks letters only, so the apostrophe's point is skipped and the
+     * letters after it stay on their own presses.
+     */
+    internal fun letterTouches(typed: String, xs: IntArray, ys: IntArray, keyW: Float): Array<FloatArray?>? {
+        if (keyW <= 0f || xs.isEmpty()) return null
+        val out = ArrayList<FloatArray?>(typed.length)
+        var pointer = 0
+        var i = 0
+        var any = false
+        while (i < typed.length && pointer < xs.size && pointer < ys.size) {
+            val cp = typed.codePointAt(i)
+            if (Character.isLetter(cp)) {
+                val x = xs[pointer]
+                val y = ys[pointer]
+                if (x >= 0 && y >= 0) {
+                    out.add(floatArrayOf(x / keyW, y / keyW))
+                    any = true
+                } else {
+                    out.add(null)
+                }
+            }
+            pointer++
+            i += Character.charCount(cp)
+        }
+        return if (any) out.toTypedArray() else null
     }
 
     /** Touch points in key-width units, one per typed letter. Unknown presses stay null. */
     private fun touchPoints(typed: String, pointers: helium314.keyboard.latin.common.InputPointers?, keyW: Float): Array<FloatArray?>? {
         if (pointers == null || keyW <= 0f) return null
-        val n = typed.length
-        if (pointers.pointerSize < n) return null
-        val xs = pointers.xCoordinates
-        val ys = pointers.yCoordinates
-        val out = arrayOfNulls<FloatArray>(n)
-        var any = false
-        for (i in 0 until n) {
-            val x = xs[i]
-            val y = ys[i]
-            if (x < 0 || y < 0) continue
-            out[i] = floatArrayOf(x / keyW, y / keyW)
-            any = true
-        }
-        return if (any) out else null
+        val n = min(typed.length, pointers.pointerSize)
+        if (n <= 0) return null
+        val xs = pointers.xCoordinates.copyOf(n)
+        val ys = pointers.yCoordinates.copyOf(n)
+        return letterTouches(typed, xs, ys, keyW)
     }
 
     private fun centreInKeyWidths(keyboard: Keyboard, ch: Char, keyW: Float): FloatArray? {
@@ -438,12 +486,39 @@ object GlideTyping {
                 val n = vocab.byLetters[letters] ?: return null
                 return vocab.words[n] to vocab.probs[n]
             }
+            private val pairCache = HashMap<String, Int>()
+            override fun pairScore(left: String, right: String): Int {
+                val key = left.lowercase(Locale.ROOT) + "\u0000" + right.lowercase(Locale.ROOT)
+                return pairCache.getOrPut(key) {
+                    val context = helium314.keyboard.latin.NgramContext(
+                        helium314.keyboard.latin.NgramContext.WordInfo(left)
+                    )
+                    val value = try {
+                        dict.getNgramProbability(context, right)
+                    } catch (_: Throwable) {
+                        Dictionary.NOT_A_PROBABILITY
+                    }
+                    if (value < 0) 0 else value
+                }
+            }
             override fun indexesNear(first: Char, distance: (Char, Char) -> Float): IntArray {
                 return nearFirst(first, distance)
             }
 
             override fun candidates(typedLetters: String, distance: (Char, Char) -> Float): IntArray {
                 if (typedLetters.isEmpty()) return IntArray(0)
+                val firstCode = helium314.keyboard.latin.autocorrect.KeyGeometry.baseLetter(typedLetters[0]).code
+                val secondCode = if (typedLetters.length >= 2) {
+                    helium314.keyboard.latin.autocorrect.KeyGeometry.baseLetter(typedLetters[1]).code
+                } else {
+                    0
+                }
+                val cacheKey = (firstCode.toLong() shl 42) or (secondCode.toLong() shl 21) or
+                    (keyW.toInt().toLong() and 0x1FFFFF)
+                return vocab.prefixCache.getOrPut(cacheKey) { collectCandidates(typedLetters, distance) }
+            }
+
+            private fun collectCandidates(typedLetters: String, distance: (Char, Char) -> Float): IntArray {
                 val out = ArrayList<Int>()
                 val seen = HashSet<Int>()
                 fun add(arr: IntArray?, cap: Int) {
@@ -455,13 +530,14 @@ object GlideTyping {
                         if (--left == 0) return
                     }
                 }
+                // The tapped letter's bucket is frequency-sorted, then each neighbouring letter.
                 add(nearFirst(typedLetters[0], distance), 8000)
                 val second = helium314.keyboard.latin.autocorrect.KeyGeometry.baseLetter(typedLetters[0]).code
                 add(vocab.bySecond[second], 250)
                 if (typedLetters.length >= 2) {
                     val first = helium314.keyboard.latin.autocorrect.KeyGeometry.baseLetter(typedLetters[0]).code
-                    val second = helium314.keyboard.latin.autocorrect.KeyGeometry.baseLetter(typedLetters[1]).code
-                    val key = (first.toLong() shl 21) or second.toLong()
+                    val secondLetter = helium314.keyboard.latin.autocorrect.KeyGeometry.baseLetter(typedLetters[1]).code
+                    val key = (first.toLong() shl 21) or secondLetter.toLong()
                     add(vocab.bySwap[key], 40)
                 }
                 return out.toIntArray()

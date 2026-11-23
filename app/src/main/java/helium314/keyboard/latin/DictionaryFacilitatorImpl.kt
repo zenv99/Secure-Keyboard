@@ -432,7 +432,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     private fun recordKeptWord(dictionaryGroup: DictionaryGroup, ngramContext: NgramContext, word: String) {
-        if (personalizationBlocked()) return
+        if (personalizationBlocked() || helium314.keyboard.latin.LatinIME.sGate2) return
         val dir = dictionaryGroup.context?.filesDir ?: return
         try {
             val attrs = Settings.getValues().mInputAttributes
@@ -569,9 +569,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         val nativeSuggestionCount = suggestionResults.size
         val typedForFuzzy = composedData.mTypedWord
         val previousWord = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
-        val illContraction = typedForFuzzy.equals("ill", ignoreCase = true)
         if (nativeSuggestionCount == 0 && !composedData.mIsBatchMode && typedForFuzzy.length >= 2
-            && (illContraction || (!isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())))
+            && !isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())
             && !mustKeepTypedWord(typedForFuzzy)
             && !AutocorrectPolicy.isLiteralToken(typedForFuzzy)) {
             val main = dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN)
@@ -780,8 +779,11 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
     override fun isValidSpellingWord(word: String): Boolean {
         if (word.isEmpty()) return false
-        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)
-            || helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)) return true
+        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+        // A word the user taught the keyboard is not a dictionary word in incognito,
+        // a password field, or a no-learning field.
+        if (!personalizationBlocked()
+            && helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)) return true
         if (dictionaryHas(word)) return true
         // The binary dictionary stores "thinking", not "Thinking". A sentence capital
         // is the same word and must not be treated as unknown.
@@ -789,8 +791,45 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         return lower != word && dictionaryHas(lower)
     }
 
-    private fun dictionaryHas(word: String): Boolean =
-        dictionaryGroups.any { isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, it) }
+    private fun dictionaryHas(word: String): Boolean {
+        // User history is personal. Password and incognito fields do not consult it.
+        val types = if (personalizationBlocked()) {
+            arrayOf(Dictionary.TYPE_MAIN, Dictionary.TYPE_USER)
+        } else {
+            DictionaryFacilitator.ALL_DICTIONARY_TYPES
+        }
+        return dictionaryGroups.any { isValidWord(word, types, it) }
+    }
+
+    override fun mainFrequency(word: String): Int {
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return -1
+        val value = try {
+            main.getFrequency(word)
+        } catch (_: Throwable) {
+            -1
+        }
+        return if (value < 0) -1 else value
+    }
+
+    override fun sequenceProbability(previous: String, word: String): Int {
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return 0
+        val context = if (previous.isEmpty()) {
+            NgramContext.BEGINNING_OF_SENTENCE
+        } else {
+            NgramContext(NgramContext.WordInfo(previous))
+        }
+        val value = try {
+            main.getNgramProbability(context, word)
+        } catch (_: Throwable) {
+            Dictionary.NOT_A_PROBABILITY
+        }
+        return if (value < 0) 0 else value
+    }
+
+    override fun mainVocabState(): String {
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return "missing"
+        return helium314.keyboard.latin.glide.GlideTyping.vocabState(main)
+    }
 
     override fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false

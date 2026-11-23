@@ -72,6 +72,10 @@ class TypingPathAutocorrectTest {
         if (!dictionary.hasAtLeastOneInitializedMainDictionary()) {
             installMainDictionary(corpusWords())
         }
+        val main = installedMainDictionary()
+        if (main != null) {
+            helium314.keyboard.latin.glide.GlideTyping.awaitVocabulary(main, 5000)
+        }
         val params = KeyboardParams()
         params.GRID_WIDTH = 1
         params.GRID_HEIGHT = 1
@@ -516,6 +520,79 @@ class TypingPathAutocorrectTest {
         return words
     }
 
+    @Test fun illStaysAfterAreWereAndBeen() {
+        installMainDictionary(corpusWords() + mapOf("ill" to 140, "are" to 180, "were" to 160, "been" to 150, "you" to 200, "they" to 160, "it" to 160, "has" to 150))
+        assertEquals("you are ill", words(typeFresh("you are ill ")))
+        assertEquals("they were ill", words(typeFresh("they were ill ")))
+        assertEquals("it has been ill", words(typeFresh("it has been ill ")))
+    }
+
+    @Test fun bigramSwapsTheirForThereOnTheTypingPath() {
+        val dict = MemoryMainDictionary(corpusWords() + mapOf(
+            "put" to 140, "it" to 180, "over" to 150, "their" to 160, "there" to 170,
+        ))
+        dict.ngrams = mapOf("over" to "there" to 160, "over" to "their" to 20)
+        installDictionary(dict)
+        assertEquals("put it over there", words(typeFresh("put it over their ")))
+    }
+
+    @Test fun learnedChoiceIsNotAppliedInANoLearningField() {
+        val dir = latinIME.filesDir
+        java.io.File(dir, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME).delete()
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.reload(dir)
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.note(dir, "teh", "zzsecret")
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.note(dir, "teh", "zzsecret")
+        assertEquals("zzsecret", words(typeFresh("teh ")))
+        val blocked = EditorInfo()
+        blocked.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        blocked.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        assertTrue(words(typeIn(blocked, "teh ")) != "zzsecret")
+        java.io.File(dir, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME).delete()
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.reload(dir)
+    }
+
+    @Test fun passwordFieldDoesNotLearnTheTypedWord() {
+        val dir = latinIME.filesDir
+        java.io.File(dir, helium314.keyboard.latin.autocorrect.LearnedWords.FILE_NAME).delete()
+        helium314.keyboard.latin.autocorrect.LearnedWords.reload(dir)
+        val info = EditorInfo()
+        info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        info.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        typeIn(info, "zzsecretword ")
+        assertEquals(false, helium314.keyboard.latin.autocorrect.LearnedWords.remembers("zzsecretword"))
+    }
+
+    private fun typeIn(info: EditorInfo, text: String): String {
+        ShadowInputMethodService.reset()
+        ShadowInputMethodService.currentInputType = info.inputType
+        latinIME.mHandler.onStartInput(info, false)
+        latinIME.mHandler.onStartInputView(info, true)
+        ShadowLooper.idleMainLooper()
+        if (!dictionary.hasAtLeastOneInitializedMainDictionary()) installMainDictionary(corpusWords())
+        shadowKeyboard?.let { KeyboardSwitcher.getInstance().useKeyboardForTest(it) }
+        val settings = Settings.getValues()
+        for (ch in text) {
+            if (!ch.isLetter() && ch != '\'') {
+                latinIME.mInputLogic.performUpdateSuggestionStripSync(settings, InputStyle.TYPING)
+                ShadowLooper.idleMainLooper()
+            }
+            latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(ch.code))
+            ShadowLooper.idleMainLooper()
+        }
+        return ShadowInputMethodService.text
+    }
+
+    private fun installedMainDictionary(): Dictionary? {
+        val impl = dictionary
+        val groupsField = impl.javaClass.getDeclaredField("dictionaryGroups")
+        groupsField.isAccessible = true
+        val groups = groupsField.get(impl) as List<*>
+        val group = groups.firstOrNull() ?: return null
+        val getDict = group.javaClass.getDeclaredMethod("getDict", String::class.java)
+        getDict.isAccessible = true
+        return getDict.invoke(group, Dictionary.TYPE_MAIN) as Dictionary?
+    }
+
     private fun installMainDictionary(words: Map<String, Int>) {
         installDictionary(MemoryMainDictionary(words))
     }
@@ -572,6 +649,7 @@ private class CaseSensitiveThinkingDictionary(words: Map<String, Int>) : Diction
 
 /** Main-dictionary stand-in used when the process cannot open the bundled binary. */
 private class MemoryMainDictionary(words: Map<String, Int>) : Dictionary(TYPE_MAIN, Locale.US) {
+    var ngrams: Map<Pair<String, String>, Int> = emptyMap()
     private val entries = words.mapKeys { it.key.lowercase(Locale.US) }
 
     override fun getSuggestions(
@@ -602,6 +680,15 @@ private class MemoryMainDictionary(words: Map<String, Int>) : Dictionary(TYPE_MA
     override fun isInDictionary(word: String) = entries.containsKey(word.lowercase(Locale.US))
 
     override fun getFrequency(word: String) = entries[word.lowercase(Locale.US)] ?: NOT_A_PROBABILITY
+
+    override fun getNgramProbability(ngramContext: helium314.keyboard.latin.NgramContext, word: String): Int {
+        val previous = if (ngramContext.prevWordCount > 0) {
+            ngramContext.getNthPrevWord(1)?.toString()?.lowercase(Locale.US).orEmpty()
+        } else {
+            ""
+        }
+        return ngrams[previous to word.lowercase(Locale.US)] ?: NOT_A_PROBABILITY
+    }
 
     override fun forEachWord(visitor: WordVisitor) {
         for ((word, prob) in entries) visitor.visit(word, prob)

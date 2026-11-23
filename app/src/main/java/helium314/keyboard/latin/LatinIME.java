@@ -98,6 +98,8 @@ public class LatinIME extends InputMethodService implements
     static final String TAG = LatinIME.class.getSimpleName();
     /** The signed autocorrect probe is on the main thread. Don't let old suggestion work pile up. */
     public static volatile boolean sFastProbe;
+    /** Gate 2 is measuring. Do not learn from the corpus, and do not flood the log. */
+    public static volatile boolean sGate2;
     private static final boolean TRACE = false;
 
     private static final int PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT = 2;
@@ -1513,6 +1515,10 @@ public class LatinIME extends InputMethodService implements
      * "sp" is space and "bs" is backspace. A plain word is typed and then a space.
      */
     private void runProbeScript(final String script, final int attempt) {
+        if ("gate2".equals(script)) {
+            startGate2(attempt);
+            return;
+        }
         if (script.startsWith("noise+")) {
             runNoiseProbe(script, attempt);
             return;
@@ -1544,6 +1550,97 @@ public class LatinIME extends InputMethodService implements
                 }
             }
         }
+    }
+
+    private void startGate2(final int attempt) {
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (keyboard == null || view == null || view.getWidth() <= 0 || keyboard.getKey('a') == null) {
+            if (attempt < 40) {
+                mHandler.postDelayed(() -> startGate2(attempt + 1), 200);
+            } else {
+                android.util.Log.i("SecureKeyboard.Gate2", "result {\"error\":\"keyboard\"}");
+            }
+            return;
+        }
+        sGate2 = true;
+        sFastProbe = true;
+        helium314.keyboard.latin.gate.Gate2Session.start(new helium314.keyboard.latin.gate.Gate2Session.Host() {
+            @Override public helium314.keyboard.keyboard.Keyboard keyboard() {
+                return mKeyboardSwitcher.getKeyboard();
+            }
+            @Override public void post(Runnable run) { mHandler.post(run); }
+            @Override public void postDelayed(Runnable run, long delayMs) { mHandler.postDelayed(run, delayMs); }
+            @Override public long letter(int code, int x, int y) {
+                final long started = android.os.SystemClock.elapsedRealtimeNanos();
+                onEvent(helium314.keyboard.event.Event.createSoftwareKeypressEvent(code, 0, x, y, false));
+                return android.os.SystemClock.elapsedRealtimeNanos() - started;
+            }
+            @Override public long space(int x, int y) {
+                final long started = android.os.SystemClock.elapsedRealtimeNanos();
+                mKeyboardActionListener.onCodeInput(
+                        helium314.keyboard.latin.common.Constants.CODE_SPACE, x, y, false);
+                return android.os.SystemClock.elapsedRealtimeNanos() - started;
+            }
+            @Override public String readField() {
+                final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return "";
+                final CharSequence text = ic.getTextBeforeCursor(800, 0);
+                return text == null ? "" : text.toString();
+            }
+            @Override public void clearField() {
+                final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return;
+                ic.finishComposingText();
+                ic.deleteSurroundingText(800, 800);
+            }
+            @Override public String vocabState() { return mDictionaryFacilitator.mainVocabState(); }
+            @Override public int skipped() {
+                return helium314.keyboard.latin.glide.GlideTyping.correctionsSkippedWhileLoading
+                        + helium314.keyboard.latin.autocorrect.DictionaryBusy.skipped.get();
+            }
+            @Override public void resetSkipped() {
+                helium314.keyboard.latin.glide.GlideTyping.correctionsSkippedWhileLoading = 0;
+                helium314.keyboard.latin.autocorrect.DictionaryBusy.skipped.set(0);
+            }
+            @Override public int frequency(String word) { return mDictionaryFacilitator.mainFrequency(word); }
+            @Override public java.io.InputStream openCorpus() {
+                try {
+                    return getAssets().open("gate2/corpus.tsv");
+                } catch (final java.io.IOException failure) {
+                    throw new RuntimeException(failure);
+                }
+            }
+            @Override public void dropVocab() {
+                helium314.keyboard.latin.glide.GlideTyping.dropCachedVocabulary();
+            }
+            @Override public void refreshSuggestions() {
+                mInputLogic.performUpdateSuggestionStripSync(mSettings.getCurrent(),
+                        helium314.keyboard.latin.InputStyle.PREDICTION);
+            }
+            @Override public String topSuggestions() {
+                final helium314.keyboard.latin.suggestions.SuggestedWords words = mInputLogic.mSuggestedWords;
+                final StringBuilder out = new StringBuilder();
+                final int n = Math.min(3, words.size());
+                for (int i = 0; i < n; i++) {
+                    if (i > 0) out.append('\t');
+                    out.append(words.getWord(i));
+                }
+                return out.toString();
+            }
+            @Override public void writeResult(String json) {
+                sGate2 = false;
+                sFastProbe = false;
+                try {
+                    final java.io.File file = new java.io.File(getFilesDir(), "gate2-result.json");
+                    try (java.io.FileWriter writer = new java.io.FileWriter(file, false)) {
+                        writer.write(json);
+                    }
+                } catch (final java.io.IOException ignored) {
+                    android.util.Log.i("SecureKeyboard.Gate2", "write failed");
+                }
+            }
+        });
     }
 
     /**

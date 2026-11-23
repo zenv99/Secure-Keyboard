@@ -115,6 +115,14 @@ public abstract class Dictionary {
     }
 
     /**
+     * Probability of [word] after [ngramContext], or {@link #NOT_A_PROBABILITY}.
+     * The default is "this dictionary has no bigrams".
+     */
+    public int getNgramProbability(final NgramContext ngramContext, final String word) {
+        return NOT_A_PROBABILITY;
+    }
+
+    /**
      * Get the maximum frequency of the word.
      * @param word the word to get the maximum frequency of.
      */

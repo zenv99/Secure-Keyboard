@@ -139,7 +139,8 @@ class ProximityAutocorrectTest {
         assertEquals("don't", correct("dont"))
         assertEquals("I'm", correct("im"))
         assertEquals("can't", correct("cant"))
-        assertEquals("I'll", ProximityAutocorrect.correct("ill", vocab))
+        // "ill" is a real word. I'll is chosen on the typing path from a bigram, not here.
+        assertNull(ProximityAutocorrect.correct("ill", vocab))
         assertNull(ProximityAutocorrect.correct("ill", vocab, previous = "feel"))
         assertEquals("I've", correct("ive"))
         assertEquals("Don't", correct("Dont"))
@@ -168,7 +169,7 @@ class ProximityAutocorrectTest {
         assertEquals("good", ProximityAutocorrect.correct("gpod", words))
         assertEquals("I am going", ProximityAutocorrect.missingSpace("iamgoing", words))
         assertEquals("don't", ProximityAutocorrect.correct("dont", words))
-        assertEquals("there", ProximityAutocorrect.correct("their", words, previous = "over"))
+        assertNull(ProximityAutocorrect.correct("their", words, previous = "over"))
     }
 
     @Test fun aRevertedWordIsLearnedAndNotCorrectedAgain() {
@@ -193,13 +194,14 @@ class ProximityAutocorrectTest {
         assertNull(ProximityAutocorrect.correct("I", vocab))
         assertEquals("Hello", ProximityAutocorrect.correct("hello", vocab, sentenceStart = true))
         assertNull(correct("hello"))
-        assertEquals("there", ProximityAutocorrect.correct("their", vocab, previous = "over"))
-        assertEquals("their", ProximityAutocorrect.correct("there", vocab, previous = "of"))
+        // Real words stay in the non-word fixer. The typing path applies a bigram swap.
+        assertNull(ProximityAutocorrect.correct("their", vocab, previous = "over"))
+        assertNull(ProximityAutocorrect.correct("there", vocab, previous = "of"))
         assertNull(correct("their"))
-        assertEquals("it's", ProximityAutocorrect.correct("its", vocab, previous = "know"))
+        assertNull(ProximityAutocorrect.correct("its", vocab, previous = "know"))
         assertNull(correct("its"))
-        assertEquals("from", ProximityAutocorrect.correct("form", vocab, previous = "away"))
-        assertEquals("form", ProximityAutocorrect.correct("from", vocab, previous = "a"))
+        assertNull(ProximityAutocorrect.correct("form", vocab, previous = "away"))
+        assertNull(ProximityAutocorrect.correct("from", vocab, previous = "a"))
         assertNull(correct("form"))
         assertEquals("that's", correct("thats"))
         assertEquals("what's", correct("whats"))

@@ -3,7 +3,7 @@ name: Secure Keyboard quality gates
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421', 'cursor/ime-show-hotfix-7421', 'cursor/v110-send-autocorrect-7421']
+    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421', 'cursor/ime-show-hotfix-7421', 'cursor/v110-send-autocorrect-7421', 'cursor/gate2-autocorrect-7421']
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
@@ -227,6 +227,81 @@ jobs:
         with:
           name: autocorrect-gate-log
           path: autocorrect-gate.log
+          if-no-files-found: ignore
+
+  gate2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK platform and NDK
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
+      - name: Build one signed release APK
+        env:
+          SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
+          SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
+          printf '%s' "$SK_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/sk.jks"
+          keytool -list -keystore "$RUNNER_TEMP/sk.jks" -storepass "$PW" -alias securekeyboard >/dev/null
+          export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
+          export SK_KEYSTORE_PASSWORD="$PW"
+          export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
+          if [ "$SK_VERSION_CODE" -le 4479 ]; then export SK_VERSION_CODE=4480; fi
+          export SK_VERSION_NAME="1.0.10"
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          mkdir -p release-apks
+          cp app/build/outputs/apk/release/*.apk release-apks/sk-gate2.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+          key: avd-34-google-apis-x86_64
+      - name: Gate 2 on the signed APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: |
+            bash securekeyboard-project/ci/build_tapbench.sh
+            PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk | tee gate2.log
+      - name: Upload Gate 2 result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate2-result
+          path: |
+            gate2.log
+            gate2-result.json
           if-no-files-found: ignore
 
   emulator-smoke:
