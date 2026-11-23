@@ -144,6 +144,10 @@ object GlideTyping {
                 swaps.getOrPut(key) { ArrayList() }.add(n)
             }
         }
+        val byProb = compareByDescending<Int> { probs[it] }
+        for (list in groups.values) list.sortWith(byProb)
+        for (list in seconds.values) list.sortWith(byProb)
+        for (list in swaps.values) list.sortWith(byProb)
         val byLetters = HashMap<String, Int>(words.size)
         for (n in words.indices) {
             val key = helium314.keyboard.latin.autocorrect.AutocorrectPolicy.lettersOf(words[n])
@@ -451,7 +455,7 @@ object GlideTyping {
                         if (--left == 0) return
                     }
                 }
-                add(nearFirst(typedLetters[0], distance), 4000)
+                add(nearFirst(typedLetters[0], distance), 8000)
                 val second = helium314.keyboard.latin.autocorrect.KeyGeometry.baseLetter(typedLetters[0]).code
                 add(vocab.bySecond[second], 250)
                 if (typedLetters.length >= 2) {
@@ -470,7 +474,8 @@ object GlideTyping {
                     if (cp > 0xFFFF) continue
                     val ch = helium314.keyboard.latin.autocorrect.KeyGeometry.baseLetter(cp.toChar())
                     if (distance(f, ch) <= 2.3f) {
-                        for (n in arr) out.add(n)
+                        val keep = minOf(arr.size, 800)
+                        for (i in 0 until keep) out.add(arr[i])
                     }
                 }
                 return out.toIntArray()

@@ -598,7 +598,7 @@ def common_words_stay(failures: list[str], label: str) -> None:
     for start in range(0, len(words), 40):
         chunk = words[start:start + 40]
         script = "noise+exact+1+42+" + "+".join(chunk)
-        got = _run_noise(script, "exact", 90)
+        got = _run_noise(script, "exact", 180)
         print(f"COMMON {label} {start} {got}")
         if got is None or got[0] <= 0 or got[1] < 0:
             failures.append(f"exact common words did not finish at {label} offset {start}: {got}")

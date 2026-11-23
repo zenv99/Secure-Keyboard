@@ -305,7 +305,7 @@ object ProximityAutocorrect {
                 || keepsFirst
                 || swapWins
             )
-        lastDebug = "budget=$budget best=${chosen ?: "-"}:e$bestEdits:p$bestProb " +
+        lastDebug = "cands=${indexes.size} budget=$budget best=${chosen ?: "-"}:e$bestEdits:p$bestProb " +
             "second=e$secondEdits:p$secondProb margin=$marginOk top=${traced.joinToString(",")}"
         if (chosen == null || !marginOk) return null
         return applyCase(typed, chosen, sentenceStart)
@@ -497,7 +497,8 @@ object ProximityAutocorrect {
         if (letters in DO_NOT_SPLIT) return null
         var best = bestSplit(letters, words)
         val fuzzyBoth = fuzzyBothSides(letters, words, distance)
-        if (fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) best = fuzzyBoth
+        val exactPhrase = best != null && best.first.count { it == ' ' } >= 2
+        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) best = fuzzyBoth
         if (letters.length >= 6) {
             for (i in 1 until letters.lastIndex) {
                 val ch = letters[i]
