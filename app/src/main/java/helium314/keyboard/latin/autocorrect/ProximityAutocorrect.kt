@@ -525,6 +525,7 @@ object ProximityAutocorrect {
         if (AutocorrectPolicy.isLiteralToken(typed)) return null
         if (isExactVocabularyWord(typed, words, distance)) return null
         if (letters in DO_NOT_SPLIT) return null
+        exactThree(letters, words)?.let { return it }
         var best = bestSplit(letters, words)
         val fuzzyBoth = fuzzyBothSides(letters, words, distance)
         val exactPhrase = best != null && best.first.count { it == ' ' } >= 2
@@ -539,6 +540,35 @@ object ProximityAutocorrect {
                 if (split != null && (best == null || split.second > best.second)) best = split
                 val fuzzy = fuzzyPair(cut, words, distance)
                 if (fuzzy != null && (best == null || fuzzy.second > best.second)) best = fuzzy
+            }
+        }
+        return best?.first
+    }
+
+    /**
+     * "iamgoing" is three common words even when the dictionary has no bigram row.
+     * A two-word concatenation is left to [bestSplit], which still requires a bigram.
+     */
+    private fun exactThree(letters: String, words: WordSource): String? {
+        if (letters.length !in 6..18) return null
+        fun piece(slice: String): Pair<String, Int>? {
+            if (slice == "i") return "I" to 210
+            if (slice == "a") return "a" to 180
+            if (slice.length < 2) return null
+            val hit = words.exact(slice) ?: return null
+            if (hit.second < 150) return null
+            return hit
+        }
+        var best: Pair<String, Int>? = null
+        for (i in 1 until letters.length - 2) {
+            val left = piece(letters.substring(0, i)) ?: continue
+            for (j in i + 1 until letters.length) {
+                val mid = piece(letters.substring(i, j)) ?: continue
+                val right = piece(letters.substring(j)) ?: continue
+                val score = left.second + mid.second + right.second
+                if (best == null || score > best.second) {
+                    best = "${left.first} ${mid.first} ${right.first}" to score
+                }
             }
         }
         return best?.first
