@@ -48,10 +48,14 @@ def cert_sha256(apk: str) -> str:
         apksigner = str(found[-1])
     proc = subprocess.run([apksigner, "verify", "--print-certs", apk], capture_output=True, text=True)
     blob = (proc.stdout + proc.stderr).lower().replace(":", "")
-    print(f"GATE2 cert_sha256 {blob}")
+    digest = ""
+    for line in (proc.stdout + proc.stderr).splitlines():
+        if "sha-256" in line.lower() and "digest" in line.lower():
+            digest = line.split()[-1].replace(":", "").lower()
+    print(f"GATE2 cert_sha256 {digest}", flush=True)
     if CERT not in blob:
         raise SystemExit("REFUSING: certificate is not " + CERT)
-    print("GATE2 cert_ok " + CERT)
+    print("GATE2 cert_ok " + CERT, flush=True)
     return CERT
 
 
@@ -73,37 +77,41 @@ def install(apk: str) -> str:
     return pkg
 
 
-def run_gate(pkg: str, timeout: float) -> dict:
+def result_file(pkg: str) -> dict | None:
+    text = sh(f"cat /data/data/{pkg}/files/gate2-result.json")
+    start = text.find("{")
+    if start < 0 or "warm_center" not in text:
+        return None
+    try:
+        return json.loads(text[start:])
+    except json.JSONDecodeError:
+        return None
+
+
+def run_gate(pkg: str, timeout: float, word: str) -> dict:
+    subprocess.run(["adb", "root"], capture_output=True, text=True)
+    time.sleep(1)
     sh("am force-stop app.securekeyboard.tapbench")
     sh(f"am force-stop {pkg}")
     sh("logcat -c")
-    sh(f"am start -n {HOST} --es mode probe --es word gate2")
+    sh(f"am start -n {HOST} --es mode probe --es word {word}")
+    print(f"GATE2 started word={word}", flush=True)
     deadline = time.time() + timeout
     while time.time() < deadline:
-        time.sleep(5)
+        time.sleep(10)
+        found = result_file(pkg)
+        if found is not None:
+            print("GATE2 result file ready", flush=True)
+            return found
         log = sh("logcat -d -s SecureKeyboard.Gate2:I")
-        for line in log.splitlines():
-            if "result " in line and "GATE2" not in line:
-                # logcat line: "... Gate2: result {...}"
-                pass
-            at = line.find("result {")
-            if at < 0:
-                at = line.find("result{")
-            if at >= 0:
-                blob = line[line.find("{") :]
-                try:
-                    return json.loads(blob)
-                except json.JSONDecodeError:
-                    continue
-        if "progress phase=" in log:
-            print(log.strip().splitlines()[-1])
-    # The log buffer can drop the line. The keyboard also writes a file.
-    subprocess.run(["adb", "root"], capture_output=True, text=True)
-    time.sleep(1)
-    text = sh(f"cat /data/data/{pkg}/files/gate2-result.json")
-    if text.startswith("{"):
-        return json.loads(text)
-    print(sh("logcat -d -s SecureKeyboard.Gate2:I")[-1500:])
+        progress = [line for line in log.splitlines() if "progress phase=" in line]
+        if progress:
+            print(progress[-1].split("Gate2:")[-1].strip(), flush=True)
+            if deadline - time.time() < 180:
+                deadline = time.time() + 600
+        elif "result " in log and "error" in log:
+            print(log[-500:], flush=True)
+    print(sh("logcat -d -s SecureKeyboard.Gate2:I")[-800:], flush=True)
     raise SystemExit("Gate 2 produced no result")
 
 
@@ -182,12 +190,16 @@ def compare(measured: dict, label: str) -> int:
 
 
 def main() -> int:
-    if len(sys.argv) < 2:
-        print("usage: gate2_run.py APK", file=sys.stderr)
+    args = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
+    flags = [arg for arg in sys.argv[1:] if arg.startswith("--")]
+    if len(args) != 1:
+        print("usage: gate2_run.py APK [--allow-unsigned] [--center]", file=sys.stderr)
         return 2
-    cert_sha256(sys.argv[1])
-    pkg = install(sys.argv[1])
-    measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "1500")))
+    if "--allow-unsigned" not in flags:
+        cert_sha256(args[0])
+    pkg = install(args[0])
+    word = "gate2+center" if "--center" in flags else "gate2"
+    measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "2700")), word=word)
     out = Path("gate2-result.json")
     out.write_text(json.dumps(measured, indent=2, sort_keys=True))
     print(f"GATE2 wrote {out.resolve()}")

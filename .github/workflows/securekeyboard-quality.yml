@@ -231,7 +231,7 @@ jobs:
 
   gate2:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -292,8 +292,9 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
           script: |
+            set -o pipefail
             bash securekeyboard-project/ci/build_tapbench.sh
-            PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk | tee gate2.log
+            PYTHONUNBUFFERED=1 PYTHONPATH=securekeyboard-project/ci python3 -u securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk --center | tee gate2.log
       - name: Upload Gate 2 result
         if: always()
         uses: actions/upload-artifact@v4

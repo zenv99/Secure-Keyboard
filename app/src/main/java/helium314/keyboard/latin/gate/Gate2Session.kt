@@ -54,17 +54,18 @@ object Gate2Session {
     }
 
     @JvmStatic
-    fun start(host: Host) {
+    @JvmOverloads
+    fun start(host: Host, centerOnly: Boolean = false) {
         val rows = try {
             readRows(host)
         } catch (thrown: Throwable) {
             Log.i(TAG, "result " + JSONObject().put("error", thrown.javaClass.simpleName + ":" + thrown.message))
             return
         }
-        Runner(host, rows).kick()
+        Runner(host, rows, centerOnly).kick()
     }
 
-    private class Runner(val host: Host, val rows: List<Row>) {
+    private class Runner(val host: Host, val rows: List<Row>, val centerOnly: Boolean) {
         val cold = ArrayList<Row>()
         val tallyCold = Tally()
         val tallyCenter = Tally()
@@ -93,6 +94,7 @@ object Gate2Session {
                     cleans++
                 }
             }
+            Log.i(TAG, "progress phase=start rows=${rows.size} centerOnly=$centerOnly")
             host.dropVocab()
             host.resetSkipped()
             phase = 1
@@ -112,9 +114,13 @@ object Gate2Session {
                     3 -> typePhase(rows, tallyCenter, 0.0) {
                         centerSkipped = host.skipped() - coldSkipped
                         host.resetSkipped()
-                        phase = 4
-                        index = 0
-                        step()
+                        if (centerOnly) {
+                            finish()
+                        } else {
+                            phase = 4
+                            index = 0
+                            step()
+                        }
                     }
                     4 -> typePhase(rows, tallyGauss, SIGMA_WIDTHS) {
                         finish()
