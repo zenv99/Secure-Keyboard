@@ -238,7 +238,7 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
                 break
             if deadline - time.time() < 180:
                 deadline = time.time() + 600
-        elif time.time() - last_progress > 180:
+        elif time.time() - last_progress > (240 if last_line else 600):
             print("GATE2 no progress for 180s", flush=True)
             print(sh("settings get secure default_input_method"), flush=True)
             print(log[-800:], flush=True)

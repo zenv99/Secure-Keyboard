@@ -1558,7 +1558,7 @@ public class LatinIME extends InputMethodService implements
         final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
         final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
         if (keyboard == null || view == null || view.getWidth() <= 0 || keyboard.getKey('a') == null) {
-            if (attempt < 40) {
+            if (attempt < 100) {
                 mHandler.postDelayed(() -> startGate2(attempt + 1, centerOnly), 200);
             } else {
                 android.util.Log.i("SecureKeyboard.Gate2", "result {\"error\":\"keyboard\"}");

@@ -164,7 +164,7 @@ object Gate2Session {
                 watch.put(row.typed, got)
             }
             index++
-            if (index % 250 == 0) {
+            if (index % 20 == 0) {
                 Log.i(TAG, "progress phase=$phase n=$index")
             }
             host.post(Runnable { step() })
