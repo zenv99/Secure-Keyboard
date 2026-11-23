@@ -38,7 +38,12 @@ class AutocorrectSmokeTest {
         assertEquals("receive", fix("recieve"))
         assertEquals("the", fix("teh"))
         assertEquals("I", fix("i"))
-        assertEquals("there", ProximityAutocorrect.correct("their", words, previous = "over"))
+        assertEquals(
+            "there",
+            helium314.keyboard.latin.autocorrect.ContextCorrection.prefer("their", "over") { left, right ->
+                words.pairScore(left, right)
+            },
+        )
         assertNull(ProximityAutocorrect.correct("jordan", words))
         assertNull(ProximityAutocorrect.correct("iPhone", words))
 

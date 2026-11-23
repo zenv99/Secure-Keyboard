@@ -384,27 +384,42 @@ def type_letters(text: str, cancel_cap: bool, auto_cap: bool = False, assume_shi
 
 
 def calibration_passes() -> bool:
-    if not load_layout():
-        print("CALIBRATION_FAIL layout did not include a-z")
-        return False
-    launch("plain", "")
-    focus_field()
-    sh("logcat -c")
-    type_letters("abcdefghijklmnopqrstuvwxyz", cancel_cap=True)
-    time.sleep(0.4)
-    letters = exact(read_text())
-    print(f"CALIBRATION letters={letters!r}")
-    launch("plain", "")
-    focus_field()
-    sh("logcat -c")
-    type_letters("the quick brown fox jumps over the lazy dog", cancel_cap=False, auto_cap=True)
-    type_letters(" ", cancel_cap=False)
-    time.sleep(0.5)
-    sentence = exact(read_text())
-    print(f"CALIBRATION sentence={sentence!r}")
-    ok = letters == "abcdefghijklmnopqrstuvwxyz" and sentence == "The quick brown fox jumps over the lazy dog"
-    print("CALIBRATION_OK" if ok else "CALIBRATION_FAIL")
-    return ok
+    """Retry when a system dialog covers the field. An empty read is not a keyboard failure."""
+    for attempt in range(1, 4):
+        dismiss_blockers()
+        if not load_layout():
+            print(f"CALIBRATION_FAIL layout did not include a-z attempt={attempt}")
+            continue
+        launch("plain", "")
+        if not tap_desc("bench-field"):
+            dismiss_blockers()
+            launch("plain", "")
+            if not tap_desc("bench-field"):
+                print(f"CALIBRATION field missing attempt={attempt}")
+                continue
+        time.sleep(0.7)
+        sh("logcat -c")
+        type_letters("abcdefghijklmnopqrstuvwxyz", cancel_cap=True)
+        time.sleep(0.4)
+        letters = exact(read_text())
+        print(f"CALIBRATION letters={letters!r}")
+        launch("plain", "")
+        if not tap_desc("bench-field"):
+            dismiss_blockers()
+            launch("plain", "")
+            tap_desc("bench-field")
+        time.sleep(0.7)
+        sh("logcat -c")
+        type_letters("the quick brown fox jumps over the lazy dog", cancel_cap=False, auto_cap=True)
+        type_letters(" ", cancel_cap=False)
+        time.sleep(0.5)
+        sentence = exact(read_text())
+        print(f"CALIBRATION sentence={sentence!r}")
+        ok = letters == "abcdefghijklmnopqrstuvwxyz" and sentence == "The quick brown fox jumps over the lazy dog"
+        print("CALIBRATION_OK" if ok else f"CALIBRATION_FAIL attempt={attempt}")
+        if ok:
+            return True
+    return False
 
 
 ENGINE = {
