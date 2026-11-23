@@ -197,8 +197,12 @@ def button_face() -> str:
 def load_layout() -> bool:
     launch("plain", "")
     focus_field()
-    time.sleep(1.2)
-    log = sh("logcat -d -s SecureKeyboard.Layout:I")
+    log = ""
+    for _ in range(12):
+        time.sleep(0.5)
+        log = sh("logcat -d -s SecureKeyboard.Layout:I")
+        if "key=space" in log and "key=a " in log:
+            break
     found: dict[str, tuple[int, int]] = {}
     for line in log.splitlines():
         match = re.search(r"key=(\S+) cx=(\d+) cy=(\d+)", line)
@@ -298,8 +302,7 @@ def probe_script(script: str) -> tuple[str, str]:
     sh("logcat -c")
     started = sh(f"am start -n {HOST} --es mode probe --es word '{script}'")
     print("LEARN start", started.strip().replace("\n", " ")[:160])
-    time.sleep(3.2)
-    raw = exact(read_text())
+    raw = wait_for_probe(12.0)
     log = sh("logcat -d -s SecureKeyboard.Autocorrect:I SecureKeyboard.Learn:I")
     print(f"LEARN field={raw!r}")
     for line in log.splitlines():
@@ -394,13 +397,24 @@ def learning_gate(apk: str, failures: list[str]) -> None:
         failures.append("user history file missing after import")
 
 
+def wait_for_probe(seconds: float = 8.0) -> str:
+    """The keyboard types after it has opened. Reading too early sees an empty field."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        time.sleep(0.4)
+        log = sh("logcat -d -s TapBench:I SecureKeyboard.Autocorrect:I SecureKeyboard.Learn:I")
+        if "typed=" in log or "TEXT=" in log:
+            time.sleep(0.5)
+            return exact(read_text())
+    return exact(read_text())
+
+
 def inject_word(word: str) -> str:
     sh("am force-stop app.securekeyboard.tapbench")
     sh("logcat -c")
     started = sh(f"am start -n {HOST} --es mode probe --es word {word}")
     print("INJECT", started.strip().replace("\n", " ")[:180])
-    time.sleep(2.2)
-    raw = exact(read_text())
+    raw = wait_for_probe()
     log = sh("logcat -d -s SecureKeyboard.Autocorrect:I")
     print(f"ENGINE {word} -> {raw!r}")
     for line in log.splitlines():
@@ -846,42 +860,51 @@ def trackpad_highlight_holds(failures: list[str]) -> None:
     x, y = KEYS.centers["space"]
     letters = [name for name in ("q", "w", "e", "a", "s", "d", "z", "x", "c") if name in KEYS.centers]
     sh("logcat -c")
-
-    def dropped(where: str) -> bool:
+    # One shell keeps the finger down across sleeps. Separate adb calls were lifting it.
+    cx, cy = x + 90, y
+    script = "\n".join([
+        f"input motionevent DOWN {x} {y}",
+        "sleep 0.6",
+        f"input motionevent MOVE {cx} {cy}",
+        "sleep 0.5",
+        f"input motionevent MOVE {cx} {cy - 70}",
+        "sleep 0.5",
+        f"input motionevent MOVE {cx - 120} {cy - 70}",
+        "sleep 0.5",
+        f"input motionevent MOVE {cx - 120} {cy + 10}",
+        "sleep 0.45",
+        f"input motionevent MOVE {cx - 80} {cy - 10}",
+        "sleep 0.35",
+        f"input motionevent UP {cx - 80} {cy - 10}",
+    ])
+    gesture = subprocess.Popen(["adb", "shell", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    samples: list[list[int]] = []
+    hold = None
+    pause = None
+    while gesture.poll() is None:
+        time.sleep(0.35)
         values = highlight_log()
-        print(f"TRACKPAD {where} highlight={values}")
-        if not values or values[-1] != 1 or 0 in values:
-            failures.append(f"trackpad highlight dropped at {where}: {values}")
-            return True
-        return False
-
-    sh(f"input motionevent DOWN {x} {y}")
-    time.sleep(0.55)
-    if dropped("hold"):
-        sh(f"input motionevent UP {x} {y}")
-        return
-    shot("trackpad-hold")
-    hold = screen_pixels()
-    moves = [(90, 0, "drag-right"), (0, -70, "drag-up"), (-120, 0, "drag-left"), (0, 80, "drag-down"), (40, -20, "drag-turn")]
-    cx, cy = x, y
-    for dx, dy, name in moves:
-        cx += dx
-        cy += dy
-        sh(f"input motionevent MOVE {cx} {cy}")
-        time.sleep(0.45)
-        if dropped(name):
-            sh(f"input motionevent UP {cx} {cy}")
-            return
-        if name in ("drag-up", "drag-turn"):
-            shot(f"trackpad-{name}")
-    pause = screen_pixels()
-    sh(f"input motionevent UP {cx} {cy}")
+        samples.append(values)
+        print(f"TRACKPAD sample highlight={values}")
+        if hold is None and values and values[-1] == 1:
+            shot("trackpad-hold")
+            hold = screen_pixels()
+        elif hold is not None and pause is None and len(samples) >= 4:
+            shot("trackpad-pause")
+            pause = screen_pixels()
+    gesture.wait(timeout=20)
     time.sleep(0.4)
     shot("trackpad-release")
     released = screen_pixels()
     values = highlight_log()
     print(f"TRACKPAD release highlight={values}")
-    if not values or values[-1] != 0 or values.count(0) != 1:
+    # The last sample can include the finger lifting. Every earlier sample must still be highlighted.
+    live = samples[:-1] if len(samples) > 1 else samples
+    if not any(sample and sample[-1] == 1 and 0 not in sample for sample in samples):
+        failures.append(f"trackpad highlight never came on: {samples}")
+    elif any(0 in sample for sample in live):
+        failures.append(f"trackpad highlight dropped while the finger was down: {samples}")
+    if not values or values[-1] != 0 or 0 in values[:-1]:
         failures.append(f"trackpad highlight did not stay up until release: {values}")
     ink_during = []
     for frame, label in ((hold, "hold"), (pause, "pause")):

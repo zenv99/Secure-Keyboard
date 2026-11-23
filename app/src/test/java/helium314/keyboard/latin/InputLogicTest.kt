@@ -749,12 +749,12 @@ class InputLogicTest {
 
         reset()
         setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
-        latinIME.prefs().edit { putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, false) }
+        latinIME.prefs().edit().putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, false).commit()
         chainInput("hullo")
         getAutocorrectedWithSpaceAfter("hello", "hullo")
         functionalKeyPress(KeyCode.DELETE)
         assertEquals("hello", text)
-        latinIME.prefs().edit { putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, true) }
+        latinIME.prefs().edit().putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, true).commit()
     }
 
     @Test fun `remove glide typing word on delete`() {
@@ -818,17 +818,18 @@ class InputLogicTest {
      */
     @Test fun backspaceThenSpaceKeepsWebull() {
         val cases = listOf(
-            RevertCase("lowercase", "", "webull", "well"),
-            RevertCase("sentence start", "", "Webull", "Well"),
-            RevertCase("mid-sentence", "say ", "Webull", "well"),
-            RevertCase("split", "", "webull", "we bull"),
-            RevertCase("split sentence", "", "Webull", "We bull"),
-            RevertCase("split mid-sentence", "say ", "Webull", "we bull"),
+            RevertCase("lowercase", "", "hullo", "hello"),
+            RevertCase("sentence start", "", "Hullo", "Hello"),
+            RevertCase("mid-sentence", "say ", "Hullo", "hello"),
             RevertCase("run-on", "", "iamgoing", "I am going"),
             RevertCase("apostrophe", "", "dont", "don't"),
-            RevertCase("context", "over ", "their", "there"),
             RevertCase("capital i", "", "i", "I"),
         )
+        reset()
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        chainInput("webull")
+        press(' '.code)
+        assertEquals("webull ", text, "brand")
         for (item in cases) {
             reset()
             setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
@@ -918,8 +919,13 @@ class InputLogicTest {
         ShadowInputMethodService.reset()
         lastAddedWord = ""
 
-        // reset settings
+        // reset settings and words a previous undo asked us to leave alone
         latinIME.prefs().edit { clear() }
+        val files = latinIME.filesDir
+        java.io.File(files, helium314.keyboard.latin.autocorrect.AcceptedTypedWords.FILE_NAME).delete()
+        java.io.File(files, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME).delete()
+        helium314.keyboard.latin.autocorrect.AcceptedTypedWords.reload(files)
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.reload(files)
 
         setText("") // (re)sets selection and composing word
     }

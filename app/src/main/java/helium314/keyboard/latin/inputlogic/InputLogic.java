@@ -2562,7 +2562,8 @@ public final class InputLogic {
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
             final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
-            if (fixed != null && !sameLetters(typedWord, fixed)) {
+            // A missed space or apostrophe keeps the same letters ("iamgoing", "im") and is still a change.
+            if (fixed != null && !fixed.equals(typedWord)) {
                 stringToCommit = capsMatchingTypedWord(typedWord, fixed);
                 autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
                         SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,

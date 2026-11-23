@@ -828,6 +828,7 @@ public class LatinIME extends InputMethodService implements
 
         // In landscape mode, this method gets called without the input view being created.
         if (mainKeyboardView == null) {
+            mHandler.post(this::logKeyLayout);
             return;
         }
 
@@ -1516,7 +1517,7 @@ public class LatinIME extends InputMethodService implements
         }
         final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
         if (keyboard == null || mKeyboardSwitcher.getMainKeyboardView() == null) {
-            if (attempt < 8) {
+            if (attempt < 25) {
                 mHandler.postDelayed(() -> runProbeScript(script, attempt + 1), 200);
             } else {
                 android.util.Log.i("SecureKeyboard.Autocorrect", "probe keyboard not ready word=" + script);
@@ -1556,7 +1557,7 @@ public class LatinIME extends InputMethodService implements
         final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
         final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
         if (keyboard == null || view == null) {
-            if (attempt < 8) {
+            if (attempt < 25) {
                 mHandler.postDelayed(() -> injectProbeWord(word, attempt + 1), 200);
             } else {
                 android.util.Log.i("SecureKeyboard.Autocorrect", "probe keyboard not ready word=" + word);
@@ -1601,7 +1602,20 @@ public class LatinIME extends InputMethodService implements
         final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
         final helium314.keyboard.keyboard.Keyboard keyboard = view == null ? null : view.getKeyboard();
         if (view == null || keyboard == null || view.getWidth() <= 0) {
-            if (attempt < 12) mHandler.postDelayed(() -> logKeyLayout(attempt + 1), 100);
+            if (view != null && attempt == 0) {
+                view.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
+                    @Override
+                    public void onLayoutChange(android.view.View v, int left, int top, int right, int bottom,
+                            int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                        if (v.getWidth() <= 0) return;
+                        v.removeOnLayoutChangeListener(this);
+                        logKeyLayout(0);
+                    }
+                });
+            }
+            if (attempt < 40) mHandler.postDelayed(() -> logKeyLayout(attempt + 1), 100);
+            else android.util.Log.i("SecureKeyboard.Layout",
+                    "key=none width=" + (view == null ? -1 : view.getWidth()));
             return;
         }
         final int[] origin = new int[2];
