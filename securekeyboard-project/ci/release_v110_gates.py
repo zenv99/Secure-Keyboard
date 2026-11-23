@@ -1331,6 +1331,9 @@ def zen_typos_sentences_slang(failures: list[str]) -> None:
         type_word(typed, cancel_cap=True)
         got = exact(read_text())
         print(f"TYPO {typed} -> {got!r}")
+        if typed in ("tge", "kke"):
+            native = [line for line in sh("logcat -d -s DictionaryFacilitatorImpl:I").splitlines() if "NATIVE " in line]
+            print(f"NATIVE {typed} " + " || ".join(native[-3:]))
         if folded(got) != expected:
             failures.append(f"{typed}: got {got!r} want {expected!r}")
     sentences = (
@@ -1423,6 +1426,7 @@ def dictionary_settings(apk: str, failures: list[str]) -> None:
     if "disabled by user" not in disabled:
         failures.append("turning off the included dictionary did not stick")
     sh(f"ime enable {IME}; ime set {IME}")
+    sh(f"am force-stop {PKG}")
     sh(f"am start -n {PKG}/helium314.keyboard.settings.SettingsActivity --ez skip_welcome true")
     xml = ""
     notice = "This language has no dictionary"
