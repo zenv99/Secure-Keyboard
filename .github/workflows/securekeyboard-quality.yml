@@ -237,6 +237,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          # a57dd827 is the v1.0.9 commit. A shallow checkout does not contain it.
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
