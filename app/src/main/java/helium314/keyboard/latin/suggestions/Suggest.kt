@@ -283,7 +283,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             val firstSuggestion = firstSuggestionInContainer ?: suggestionResults.first()
             if (suggestionResults.firstSuggestionExceedsConfidenceThreshold && firstOccurrenceOfTypedWordInSuggestions != 0) {
                 // mFirstSuggestionExceedsConfidenceThreshold is always set to false, so currently this branch is useless
-                return gate(true, true, firstSuggestion, consideredWord, typedWordInfo)
+                return gate(true, true, firstSuggestion, consideredWord, typedWordInfo, suggestionResults)
             }
             if (!AutoCorrectionUtils.suggestionExceedsThreshold(firstSuggestion, consideredWord, mAutoCorrectionThreshold)) {
                 // Score is too low for autocorrect
@@ -304,7 +304,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 }
                 if (firstSuggestion.sourceDict.mLocale !== typedWordInfo.sourceDict.mLocale) {
                     // dict locale different -> return the better match
-                    return gate(true, dictLocale == firstSuggestion.sourceDict.mLocale, firstSuggestion, consideredWord, typedWordInfo)
+                    return gate(true, dictLocale == firstSuggestion.sourceDict.mLocale, firstSuggestion, consideredWord, typedWordInfo, suggestionResults)
                 }
                 // the score difference may need tuning, but so far it seems alright
                 val firstWordBonusScore =
@@ -315,14 +315,14 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 val typedScoreForEmpty = firstAndTypedEmptyInfos.second?.score ?: 0
                 if (firstScoreForEmpty + firstWordBonusScore >= typedScoreForEmpty + 20) {
                     // first word is clearly better match for this ngram context
-                    return gate(true, true, firstSuggestion, consideredWord, typedWordInfo)
+                    return gate(true, true, firstSuggestion, consideredWord, typedWordInfo, suggestionResults)
                 }
                 hasAutoCorrection = false
             } else {
                 hasAutoCorrection = allowed
             }
         }
-        return gate(allowsToBeAutoCorrected, hasAutoCorrection, firstSuggestionInContainer, consideredWord, typedWordInfo)
+        return gate(allowsToBeAutoCorrected, hasAutoCorrection, firstSuggestionInContainer, consideredWord, typedWordInfo, suggestionResults)
     }
 
     private fun gate(
@@ -331,6 +331,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         suggestion: SuggestedWordInfo?,
         typed: String,
         typedWordInfo: SuggestedWordInfo?,
+        results: SuggestionResults?,
     ): Pair<Boolean, Boolean> {
         if (!has) return allows to false
         val candidate = suggestion?.word ?: return allows to has
@@ -338,9 +339,15 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             || suggestion.isKindOf(SuggestedWordInfo.KIND_SHORTCUT)
         // The suggestion list can omit a word that was typed on the exact keys ("the")
         // when a neighbour such as "are" scores higher. The dictionary, not that list,
-        // decides whether the typed word is real and must stay first.
-        val typedIsKnown = typedWordInfo != null || isExactDictionaryWord(typed)
+        // decides whether the typed word is real and must stay in the middle.
+        val typedIsKnown = typedWordInfo != null || isExactDictionaryWord(typed) || mustKeepTypedWord(typed)
         if (AutocorrectPolicy.suppressCorrection(typed, candidate, typedIsKnown, forced)) {
+            return allows to false
+        }
+        if (!typedIsKnown && !forced && !AutocorrectPolicy.clearlyBetter(
+                typed, candidate, suggestion.score, AutocorrectPolicy.runnerUpScore(results.orEmpty(), candidate, typed)
+            )
+        ) {
             return allows to false
         }
         return allows to has

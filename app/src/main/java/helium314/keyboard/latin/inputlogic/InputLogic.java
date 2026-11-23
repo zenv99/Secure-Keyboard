@@ -131,6 +131,9 @@ public final class InputLogic {
     private long mDoubleSpacePeriodCountdownStart;
 
     private boolean mJustRevertedACommit = false;
+
+    /** The word [commitCurrentAutoCorrection] last decided to insert. Read by the noise probe. */
+    public String lastProbeCommit;
     /** Typo the user just deleted, so the next committed word can be remembered as their choice. */
     private String mAwaitingReplacement;
     private String mLastCommittedTyped;
@@ -665,6 +668,11 @@ public final class InputLogic {
             mWordComposer.setAutoCorrection(suggestedWordInfo);
         }
         mSuggestedWords = suggestedWords;
+        final java.util.ArrayList<String> nextWords = new java.util.ArrayList<>();
+        final int shown = Math.min(12, suggestedWords.size());
+        for (int i = 0; i < shown; i++) nextWords.add(suggestedWords.getWord(i));
+        helium314.keyboard.keyboard.NextKeyBias.update(
+                mWordComposer.isComposingWord() ? mWordComposer.getTypedWord() : "", nextWords);
         final boolean newAutoCorrectionIndicator = suggestedWords.getWillAutoCorrect();
 
         // Put a blue underline to a word in TextView which will be auto-corrected.
@@ -2547,11 +2555,16 @@ public final class InputLogic {
         }
         // The dictionary suggestion stands. A real word, slang, and a brand stay as typed.
         // "i" may become "I". Our own guess runs only when that suggestion left the typo unchanged.
+        // A real word, a learned word, or slang stays. A user shortcut still expands.
+        // Capitalization of "i" and of a sentence start is the only other change.
+        final boolean userShortcut = typedWord != null
+                && helium314.keyboard.latin.inputlogic.TextReplacements.expand(typedWord) != null;
         if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
+                && !userShortcut
                 && (mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                     || mDictionaryFacilitator.isValidSpellingWord(typedWord))
                 && !helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
-                    .isCaseApostropheOrAccentOnly(typedWord, stringToCommit)) {
+                    .allowedCapitalization(typedWord, stringToCommit)) {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
@@ -2573,6 +2586,7 @@ public final class InputLogic {
         }
         // Keep punctuation tight against the corrected word ("the." not "the .").
         stringToCommit = AutocorrectSpacing.wordBeforeSeparator(stringToCommit, separator);
+        lastProbeCommit = stringToCommit;
         if (typedWord != null && typedWord.length() > 0 && typedWord.length() <= 24) {
             final StringBuilder suggestions = new StringBuilder();
             final int n = Math.min(3, mSuggestedWords.getSize());

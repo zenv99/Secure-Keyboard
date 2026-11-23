@@ -1511,6 +1511,10 @@ public class LatinIME extends InputMethodService implements
      * "sp" is space and "bs" is backspace. A plain word is typed and then a space.
      */
     private void runProbeScript(final String script, final int attempt) {
+        if (script.startsWith("noise+")) {
+            runNoiseProbe(script, attempt);
+            return;
+        }
         if (script.indexOf('+') < 0) {
             injectProbeWord(script);
             return;
@@ -1538,6 +1542,95 @@ public class LatinIME extends InputMethodService implements
                 }
             }
         }
+    }
+
+    /**
+     * Types [script] with each tap shifted by up to ±35% of that key's width.
+     * "noise+thinking+200+42" repeats one word. "noise+words+1+42+the+of+..." types each word once.
+     * The hit test is the real one, including the hidden next-letter bias.
+     */
+    private void runNoiseProbe(final String script, final int attempt) {
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (keyboard == null || view == null || view.getWidth() <= 0) {
+            if (attempt < 25) {
+                mHandler.postDelayed(() -> runNoiseProbe(script, attempt + 1), 200);
+            } else {
+                android.util.Log.i("SecureKeyboard.Autocorrect",
+                        "NOISE label=unavailable trials=0 replaced=-1 sample=keyboard");
+            }
+            return;
+        }
+        final String[] parts = script.split("\\+");
+        if (parts.length < 4) {
+            android.util.Log.i("SecureKeyboard.Autocorrect",
+                    "NOISE label=unavailable trials=0 replaced=-1 sample=script");
+            return;
+        }
+        final String mode = parts[1];
+        final int trials;
+        final long seed;
+        try {
+            trials = Integer.parseInt(parts[2]);
+            seed = Long.parseLong(parts[3]);
+        } catch (final NumberFormatException bad) {
+            android.util.Log.i("SecureKeyboard.Autocorrect",
+                    "NOISE label=unavailable trials=0 replaced=-1 sample=number");
+            return;
+        }
+        final java.util.ArrayList<String> words = new java.util.ArrayList<>();
+        if ("thinking".equals(mode)) {
+            words.add("thinking");
+        } else {
+            for (int i = 4; i < parts.length; i++) {
+                if (!parts[i].isEmpty()) words.add(parts[i]);
+            }
+        }
+        final helium314.keyboard.keyboard.Key space = keyboard.getKey(
+                helium314.keyboard.latin.common.Constants.CODE_SPACE);
+        final int sx = space == null ? 0 : space.getX() + space.getWidth() / 2;
+        final int sy = space == null ? 0 : space.getY() + space.getHeight() / 2;
+        int total = 0;
+        int replaced = 0;
+        final StringBuilder sample = new StringBuilder();
+        for (final String word : words) {
+            final int repeats = Math.max(1, trials);
+            for (int trial = 0; trial < repeats; trial++) {
+                total++;
+                mInputLogic.lastProbeCommit = null;
+                final helium314.keyboard.keyboard.TapNoise.Stream noise =
+                        new helium314.keyboard.keyboard.TapNoise.Stream(
+                                helium314.keyboard.keyboard.TapNoise.INSTANCE.trialSeed(seed, word, trial));
+                for (int i = 0; i < word.length(); ) {
+                    final int cp = word.codePointAt(i);
+                    final helium314.keyboard.keyboard.Key key = keyFor(keyboard, cp);
+                    final int width = key == null ? keyboard.mMostCommonKeyWidth : key.getWidth();
+                    final int[] off = noise.offset(Math.max(1, width));
+                    final int x = (key == null ? 0 : key.getX() + key.getWidth() / 2) + off[0];
+                    final int y = (key == null ? 0 : key.getY() + key.getHeight() / 2) + off[1];
+                    final helium314.keyboard.keyboard.Key hit = key == null ? null : view.detectHitKey(x, y);
+                    final int code = (hit != null && hit.getCode() > 0) ? hit.getCode() : cp;
+                    mKeyboardActionListener.onCodeInput(code, x, y, false);
+                    i += Character.charCount(cp);
+                }
+                mKeyboardActionListener.onCodeInput(
+                        helium314.keyboard.latin.common.Constants.CODE_SPACE, sx, sy, false);
+                final String commit = mInputLogic.lastProbeCommit == null
+                        ? "" : mInputLogic.lastProbeCommit;
+                final String got = commit.replaceAll("[^A-Za-z]", "").toLowerCase(java.util.Locale.ROOT);
+                if (!got.equals(word.toLowerCase(java.util.Locale.ROOT))) {
+                    replaced++;
+                    if (sample.length() < 180) {
+                        sample.append(word).append("->").append(got.isEmpty() ? "missing" : got).append(' ');
+                    }
+                }
+                final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+                if (ic != null) ic.deleteSurroundingText(80, 0);
+            }
+        }
+        android.util.Log.i("SecureKeyboard.Autocorrect",
+                "NOISE label=" + mode + " trials=" + total + " replaced=" + replaced
+                        + " sample=" + sample);
     }
 
     private void typeProbeCode(final int code) {

@@ -118,6 +118,10 @@ public class KeyDetector {
                 primaryKey = space;
             }
         }
+        // Likely next letters claim the gap. A tap still inside its own key is left alone.
+        if (primaryKey != null) {
+            primaryKey = NextKeyBias.prefer(mKeyboard, primaryKey, touchX, touchY);
+        }
         return primaryKey;
     }
 }

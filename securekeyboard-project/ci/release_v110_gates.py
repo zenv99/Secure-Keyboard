@@ -2,6 +2,7 @@
 """Real taps on the signed release APK: X send, Zen's typos, and slang."""
 from __future__ import annotations
 
+import math
 import os
 import re
 import struct
@@ -522,6 +523,181 @@ def common_words_stay(failures: list[str], label: str) -> None:
     print(f"COMMON {label} n={len(words)} changed={len(changed)} {' '.join(changed[:12])}")
     if changed:
         failures.append(f"common words changed at {label}: {changed[:12]}")
+
+
+def _noise_line(log: str, label: str) -> tuple[int, int, str] | None:
+    found = None
+    for line in log.splitlines():
+        if f"label={label}" not in line or "replaced=" not in line:
+            continue
+        trials = re.search(r"trials=(-?\d+)", line)
+        replaced = re.search(r"replaced=(-?\d+)", line)
+        sample = line.split("sample=", 1)[1].strip() if "sample=" in line else ""
+        if trials and replaced:
+            found = (int(trials.group(1)), int(replaced.group(1)), sample)
+    return found
+
+
+def _run_noise(script: str, label: str, timeout: float) -> tuple[int, int, str] | None:
+    sh("am force-stop app.securekeyboard.tapbench")
+    sh("logcat -c")
+    sh(f"am start -n {HOST} --es mode probe --es word '{script}'")
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        time.sleep(1.0)
+        log = sh("logcat -d -s SecureKeyboard.Autocorrect:I")
+        parsed = _noise_line(log, label)
+        if parsed is not None:
+            time.sleep(0.4)
+            return _noise_line(sh("logcat -d -s SecureKeyboard.Autocorrect:I"), label)
+    print(sh("logcat -d -s SecureKeyboard.Autocorrect:I")[-800:])
+    return None
+
+
+def noisy_words_stay(failures: list[str], label: str) -> tuple[int, int, int]:
+    """±35% key-width slips. A valid word, including thinking, must stay a valid word."""
+    thinking = _run_noise("noise+thinking+200+42", "thinking", 240)
+    print(f"NOISE {label} thinking {thinking}")
+    thinking_replaced = -1
+    if thinking is None or thinking[0] <= 0 or thinking[1] < 0:
+        failures.append(f"noisy thinking did not finish at {label}: {thinking}")
+    else:
+        thinking_replaced = thinking[1]
+        if thinking[1] != 0:
+            failures.append(f"noisy thinking changed at {label}: {thinking[1]}/{thinking[0]} {thinking[2]}")
+    words = common_word_list()
+    trials = 0
+    replaced = 0
+    samples: list[str] = []
+    missing = False
+    for start in range(0, len(words), 40):
+        chunk = words[start:start + 40]
+        script = "noise+words+1+42+" + "+".join(chunk)
+        got = _run_noise(script, "words", 180)
+        print(f"NOISE {label} words {start} {got}")
+        if got is None or got[0] <= 0 or got[1] < 0:
+            missing = True
+            failures.append(f"noisy common words did not finish at {label} offset {start}: {got}")
+            break
+        trials += got[0]
+        replaced += got[1]
+        if got[2]:
+            samples.append(got[2])
+        if replaced > 0 and len(samples) >= 4:
+            break
+    print(f"NOISE {label} common trials={trials} replaced={replaced} {' '.join(samples)[:240]}")
+    if not missing and replaced != 0:
+        failures.append(f"noisy common words changed at {label}: {replaced}/{trials} {' '.join(samples)[:180]}")
+    return thinking_replaced, replaced, trials
+
+
+_NOISE_MASK = (1 << 64) - 1
+_NOISE_MULT = 6364136223846793005
+_NOISE_ADD = 1442695040888963407
+_NOISE_MIX = 0x9E3779B97F4A7C15
+
+
+def _java_hash(word: str) -> int:
+    value = 0
+    for ch in word:
+        value = (value * 31 + ord(ch)) & 0xFFFFFFFF
+    if value >= 0x80000000:
+        value -= 0x100000000
+    return value
+
+
+def _trial_seed(base: int, word: str, trial: int) -> int:
+    mixed = (_java_hash(word) * _NOISE_MIX) & _NOISE_MASK
+    return (base ^ mixed ^ trial) & _NOISE_MASK
+
+
+def _noise_offsets(seed: int, count: int, key_width: int) -> list[tuple[int, int]]:
+    state = seed & _NOISE_MASK
+    offsets = []
+    for _ in range(count):
+        state = (state * _NOISE_MULT + _NOISE_ADD) & _NOISE_MASK
+        angle = ((state >> 33) & 0xFFFFFF) / float(0xFFFFFF) * 2 * math.pi
+        state = (state * _NOISE_MULT + _NOISE_ADD) & _NOISE_MASK
+        radius = ((state >> 33) & 0xFFFFFF) / float(0xFFFFFF) * 0.35 * key_width
+        offsets.append((int(math.cos(angle) * radius), int(math.sin(angle) * radius)))
+    return offsets
+
+
+def _heli_script(entries: list[tuple[str, int]], pitch: int) -> None:
+    lines = ["#!/system/bin/sh"]
+    for word, trial in entries:
+        for ch, (dx, dy) in zip(word, _noise_offsets(_trial_seed(42, word, trial), len(word), pitch)):
+            if ch not in KEYS.centers:
+                continue
+            x, y = KEYS.centers[ch]
+            lines.append(f"input tap {x + dx} {y + dy}")
+            lines.append("sleep 0.03")
+        if "space" in KEYS.centers:
+            sx, sy = KEYS.centers["space"]
+            lines.append(f"input tap {sx} {sy}")
+            lines.append("sleep 0.06")
+    path = Path("/tmp/heli-noise.sh")
+    path.write_text("\n".join(lines) + "\n")
+    subprocess.check_call(["adb", "push", str(path), "/data/local/tmp/heli-noise.sh"])
+
+
+def heli_noisy(failures: list[str], our_thinking: int, our_common: int, our_common_trials: int) -> None:
+    """Same ±35% slips on stock HeliBoard 4.2. Our replacement rate must not be higher."""
+    apk = Path("/tmp/HeliBoard_4.2-release.apk")
+    url = "https://github.com/Helium314/HeliBoard/releases/download/v4.2/HeliBoard_4.2-release.apk"
+    heli = "helium314.keyboard/helium314.keyboard.latin.LatinIME"
+    try:
+        if not apk.is_file():
+            import urllib.request
+            urllib.request.urlretrieve(url, apk)
+        install = subprocess.run(["adb", "install", "-r", str(apk)], capture_output=True, text=True)
+        print("HELI_NOISE install", ((install.stdout or "") + (install.stderr or ""))[-240:])
+        enabled = sh(f"ime enable {heli}")
+        selected = sh(f"ime set {heli}")
+        print("HELI_NOISE ime", enabled.strip(), selected.strip())
+        if "Error" in enabled or "Exception" in enabled or "Unknown" in enabled:
+            print("HELI_NOISE skipped ime")
+            return
+        pitch = 100
+        if "q" in KEYS.centers and "w" in KEYS.centers:
+            pitch = abs(KEYS.centers["w"][0] - KEYS.centers["q"][0]) or pitch
+        _heli_script([("thinking", trial) for trial in range(200)], pitch)
+        launch("plain", "")
+        focus_field()
+        sh("logcat -c")
+        sh("sh /data/local/tmp/heli-noise.sh", timeout=600)
+        time.sleep(1.0)
+        tokens = word_tokens(exact(read_text()))
+        replaced = sum(1 for token in tokens if token != "thinking")
+        print(f"HELI_NOISE thinking tokens={len(tokens)} replaced={replaced}")
+        if len(tokens) < 100:
+            print("HELI_NOISE thinking misaligned, not used as the bar")
+        elif our_thinking >= 0 and our_thinking > replaced:
+            failures.append(f"noisy thinking worse than HeliBoard: {our_thinking} > {replaced}")
+        common = common_word_list()
+        _heli_script([(word, 0) for word in common], pitch)
+        launch("plain", "")
+        focus_field()
+        sh("logcat -c")
+        sh("sh /data/local/tmp/heli-noise.sh", timeout=900)
+        time.sleep(1.0)
+        got = word_tokens(exact(read_text()))
+        heli_replaced = 0
+        for index, word in enumerate(common):
+            have = got[index] if index < len(got) else ""
+            if have != word:
+                heli_replaced += 1
+        print(f"HELI_NOISE common tokens={len(got)} replaced={heli_replaced} n={len(common)}")
+        if len(got) < len(common) // 2:
+            print("HELI_NOISE common misaligned, not used as the bar")
+        elif our_common_trials > 0 and (our_common / our_common_trials) > (heli_replaced / max(1, len(got))):
+            failures.append(
+                f"noisy common words worse than HeliBoard: {our_common}/{our_common_trials} > {heli_replaced}/{len(got)}"
+            )
+    except Exception as exc:
+        print(f"HELI_NOISE skipped {exc}")
+    finally:
+        sh(f"ime enable {IME}; ime set {IME}")
 
 
 def engine_words(failures: list[str], label: str) -> None:
@@ -1097,6 +1273,8 @@ def main() -> int:
     print("ENGINE default")
     engine_words(failures, "default")
     common_words_stay(failures, "default")
+    thinking_default, common_default, common_trials = noisy_words_stay(failures, "default")
+    heli_noisy(failures, thinking_default, common_default, common_trials)
     calibrated = True
 
     typos = {
@@ -1217,6 +1395,7 @@ def main() -> int:
             if got != expected:
                 failures.append(f"max {typed!r}: got {got!r}")
     common_words_stay(failures, "max")
+    noisy_words_stay(failures, "max")
     set_confidence("0.42")
 
     try:
