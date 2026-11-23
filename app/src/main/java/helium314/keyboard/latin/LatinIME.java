@@ -98,6 +98,8 @@ public class LatinIME extends InputMethodService implements
     static final String TAG = LatinIME.class.getSimpleName();
     /** The signed autocorrect probe is on the main thread. Don't let old suggestion work pile up. */
     public static volatile boolean sFastProbe;
+    /** Bumped when a new exact-word probe starts, so the previous chunk stops posting. */
+    private int mNoiseGeneration;
     /** Gate 2 is measuring. Do not learn from the corpus, and do not flood the log. */
     public static volatile boolean sGate2;
     private static final boolean TRACE = false;
@@ -1718,9 +1720,10 @@ public class LatinIME extends InputMethodService implements
         final int sx = space == null ? 0 : space.getX() + space.getWidth() / 2;
         final int sy = space == null ? 0 : space.getY() + space.getHeight() / 2;
         sFastProbe = true;
+        final int generation = ++mNoiseGeneration;
         // One trial per main-thread turn. The whole chunk used to run inside one
         // message, so the system treated the keyboard as not responding and killed
-        // it before the result line was written.
+        // it before the result line was written. A new chunk cancels the previous one.
         mHandler.post(new Runnable() {
             int wordIndex = 0;
             int trial = 0;
@@ -1729,6 +1732,7 @@ public class LatinIME extends InputMethodService implements
             final StringBuilder sample = new StringBuilder();
 
             @Override public void run() {
+                if (generation != mNoiseGeneration) return;
                 if (wordIndex >= words.size()) {
                     sFastProbe = false;
                     android.util.Log.i("SecureKeyboard.Autocorrect",

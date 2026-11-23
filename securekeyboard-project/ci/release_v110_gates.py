@@ -425,6 +425,7 @@ def calibration_passes() -> bool:
 # Printed on every signed run. A miss here does not block the release.
 TRACKED_TYPOS = {
     "tgus", "kke", "om", "tyies", "iamgoing", "fycjed", "fomoeow", "veeore", "uo",
+    "idnyi", "tedtnme",
 }
 
 

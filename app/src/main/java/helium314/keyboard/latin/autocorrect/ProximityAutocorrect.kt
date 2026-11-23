@@ -595,7 +595,10 @@ object ProximityAutocorrect {
         fun piece(slice: String): Int {
             if (slice == "i" || slice == "a") return if (slice == "i") 210 else 180
             if (slice.length < 2) return -1
-            return words.exact(slice)?.second ?: -1
+            val prob = words.exact(slice)?.second ?: -1
+            // A rare fragment must not outscore a real correction such as "remember".
+            if (prob < 100) return -1
+            return prob
         }
         var best = 0
         for (i in 1 until letters.length) {
