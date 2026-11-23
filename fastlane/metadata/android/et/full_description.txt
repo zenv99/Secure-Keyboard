@@ -1,4 +1,4 @@
-HeliBoard on privaatsust austav avatud lähtekoodiga klahvistik, mis põhineb AOSP-il / OpenBoardil.
+Secure Keyboard on privaatsust austav avatud lähtekoodiga klahvistik, mis põhineb AOSP-il / OpenBoardil.
 Ei kasuta interneti luba ning on seega toimib 100% võrguühenduseta.
 
 Funktsionaalsus:

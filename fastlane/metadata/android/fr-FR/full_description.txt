@@ -1,4 +1,4 @@
-HeliBoard est un clavier open-source respectueux de la vie privée, basé sur AOSP / OpenBoard.
+Secure Keyboard est un clavier open-source respectueux de la vie privée, basé sur AOSP / OpenBoard.
 N'utilise pas l'autorisation internet et est donc 100% hors ligne.
 
 Caractéristiques :

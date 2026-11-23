@@ -2,7 +2,7 @@
 
 This repository is a personal development fork of [HeliBoard](https://github.com/HeliBorg/HeliBoard), a privacy-conscious, customizable Android keyboard. **Secure Keyboard** is the product name for this privacy-first development track, built on the HeliBoard open-source keyboard foundation. The upstream HeliBoard application remains the current working app while Secure Keyboard-specific enhancements are developed and validated.
 
-![Secure Keyboard — Type Freely. Privately.](assets/secure-keyboard-banner.svg)
+![Secure Keyboard](../assets/secure-keyboard-banner.svg)
 
 [View the Secure Keyboard engineering plan](securekeyboard-project/README.md) · [Development roadmap](securekeyboard-project/docs/ROADMAP.md) · [Architecture](securekeyboard-project/docs/ARCHITECTURE.md) · [Privacy requirements](securekeyboard-project/docs/PRIVACY.md) · [Open development PR](https://github.com/zenv99/HeliBoard/pull/1)
 
