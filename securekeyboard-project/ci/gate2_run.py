@@ -194,8 +194,13 @@ def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tupl
 def run_gate(pkg: str, timeout: float, word: str) -> dict:
     subprocess.run(["adb", "root"], capture_output=True, text=True)
     time.sleep(1)
+    ime = f"{pkg}/helium314.keyboard.latin.LatinIME"
     sh("am force-stop app.securekeyboard.tapbench")
     sh(f"am force-stop {pkg}")
+    # force-stop drops the selected keyboard. Put it back before the field opens.
+    sh(f"ime enable {ime}; ime set {ime}")
+    sh(f"settings put secure default_input_method {ime}")
+    sh("settings put secure show_ime_with_hard_keyboard 1")
     sh(
         f"rm -f /data/data/{pkg}/files/gate2-result.json /data/user/0/{pkg}/files/gate2-result.json "
         f"/data/data/{pkg}/files/gate2-words.tsv /data/user/0/{pkg}/files/gate2-words.tsv"
@@ -224,6 +229,7 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
                 deadline = time.time() + 600
         elif time.time() - last_progress > 180:
             print("GATE2 no progress for 180s", flush=True)
+            print(sh("settings get secure default_input_method"), flush=True)
             print(log[-800:], flush=True)
             break
     print(sh("logcat -d -s SecureKeyboard.Gate2:I")[-800:], flush=True)
