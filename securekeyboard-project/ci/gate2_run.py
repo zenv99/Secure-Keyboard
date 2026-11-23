@@ -66,9 +66,7 @@ def install(apk: str) -> str:
         raise SystemExit(text)
     pkg = package_of(apk)
     ime = f"{pkg}/helium314.keyboard.latin.LatinIME"
-    sh(f"ime enable {ime}; ime set {ime}")
-    sh("ime disable com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME")
-    sh(f"settings put secure default_input_method {ime}")
+    select_keyboard(pkg, ime)
     sh("settings put secure show_ime_with_hard_keyboard 1")
     host = Path(__file__).resolve().parent / "tapbench" / "build" / "tapbench.apk"
     if not host.is_file():
@@ -86,6 +84,20 @@ def result_file(pkg: str) -> dict | None:
         return json.loads(text[start:])
     except json.JSONDecodeError:
         return None
+
+
+def select_keyboard(pkg: str, ime: str) -> None:
+    """The emulator image otherwise keeps the voice input method selected."""
+    sh("ime disable com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME || true")
+    sh("ime disable com.google.android.tts/com.google.android.apps.speech.tts.googletts.settings.asr.voiceime.VoiceInputMethodService || true")
+    sh(f"ime enable {ime}")
+    sh(f"ime set {ime}")
+    sh(f"settings put secure default_input_method {ime}")
+    current = sh("settings get secure default_input_method")
+    print(f"GATE2 ime {current}", flush=True)
+    if pkg not in current:
+        print(sh("ime list -s"), flush=True)
+        raise SystemExit(f"keyboard was not selected: {current}")
 
 
 def words_file(pkg: str) -> str:
@@ -198,8 +210,7 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
     sh("am force-stop app.securekeyboard.tapbench")
     sh(f"am force-stop {pkg}")
     # force-stop drops the selected keyboard. Put it back before the field opens.
-    sh(f"ime enable {ime}; ime set {ime}")
-    sh(f"settings put secure default_input_method {ime}")
+    select_keyboard(pkg, ime)
     sh("settings put secure show_ime_with_hard_keyboard 1")
     sh(
         f"rm -f /data/data/{pkg}/files/gate2-result.json /data/user/0/{pkg}/files/gate2-result.json "
