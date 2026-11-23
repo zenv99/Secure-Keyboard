@@ -1618,6 +1618,33 @@ public class LatinIME extends InputMethodService implements
                     "key=none width=" + (view == null ? -1 : view.getWidth()));
             return;
         }
+        final String report = layoutReport(view, keyboard);
+        if (report == null) return;
+        for (final String line : report.split("\n")) {
+            if (line.startsWith("key=")) android.util.Log.i("SecureKeyboard.Layout", line);
+        }
+        try {
+            final java.io.File dir = getFilesDir();
+            final java.io.File tmp = new java.io.File(dir, "sk-layout.txt.tmp");
+            final java.io.File out = new java.io.File(dir, "sk-layout.txt");
+            try (java.io.FileOutputStream stream = new java.io.FileOutputStream(tmp)) {
+                stream.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            if (!tmp.renameTo(out)) {
+                try (java.io.FileOutputStream stream = new java.io.FileOutputStream(out)) {
+                    stream.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        } catch (final Exception ignored) {
+        }
+    }
+
+    /** Screen centers of the measured keys. Null until the IME window has a height. */
+    private String layoutReport(final helium314.keyboard.keyboard.MainKeyboardView view,
+            final helium314.keyboard.keyboard.Keyboard keyboard) {
+        if (view.getWidth() <= 0 || view.getHeight() <= 0) return null;
+        final StringBuilder report = new StringBuilder();
+        report.append("height=").append(view.getHeight()).append('\n');
         final int[] origin = new int[2];
         view.getLocationOnScreen(origin);
         for (final helium314.keyboard.keyboard.Key key : keyboard.getSortedKeys()) {
@@ -1627,18 +1654,42 @@ public class LatinIME extends InputMethodService implements
             final int top = origin[1] + key.getY();
             final int right = left + key.getWidth();
             final int bottom = top + key.getHeight();
-            android.util.Log.i("SecureKeyboard.Layout",
-                    "key=" + name + " left=" + left + " top=" + top + " right=" + right + " bottom=" + bottom
-                            + " cx=" + ((left + right) / 2) + " cy=" + ((top + bottom) / 2));
+            report.append("key=").append(name)
+                    .append(" left=").append(left).append(" top=").append(top)
+                    .append(" right=").append(right).append(" bottom=").append(bottom)
+                    .append(" cx=").append((left + right) / 2).append(" cy=").append((top + bottom) / 2)
+                    .append('\n');
         }
         if (hasSuggestionStripView()) {
             final int[] voice = mSuggestionStripView.voiceKeyScreenRect();
             if (voice != null) {
-                android.util.Log.i("SecureKeyboard.Layout",
-                        "key=voice left=" + voice[0] + " top=" + voice[1] + " right=" + voice[2] + " bottom=" + voice[3]
-                                + " cx=" + ((voice[0] + voice[2]) / 2) + " cy=" + ((voice[1] + voice[3]) / 2));
+                report.append("key=voice left=").append(voice[0]).append(" top=").append(voice[1])
+                        .append(" right=").append(voice[2]).append(" bottom=").append(voice[3])
+                        .append(" cx=").append((voice[0] + voice[2]) / 2)
+                        .append(" cy=").append((voice[1] + voice[3]) / 2).append('\n');
             }
         }
+        return report.toString();
+    }
+
+    @Override
+    protected void dump(final java.io.FileDescriptor fd, final java.io.PrintWriter writer, final String[] args) {
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (view != null) view.post(() -> { view.requestLayout(); view.invalidate(); });
+        final helium314.keyboard.keyboard.Keyboard keyboard = view == null ? null : view.getKeyboard();
+        final String report = (view == null || keyboard == null) ? null : layoutReport(view, keyboard);
+        if (report != null) {
+            try {
+                final java.io.File dir = getFilesDir();
+                try (java.io.FileOutputStream stream = new java.io.FileOutputStream(new java.io.File(dir, "sk-layout.txt"))) {
+                    stream.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            } catch (final Exception ignored) {
+            }
+        }
+        writer.println("SK_LAYOUT begin");
+        writer.print(report == null ? "height=0\n" : report);
+        writer.println("SK_LAYOUT end");
     }
 
     private static String layoutName(final int code) {

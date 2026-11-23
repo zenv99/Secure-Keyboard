@@ -45,13 +45,57 @@ object DictationPipeline {
 
     fun wordCount(text: String) = wordsOf(text).size
 
+    /**
+     * A one-token hallucination ("9") from a noise window. A real one-letter word is only "a" or "i".
+     */
+    fun isJunkHallucination(text: String): Boolean {
+        val words = wordsOf(text)
+        if (words.size != 1) return false
+        val word = words[0].trim { !it.isLetterOrDigit() }
+        if (word.length == 1 && word.lowercase() !in setOf("a", "i")) return true
+        return word.isNotEmpty() && word.all { it.isDigit() }
+    }
+
+    /** One whisper window: floats in [-1, 1], plus the seconds of speech those floats came from. */
+    class WhisperWindow(val samples: FloatArray, val seconds: Double)
+
+    /**
+     * The buffers [AsrService] passes to whisper. 16 kHz mono, PCM16 scaled by 1/32768,
+     * with 0.3 s of leading silence so the first word is not on the clip edge.
+     */
+    fun whisperWindows(speech: ShortArray, split: Boolean = true): List<WhisperWindow> {
+        if (speech.size < SAMPLE_RATE / 4) return emptyList()
+        if (split) {
+            val phrases = speechSegments(speech)
+            if (phrases.size > 1) {
+                return phrases.flatMap { range ->
+                    val piece = speech.copyOfRange(range.first, range.last + 1)
+                    whisperWindows(piece, split = false)
+                }
+            }
+        }
+        val ranges = if (speech.size <= SINGLE_PASS_MAX_SAMPLES) listOf(0 until speech.size)
+            else windows(speech.size)
+        val lead = SAMPLE_RATE * 3 / 10
+        val out = ArrayList<WhisperWindow>()
+        for (range in ranges) {
+            val piece = speech.copyOfRange(range.first, range.last + 1)
+            if (piece.size < SAMPLE_RATE / 4) continue
+            val trimmed = trimSilence(piece) ?: continue
+            if (trimmed.size < SAMPLE_RATE / 4) continue
+            val body = normalizeForDecode(trimmed)
+            out.add(WhisperWindow(FloatArray(lead) + body, trimmed.size / SAMPLE_RATE.toDouble()))
+        }
+        return out
+    }
+
     fun norm(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
 
     /**
      * Encoder frames that cover [seconds] of audio. 0 means the full 30 s model window.
      * 50 frames per second. A window shorter than the clip drops the ending.
      * Floor of 640 (12.8 s): tighter windows previously looped on short clips.
-     * Keep this in sync with whisper_jni.cpp.
+     * Keep this in sync with whisper_decode.cpp.
      */
     fun audioContextFrames(seconds: Double): Int {
         val frames = ceil(seconds * 50.0).toInt() + 50

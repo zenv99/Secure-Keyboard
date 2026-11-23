@@ -194,25 +194,83 @@ def button_face() -> str:
     return ""
 
 
-def load_layout() -> bool:
-    launch("plain", "")
-    focus_field()
-    log = ""
-    for _ in range(12):
-        time.sleep(0.5)
-        log = sh("logcat -d -s SecureKeyboard.Layout:I")
-        if "key=space" in log and "key=a " in log:
-            break
+def keyboard_frame_height() -> int:
+    """Height of the IME window from dumpsys. Zero until the window is on screen and measured."""
+    text = sh("dumpsys input_method; dumpsys window windows")
+    best = 0
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if "InputMethod" not in line and "input method" not in line.lower() and "Ime" not in line:
+            continue
+        block = "\n".join(lines[index:index + 40])
+        for match in re.finditer(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", block):
+            height = int(match.group(4)) - int(match.group(2))
+            if 200 < height < 2000:
+                best = max(best, height)
+        for match in re.finditer(r"Rect\((-?\d+),\s*(-?\d+)\s*-\s*(-?\d+),\s*(-?\d+)\)", block):
+            height = int(match.group(4)) - int(match.group(2))
+            if 200 < height < 2000:
+                best = max(best, height)
+    return best
+
+
+def read_layout_report() -> str:
+    """Key rects written by the IME after it measured itself, plus the service dump."""
+    nudge = sh(f"dumpsys activity service {IME}")
+    paths = " ".join(
+        f"/data/user_de/0/{PKG}/files/sk-layout.txt /data/user/0/{PKG}/files/sk-layout.txt".split()
+    )
+    stored = sh(f"cat {paths} 2>/dev/null")
+    return stored + "\n" + nudge
+
+
+def parse_layout(report: str) -> dict[str, tuple[int, int]]:
     found: dict[str, tuple[int, int]] = {}
-    for line in log.splitlines():
+    for line in report.splitlines():
         match = re.search(r"key=(\S+) cx=(\d+) cy=(\d+)", line)
         if match:
             found[match.group(1)] = (int(match.group(2)), int(match.group(3)))
-    KEYS.centers = found
-    missing = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if ch not in found]
-    print(f"LAYOUT keys={len(found)} missing={''.join(missing)}")
-    Path("/tmp/sk-keys.txt").write_text("\n".join(f"{name} {x} {y}" for name, (x, y) in sorted(found.items())))
-    return not missing and "space" in found and "shift" in found
+    return found
+
+
+def load_layout() -> bool:
+    """Show the IME, wait until its window is taller than 0, then read the key rects. Three tries."""
+    subprocess.call(["adb", "root"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.call(["adb", "wait-for-device"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for attempt in range(1, 4):
+        launch("plain", "")
+        focus_field()
+        height = 0
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            height = keyboard_frame_height()
+            if height > 0:
+                break
+            time.sleep(0.4)
+        print(f"LAYOUT attempt={attempt} window_height={height}")
+        if height <= 0:
+            continue
+        # Ask the IME to lay out again now that the window has a frame, then read its own rects.
+        sh(f"dumpsys activity service {IME}")
+        report = ""
+        for _ in range(8):
+            time.sleep(0.4)
+            report = read_layout_report()
+            found = parse_layout(report)
+            if "space" in found and "a" in found and "shift" in found:
+                break
+        found = parse_layout(report)
+        KEYS.centers = found
+        missing = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if ch not in found]
+        print(f"LAYOUT keys={len(found)} missing={''.join(missing)} height_line={'height=' in report}")
+        if not missing and "space" in found and "shift" in found:
+            Path("/tmp/sk-keys.txt").write_text(
+                "\n".join(f"{name} {x} {y}" for name, (x, y) in sorted(found.items()))
+            )
+            return True
+    KEYS.centers = {}
+    Path("/tmp/sk-keys.txt").write_text("")
+    return False
 
 
 def type_letters(text: str, cancel_cap: bool, auto_cap: bool = False) -> None:
@@ -542,7 +600,8 @@ def install_dictation_wav(wav: Path) -> None:
             f"mkdir -p {files} && cp /data/local/tmp/sk-dictation.wav {files}/sk-dictation.wav && "
             f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
             f"chown $uid:$gid {files}/sk-dictation.wav && "
-            f"(chcon --reference={files} {files}/sk-dictation.wav || restorecon {files}/sk-dictation.wav || true)"
+            f"ctx=$(ls -Zd {files} | awk '{{print $1}}'); chcon \"$ctx\" {files}/sk-dictation.wav; "
+            f"ls -lZ {files}/sk-dictation.wav"
         ).strip())
 
 
@@ -966,9 +1025,14 @@ def main() -> int:
 
     failures: list[str] = []
     language_choice_survives_update(apk, failures)
+    # Key taps are meaningless until the IME window is measured. Stop here instead of
+    # spending the rest of the job hitting the wrong keys.
+    if not calibration_passes():
+        print("CALIBRATION_FAIL aborting the job before any further taps")
+        print("V110_FAIL")
+        print(" - calibration did not type a-z and the alphabet sentence exactly")
+        return 1
     learning_gate(apk, failures)
-    if not load_layout():
-        failures.append("keyboard layout did not report a-z")
     trackpad_highlight_holds(failures)
     for mode, seed, expect in (
         ("x-compose", "hello", "hello"),
@@ -989,12 +1053,9 @@ def main() -> int:
     hold_on_send_appends(failures)
     print("ENGINE default")
     engine_words(failures, "default")
-    calibrated = calibration_passes()
-    if not calibrated:
-        failures.append("calibration did not type a-z and the alphabet sentence exactly")
-        print("CALIBRATION_FAIL tap sentences are not counted")
+    calibrated = True
 
-    typos = {} if not calibrated else {
+    typos = {
         "mornonfbbabe": "morning babe",
         "tgus": "this",
         "kke": "like",
@@ -1129,11 +1190,11 @@ def main() -> int:
         for root in (f"/data/user_de/0/{PKG}", f"/data/user/0/{PKG}"):
             files = f"{root}/files"
             copied = sh(
-                f"mkdir -p {files} && cp /data/local/tmp/sk-dictation.wav {files}/sk-dictation.wav && "
-                f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
-                f"chown $uid:$gid {files}/sk-dictation.wav && "
-                f"(chcon --reference={files} {files}/sk-dictation.wav || restorecon {files}/sk-dictation.wav || true) && "
-                f"ls -lZ {files}/sk-dictation.wav"
+            f"mkdir -p {files} && cp /data/local/tmp/sk-dictation.wav {files}/sk-dictation.wav && "
+            f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
+            f"chown $uid:$gid {files}/sk-dictation.wav && "
+            f"ctx=$(ls -Zd {files} | awk '{{print $1}}'); chcon \"$ctx\" {files}/sk-dictation.wav; "
+            f"ls -lZ {files}/sk-dictation.wav"
             )
             print(copied.strip())
         launch("plain", "")

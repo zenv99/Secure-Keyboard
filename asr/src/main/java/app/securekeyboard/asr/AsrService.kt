@@ -117,25 +117,8 @@ class AsrService : Service() {
         private var sessionText = ""
 
         init {
-            val clip = listOf(
-                java.io.File(this@AsrService.filesDir, "sk-dictation.wav"),
-                java.io.File("/data/local/tmp/sk-dictation.wav"),
-            ).firstOrNull { it.isFile && it.canRead() }
-            val fromFile = if (clip != null) {
-                try {
-                    DictationPipeline.readWavPcm16Mono(clip.readBytes())
-                } catch (_: Exception) {
-                    null
-                }
-            } else null
+            val fromFile = injectedClip()
             injected = fromFile
-            android.util.Log.i(
-                "SecureKeyboard.Dictate",
-                "recorder start injected=" + (fromFile != null)
-                    + " samples=" + (fromFile?.size ?: -1)
-                    + " rms=" + (if (fromFile != null) DictationPipeline.rms(fromFile) else -1)
-                    + " file=" + (clip?.absolutePath ?: "none"),
-            )
             if (fromFile != null) {
                 record = null
             } else {
@@ -279,41 +262,87 @@ class AsrService : Service() {
             return false
         }
 
+        private fun injectedClip(): ShortArray? {
+            val candidates = ArrayList<java.io.File>()
+            candidates.add(java.io.File(filesDir, "sk-dictation.wav"))
+            val deviceProtected = applicationInfo.deviceProtectedDataDir
+            if (!deviceProtected.isNullOrEmpty()) {
+                candidates.add(java.io.File(deviceProtected, "files/sk-dictation.wav"))
+            }
+            val credential = applicationInfo.dataDir
+            if (!credential.isNullOrEmpty()) {
+                candidates.add(java.io.File(credential, "files/sk-dictation.wav"))
+            }
+            candidates.add(java.io.File("/data/local/tmp/sk-dictation.wav"))
+            for (file in candidates) {
+                if (!file.isFile) continue
+                try {
+                    val pcm = DictationPipeline.readWavPcm16Mono(file.readBytes())
+                    android.util.Log.i(
+                        "SecureKeyboard.Dictate",
+                        "recorder start injected=true samples=" + pcm.size
+                            + " rms=" + DictationPipeline.rms(pcm)
+                            + " file=" + file.absolutePath,
+                    )
+                    return pcm
+                } catch (e: Exception) {
+                    android.util.Log.i(
+                        "SecureKeyboard.Dictate",
+                        "inject unreadable file=" + file.absolutePath
+                            + " " + e.javaClass.simpleName + " " + e.message,
+                    )
+                }
+            }
+            android.util.Log.i("SecureKeyboard.Dictate", "recorder start injected=false samples=-1 rms=-1 file=none")
+            return null
+        }
+
         private fun submit(pcm: ShortArray, last: Boolean, full: ShortArray? = null) {
             worker.execute {
+                // Earlier windows can be decoded before the model is loaded and then discarded.
+                // If they produced no words, the release must decode the whole capture, not the tail.
+                var audio = pcm
+                if (last && full != null && full.size > audio.size && sessionText.isBlank()) audio = full
                 var text = ""
-                var meta = "clip=" + String.format(java.util.Locale.US, "%.1f", pcm.size / SAMPLE_RATE.toDouble()) + "s too-short"
+                var meta = "clip=" + String.format(java.util.Locale.US, "%.1f", audio.size / SAMPLE_RATE.toDouble()) + "s too-short"
                 val startedAt = System.currentTimeMillis()
-                if (pcm.size >= MIN_SAMPLES) {
+                if (audio.size >= MIN_SAMPLES) {
                     try {
                         val engine = ensureWhisper()
-                        val silent = pcm.all { it.toInt() == 0 }
-                        val level = DictationPipeline.rms(pcm)
+                        val silent = audio.all { it.toInt() == 0 }
+                        val level = DictationPipeline.rms(audio)
+                        android.util.Log.i(
+                            "SecureKeyboard.Dictate",
+                            "decode source=" + (if (audio === full) "full" else "pending")
+                                + " samples=" + audio.size
+                                + " captured=" + (full?.size ?: audio.size),
+                        )
                         // Energy VAD: drop leading and trailing silence, but keep a soft ending.
-                        var speech = DictationPipeline.trimSilence(pcm)
-                        if (speech == null && last && full != null && full.size > pcm.size) {
+                        var speech = DictationPipeline.trimSilence(audio)
+                        if (speech == null && last && full != null && full.size > audio.size) {
                             speech = DictationPipeline.trimSilence(full)
                         }
                         if (speech == null && level > 300) {
                             android.util.Log.i("SecureKeyboard.Dictate", "vad dropped audible audio rms=$level, using the buffer")
-                            speech = pcm
+                            speech = audio
                         }
                         val segments = if (speech == null) 0 else DictationPipeline.speechSegments(speech).size
                         android.util.Log.i(
                             "SecureKeyboard.Dictate",
-                            "submit last=$last samples=${pcm.size} rms=$level speech=${speech?.size ?: 0} segments=$segments",
+                            "submit last=$last samples=${audio.size} rms=$level speech=${speech?.size ?: 0} segments=$segments",
                         )
                         if (silent) {
                             meta = "all-zero audio (mic blocked)"
                             reply(client, MSG_ERROR, code = ERR_SILENT)
                         } else if (speech == null) {
                             // nothing but background noise: Whisper would invent words ("you"), so type nothing
-                            meta = "only background noise, clip=" + String.format(java.util.Locale.US, "%.1f", pcm.size / SAMPLE_RATE.toDouble()) + "s"
+                            meta = "only background noise, clip=" + String.format(java.util.Locale.US, "%.1f", audio.size / SAMPLE_RATE.toDouble()) + "s"
                             if (last && sessionText.isBlank()) reply(client, MSG_ERROR, code = ERR_NO_SPEECH)
                         } else {
                             val prompt = DictationPipeline.carryPrompt(sessionText)
                             val tModel = System.currentTimeMillis()
                             text = transcribeSpeech(engine, speech, prompt)
+                            if (DictationPipeline.isJunkHallucination(text)) text = ""
                             val decodeMs = System.currentTimeMillis() - tModel
                             if (last) releaseDecodeMs += decodeMs else holdDecodeMs += decodeMs
                             val delta = DictationPipeline.addedWords(sessionText, text)
@@ -321,7 +350,7 @@ class AsrService : Service() {
                             text = delta
                             meta = String.format(java.util.Locale.US,
                                 "clip=%.1fs voiced=%.1fs words=%d model-wait=%dms transcribe=%dms load=%d hold_decode=%d release_decode=%d tail=%d",
-                                pcm.size / SAMPLE_RATE.toDouble(), DictationPipeline.voicedSeconds(speech), DictationPipeline.wordCount(text),
+                                audio.size / SAMPLE_RATE.toDouble(), DictationPipeline.voicedSeconds(speech), DictationPipeline.wordCount(text),
                                 tModel - startedAt, decodeMs, loadMs, holdDecodeMs, releaseDecodeMs, DictationPipeline.TAIL_MS)
                             if (text.isBlank() && last && sessionText.isBlank()) reply(client, MSG_ERROR, code = ERR_NO_SPEECH)
                         }
@@ -334,6 +363,7 @@ class AsrService : Service() {
                         if (last) reply(client, MSG_ERROR, code = ERR_AUDIO)
                     }
                 }
+                audio.fill(0)
                 pcm.fill(0)
                 if (last) sessionText = ""
                 reply(client, MSG_FINAL, text = text, last = last, meta = meta)
@@ -416,33 +446,24 @@ class AsrService : Service() {
         engine: WhisperBridge, pcm: ShortArray, ranges: List<IntRange>, prompt: String,
     ): String {
         var committed = ""
-        for (range in ranges) {
-            val piece = pcm.copyOfRange(range.first, range.last + 1)
-            if (piece.size < MIN_SAMPLES) continue
-            val trimmed = DictationPipeline.trimSilence(piece) ?: continue
-            val seconds = trimmed.size / SAMPLE_RATE.toDouble()
-            // 0.3 s of silence in front: a first word that starts at the clip edge is often dropped.
-            val body = normalizedFloats(trimmed)
-            val floats = FloatArray(SAMPLE_RATE * 3 / 10) + body
-            body.fill(0f)
+        // ranges is only used to decide whether this was one window. The samples themselves
+        // come from whisperWindows, which is also what the host unit test feeds the model.
+        if (ranges.isEmpty()) return ""
+        for (window in DictationPipeline.whisperWindows(pcm, split = false)) {
             val carry = DictationPipeline.carryPrompt(if (committed.isBlank()) prompt else committed)
-            val raw = engine.transcribe(floats, LANGUAGE, threads(), carry)
+            val raw = engine.transcribe(window.samples, LANGUAGE, threads(), carry)
             android.util.Log.i(
                 "SecureKeyboard.Dictate",
-                "whisper input=" + floats.size + " seconds=" + String.format(java.util.Locale.US, "%.2f", seconds)
+                "whisper input=" + window.samples.size + " seconds=" + String.format(java.util.Locale.US, "%.2f", window.seconds)
                     + " raw=" + raw.take(120),
             )
-            var text = DictationPipeline.clean(raw, seconds)
-            floats.fill(0f)
-            if (voicedEnough(trimmed) && DictationPipeline.wordCount(text) == 1 && text.trim().length == 1 &&
-                text.trim().lowercase() !in listOf("a", "i")) text = ""
+            var text = DictationPipeline.clean(raw, window.seconds)
+            window.samples.fill(0f)
+            if (DictationPipeline.isJunkHallucination(text)) text = ""
             if (text.isNotBlank()) committed = DictationPipeline.joinChunk(committed, text)
-            piece.fill(0)
         }
         return committed
     }
-
-    private fun voicedEnough(pcm: ShortArray) = DictationPipeline.voicedSeconds(pcm) >= 1.0
 
     /** Samples as floats. Quiet speech is raised, and a noise floor is not. */
     private fun normalizedFloats(pcm: ShortArray): FloatArray = DictationPipeline.normalizeForDecode(pcm)

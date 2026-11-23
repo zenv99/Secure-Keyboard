@@ -22,7 +22,7 @@ add_link_options(-Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack)
 
 add_subdirectory(${WHISPER_DIR} ${CMAKE_CURRENT_BINARY_DIR}/whisper)
 
-add_library(securekeyboard_whisper SHARED whisper_jni.cpp)
+add_library(securekeyboard_whisper SHARED whisper_jni.cpp whisper_decode.cpp)
 target_include_directories(securekeyboard_whisper PRIVATE ${WHISPER_DIR}/include ${WHISPER_DIR}/ggml/include)
 target_link_libraries(securekeyboard_whisper whisper)
 target_link_options(securekeyboard_whisper PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)

@@ -67,7 +67,7 @@ def install(wav: Path) -> None:
         sh(
             f"mkdir -p {files} && cp /data/local/tmp/sk-dictation.wav {files}/sk-dictation.wav && "
             f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); chown $uid:$gid {files}/sk-dictation.wav && "
-            f"(chcon --reference={files} {files}/sk-dictation.wav || true)"
+            f"ctx=$(ls -Zd {files} | awk '{{print $1}}'); chcon \"$ctx\" {files}/sk-dictation.wav"
         )
 
 
