@@ -45,27 +45,11 @@ object GlideTyping {
     /** The dictionary the user is typing against. Built on first use so a correction is not skipped while a background load is still running. */
     private fun vocabOf(dict: Dictionary): Vocab? {
         vocabs[dict]?.let { return it }
-        if (loading.contains(dict)) {
-            // A full dictionary is already loading. Don't build it again on the key path.
-            // The English list is large. 80 ms was returning before it loaded, so the
-            // first words were committed with no correction.
-            val deadline = System.nanoTime() + 8_000_000_000L
-            while (System.nanoTime() < deadline) {
-                vocabs[dict]?.let { return it }
-                if (!loading.contains(dict)) break
-                try { Thread.sleep(2) } catch (_: InterruptedException) { break }
-            }
-            return vocabs[dict]
-        }
-        synchronized(vocabs) {
-            vocabs[dict]?.let { return it }
-            if (loading.contains(dict)) return null
-            return try {
-                buildVocab(dict).also { vocabs[dict] = it }
-            } catch (_: Throwable) {
-                null
-            }
-        }
+        // Never walk the dictionary on the key thread. An 8 second wait there is an
+        // input ANR, and the field is read before the correction exists. prepare()
+        // loads it in the background; until that finishes, this returns null.
+        prepare(dict)
+        return vocabs[dict]
     }
 
     /** Starts loading the vocabulary of [dict] in the background (once). */
@@ -80,7 +64,7 @@ object GlideTyping {
             } finally {
                 loading.remove(dict)
             }
-        }, "glide-vocab").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+        }, "glide-vocab").apply { isDaemon = true }.start()
     }
 
     private fun buildVocab(dict: Dictionary): Vocab {

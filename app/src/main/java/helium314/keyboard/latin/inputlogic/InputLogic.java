@@ -2568,9 +2568,20 @@ public final class InputLogic {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
-        final boolean suggestionCorrected = stringToCommit != null && typedWord != null
-                && !sameLetters(typedWord, stringToCommit);
-        if (settingsValues.mAutoCorrectEnabled && !suggestionCorrected && typedWord != null
+        // A native guess such as "sejd" -> "Used" is not a nearby slip. Drop it and
+        // let the on-device corrector decide. A real dictionary word was already kept above.
+        if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
+                && !userShortcut
+                && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)
+                && !helium314.keyboard.latin.autocorrect.ProximityAutocorrect.INSTANCE
+                    .isPlausibleCorrection(typedWord, stringToCommit)) {
+            stringToCommit = typedWord;
+            autoCorrectionOrNull = null;
+        }
+        // The on-device corrector owns Zen's typos. A native guess only stays when
+        // that corrector has nothing to say.
+        if (settingsValues.mAutoCorrectEnabled && typedWord != null
                 && typedWord.length() > 1
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {

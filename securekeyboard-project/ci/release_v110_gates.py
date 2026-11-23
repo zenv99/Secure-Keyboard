@@ -378,6 +378,8 @@ def type_letters(text: str, cancel_cap: bool, auto_cap: bool = False) -> None:
         cmds.append("sleep 0.06")
         SHIFTED = False
         first = False
+    # Space commits on the keyboard thread. Give that commit time to reach the field.
+    cmds.append("sleep 0.45")
     sh("; ".join(cmds), timeout=90)
 
 
@@ -589,26 +591,26 @@ def wait_for_word_count(count: int, timeout: float) -> str:
 
 
 def common_words_stay(failures: list[str], label: str) -> None:
-    """Words typed on their own keys must not be replaced. Sentence case is not a change."""
+    """Words typed on their own key centers. The keyboard counts the commits itself."""
     words = common_word_list()
     changed: list[str] = []
+    trials = 0
     for start in range(0, len(words), 40):
         chunk = words[start:start + 40]
-        script = "+".join(word + "+sp" for word in chunk)
-        sh("am force-stop app.securekeyboard.tapbench")
-        sh("logcat -c")
-        sh(f"am start -n {HOST} --es mode probe --es word '{script}'")
-        raw = wait_for_word_count(len(chunk), 25)
-        got = word_tokens(raw)
-        for index, word in enumerate(chunk):
-            have = got[index] if index < len(got) else ""
-            if have != word:
-                changed.append(f"{word}->{have or 'missing'}")
-        if len(changed) >= 12:
+        script = "noise+exact+1+42+" + "+".join(chunk)
+        got = _run_noise(script, "exact", 150)
+        print(f"COMMON {label} {start} {got}")
+        if got is None or got[0] <= 0 or got[1] < 0:
+            failures.append(f"exact common words did not finish at {label} offset {start}: {got}")
+            return
+        trials += got[0]
+        if got[1]:
+            changed.append(got[2] or f"{got[1]} replaced")
+        if len(changed) >= 8:
             break
-    print(f"COMMON {label} n={len(words)} changed={len(changed)} {' '.join(changed[:12])}")
+    print(f"COMMON {label} n={trials} changed={len(changed)} {' '.join(changed)[:240]}")
     if changed:
-        failures.append(f"common words changed at {label}: {changed[:12]}")
+        failures.append(f"common words changed at {label}: {changed[:8]}")
 
 
 def _noise_line(log: str, label: str) -> tuple[int, int, str] | None:
@@ -1386,8 +1388,13 @@ def heli_side_by_side(our_thinking: int, failures: list[str]) -> None:
         if not apk.is_file():
             import urllib.request
             urllib.request.urlretrieve(url, apk)
-        install = subprocess.run(["adb", "install", "-r", str(apk)], capture_output=True, text=True)
-        print("HELI install", ((install.stdout or "") + (install.stderr or ""))[-200:])
+        install = subprocess.run(["adb", "install", "-r", "-t", str(apk)], capture_output=True, text=True)
+        print("HELI install", (install.stdout or "").strip(), (install.stderr or "").strip())
+        if install.returncode != 0 or "Success" not in (install.stdout or ""):
+            print("HELI skipped install")
+            return
+        time.sleep(1)
+        print("HELI list", sh("ime list -a -s"))
         enabled = sh(f"ime enable {heli}")
         if "Error" in enabled or "Exception" in enabled or "Unknown" in enabled:
             print("HELI skipped", enabled.strip())
@@ -1470,6 +1477,8 @@ def fast_autocorrect(apk: str) -> int:
     if not calibration_passes():
         print("AUTOCORRECT_FAIL calibration")
         return 1
+    # The dictionary index loads off the key thread. Give it the calibration window plus a moment.
+    time.sleep(3)
     print("AUTOCORRECT_PHASE exact-default")
     common_words_stay(failures, "default")
     print("AUTOCORRECT_PHASE thinking-noisy-default")

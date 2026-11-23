@@ -1578,6 +1578,7 @@ public class LatinIME extends InputMethodService implements
                     "NOISE label=unavailable trials=0 replaced=-1 sample=number");
             return;
         }
+        final boolean centerOnly = "exact".equals(mode);
         final java.util.ArrayList<String> words = new java.util.ArrayList<>();
         if ("thinking".equals(mode)) {
             words.add("thinking");
@@ -1605,7 +1606,7 @@ public class LatinIME extends InputMethodService implements
                     final int cp = word.codePointAt(i);
                     final helium314.keyboard.keyboard.Key key = keyFor(keyboard, cp);
                     final int width = key == null ? keyboard.mMostCommonKeyWidth : key.getWidth();
-                    final int[] off = noise.offset(Math.max(1, width));
+                    final int[] off = centerOnly ? new int[] {0, 0} : noise.offset(Math.max(1, width));
                     final int x = (key == null ? 0 : key.getX() + key.getWidth() / 2) + off[0];
                     final int y = (key == null ? 0 : key.getY() + key.getHeight() / 2) + off[1];
                     final helium314.keyboard.keyboard.Key hit = key == null ? null : view.detectHitKey(x, y);
