@@ -138,6 +138,8 @@ object ProximityAutocorrect {
                 "to the" to 30, "for you" to 30, "with me" to 30, "call me" to 40,
                 "tell me" to 40, "meet you" to 30, "need to" to 20, "want to" to 20,
                 "if you" to 80, "you need" to 40,
+                "over there" to 160, "of their" to 160, "know it's" to 160,
+                "away from" to 160, "a form" to 160,
                 "have to" to 20, "going to" to 40, "to go" to 30, "at home" to 30,
             )
         }
@@ -254,6 +256,9 @@ object ProximityAutocorrect {
             if (candidateLetters == typedLetters) continue
             val lenDiff = abs(candidateLetters.length - typedLetters.length)
             if (lenDiff > 2) continue
+            // A different first letter can be one neighbouring slip ("kke" → "like").
+            // It cannot turn "calender" into the shorter name "xander".
+            if (candidateLetters[0] != typedLetters[0] && lenDiff > 1) continue
             // "xored" is a prefix of "xoredrt" with two leftovers. That is not one slip.
             if (lenDiff >= 2 && typedLetters.startsWith(candidateLetters)) continue
             // "uo" may become "up". "duo" starts on D, which is not next to U.

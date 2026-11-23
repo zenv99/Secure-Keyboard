@@ -2564,11 +2564,13 @@ public final class InputLogic {
         String typedWord = mWordComposer.getTypedWord();
         String stringToCommit = (autoCorrectionOrNull != null) ? autoCorrectionOrNull.getWord() : typedWord;
         stringToCommit = capsMatchingTypedWord(typedWord, stringToCommit);
+        boolean learnedChoice = false;
         if (typedWord != null && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !settingsValues.mIncognitoModeEnabled
                 && !LatinIME.sGate2) {
             final String learned = helium314.keyboard.latin.autocorrect.CorrectionChoices.choice(typedWord);
             if (learned != null) {
+                learnedChoice = true;
                 stringToCommit = capsMatchingTypedWord(typedWord, learned);
                 autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
                         SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
@@ -2593,7 +2595,7 @@ public final class InputLogic {
         }
         // "uo" must not stay "duo": D is not next to U. Drop that native guess and
         // let the fallback score "up". A real word was already kept above.
-        if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
+        if (!learnedChoice && typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
                 && !userShortcut
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !mDictionaryFacilitator.isValidSpellingWord(typedWord)
@@ -2605,7 +2607,8 @@ public final class InputLogic {
         }
         // The on-device guess runs when native left a non-word unchanged, and a missed
         // space ("iamgoing") replaces a one-word native guess of that non-word.
-        if (settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
+        // A learned replacement is already the word the user picked. Leave it.
+        if (!learnedChoice && settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
                 && typedWord.length() > 1
                 && !userShortcut
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)

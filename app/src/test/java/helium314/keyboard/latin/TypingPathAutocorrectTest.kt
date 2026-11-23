@@ -565,6 +565,7 @@ class TypingPathAutocorrectTest {
     private fun typeIn(info: EditorInfo, text: String): String {
         ShadowInputMethodService.reset()
         ShadowInputMethodService.currentInputType = info.inputType
+        ShadowInputMethodService.currentImeOptions = info.imeOptions
         latinIME.mHandler.onStartInput(info, false)
         latinIME.mHandler.onStartInputView(info, true)
         ShadowLooper.idleMainLooper()
@@ -649,7 +650,23 @@ private class CaseSensitiveThinkingDictionary(words: Map<String, Int>) : Diction
 
 /** Main-dictionary stand-in used when the process cannot open the bundled binary. */
 private class MemoryMainDictionary(words: Map<String, Int>) : Dictionary(TYPE_MAIN, Locale.US) {
-    var ngrams: Map<Pair<String, String>, Int> = emptyMap()
+    var ngrams: Map<Pair<String, String>, Int> = RUN_ON_BIGRAMS
+
+    companion object {
+        /** Pairs the typing-path run-on cases split on. The release dictionary reads these from the binary file. */
+        val RUN_ON_BIGRAMS = mapOf(
+            ("i" to "am") to 80, ("am" to "going") to 80,
+            ("see" to "you") to 80, ("you" to "tomorrow") to 80,
+            ("thank" to "you") to 80, ("on" to "my") to 80, ("my" to "way") to 80,
+            ("what" to "time") to 80, ("gonna" to "go") to 80, ("is" to "going") to 80,
+            ("you" to "are") to 80, ("let" to "me") to 80, ("be" to "right") to 80,
+            ("right" to "back") to 80, ("on" to "the") to 80, ("in" to "the") to 80,
+            ("to" to "the") to 80, ("for" to "you") to 80, ("with" to "me") to 80,
+            ("call" to "me") to 80, ("tell" to "me") to 80, ("meet" to "you") to 80,
+            ("need" to "to") to 80, ("want" to "to") to 80, ("have" to "to") to 80,
+            ("going" to "to") to 80, ("to" to "go") to 80, ("at" to "home") to 80,
+        )
+    }
     private val entries = words.mapKeys { it.key.lowercase(Locale.US) }
 
     override fun getSuggestions(
