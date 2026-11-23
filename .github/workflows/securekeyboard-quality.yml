@@ -309,7 +309,11 @@ jobs:
           script: |
             set -o pipefail
             bash securekeyboard-project/ci/build_tapbench.sh
+            set +e
             PYTHONUNBUFFERED=1 PYTHONPATH=securekeyboard-project/ci python3 -u securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk release-apks/v109-gate.apk --center | tee gate2.log
+            code=${PIPESTATUS[0]}
+            set -e
+            exit "$code"
       - name: Upload Gate 2 result
         if: always()
         uses: actions/upload-artifact@v4

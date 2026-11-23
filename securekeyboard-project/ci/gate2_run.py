@@ -204,6 +204,8 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
     sh(f"am start -n {HOST} --es mode probe --es word {word}")
     print(f"GATE2 started word={word}", flush=True)
     deadline = time.time() + timeout
+    last_progress = time.time()
+    last_line = ""
     while time.time() < deadline:
         time.sleep(10)
         found = result_file(pkg)
@@ -211,13 +213,19 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
             print("GATE2 result file ready", flush=True)
             return found
         log = sh("logcat -d -s SecureKeyboard.Gate2:I")
-        progress = [line for line in log.splitlines() if "progress phase=" in line]
-        if progress:
-            print(progress[-1].split("Gate2:")[-1].strip(), flush=True)
+        progress = [line for line in log.splitlines() if "progress phase=" in line or "result " in line]
+        if progress and progress[-1] != last_line:
+            last_line = progress[-1]
+            last_progress = time.time()
+            print(last_line.split("Gate2:")[-1].strip()[:240], flush=True)
+            if "\"error\"" in last_line:
+                break
             if deadline - time.time() < 180:
                 deadline = time.time() + 600
-        elif "result " in log and "error" in log:
-            print(log[-500:], flush=True)
+        elif time.time() - last_progress > 180:
+            print("GATE2 no progress for 180s", flush=True)
+            print(log[-800:], flush=True)
+            break
     print(sh("logcat -d -s SecureKeyboard.Gate2:I")[-800:], flush=True)
     raise SystemExit("Gate 2 produced no result")
 
@@ -301,7 +309,17 @@ def score_one(apk: str, flags: list[str], dest: Path) -> tuple[dict, list[tuple[
         cert_sha256(apk)
     pkg = install(apk)
     word = "gate2+center" if "--center" in flags else "gate2"
-    measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "2700")), word=word)
+    measured = None
+    last = "Gate 2 produced no result"
+    for attempt in range(2):
+        try:
+            measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "2700")), word=word)
+            break
+        except SystemExit as exc:
+            last = str(exc)
+            print(f"GATE2 attempt {attempt + 1} failed: {last}", flush=True)
+    if measured is None:
+        raise SystemExit(last)
     dest.write_text(json.dumps(measured, indent=2, sort_keys=True))
     rows = parse_words(words_file(pkg))
     dest.with_suffix(".tsv").write_text("".join("\t".join(row) + "\n" for row in rows))

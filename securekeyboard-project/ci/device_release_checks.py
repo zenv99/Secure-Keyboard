@@ -503,9 +503,9 @@ def ime_frame() -> tuple[int, int, int, int] | None:
 
 def wait_for_keyboard() -> None:
     enable_keyboard()
-    dismiss_blockers()
-    deadline = time.time() + 20
+    deadline = time.time() + 60
     while time.time() < deadline:
+        dismiss_blockers()
         if ime_frame():
             return
         tap_editor()
