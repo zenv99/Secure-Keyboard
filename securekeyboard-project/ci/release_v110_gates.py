@@ -467,6 +467,63 @@ def inject_word(word: str) -> str:
     return raw
 
 
+MUST_STAY = (
+    "thinking", "think", "things", "nothing", "something",
+    "going", "doing", "morning", "evening", "coming",
+)
+
+
+def word_tokens(text: str) -> list[str]:
+    return [word.lower() for word in re.split(r"[^A-Za-z']+", text) if word]
+
+
+def common_word_list() -> list[str]:
+    path = Path(__file__).resolve().parent / "common_english_1000.txt"
+    words: list[str] = []
+    seen: set[str] = set()
+    for word in list(MUST_STAY) + path.read_text().split():
+        word = word.strip().lower()
+        if word and word not in seen:
+            seen.add(word)
+            words.append(word)
+    return words
+
+
+def wait_for_word_count(count: int, timeout: float) -> str:
+    deadline = time.time() + timeout
+    last = ""
+    while time.time() < deadline:
+        time.sleep(0.35)
+        last = exact(read_text())
+        if len(word_tokens(last)) >= count:
+            time.sleep(0.25)
+            return exact(read_text())
+    return last
+
+
+def common_words_stay(failures: list[str], label: str) -> None:
+    """Words typed on their own keys must not be replaced. Sentence case is not a change."""
+    words = common_word_list()
+    changed: list[str] = []
+    for start in range(0, len(words), 40):
+        chunk = words[start:start + 40]
+        script = "+".join(word + "+sp" for word in chunk)
+        sh("am force-stop app.securekeyboard.tapbench")
+        sh("logcat -c")
+        sh(f"am start -n {HOST} --es mode probe --es word '{script}'")
+        raw = wait_for_word_count(len(chunk), 25)
+        got = word_tokens(raw)
+        for index, word in enumerate(chunk):
+            have = got[index] if index < len(got) else ""
+            if have != word:
+                changed.append(f"{word}->{have or 'missing'}")
+        if len(changed) >= 12:
+            break
+    print(f"COMMON {label} n={len(words)} changed={len(changed)} {' '.join(changed[:12])}")
+    if changed:
+        failures.append(f"common words changed at {label}: {changed[:12]}")
+
+
 def engine_words(failures: list[str], label: str) -> None:
     for word, allowed in ENGINE.items():
         got = inject_word(word)
@@ -1039,6 +1096,7 @@ def main() -> int:
     hold_on_send_appends(failures)
     print("ENGINE default")
     engine_words(failures, "default")
+    common_words_stay(failures, "default")
     calibrated = True
 
     typos = {
@@ -1158,6 +1216,7 @@ def main() -> int:
             print(f"MAX {typed!r} -> {got!r}")
             if got != expected:
                 failures.append(f"max {typed!r}: got {got!r}")
+    common_words_stay(failures, "max")
     set_confidence("0.42")
 
     try:

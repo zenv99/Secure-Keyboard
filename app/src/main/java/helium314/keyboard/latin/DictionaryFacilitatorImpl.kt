@@ -730,10 +730,19 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         return last == '.' || last == '!' || last == '?'
     }
 
-    override fun isValidSpellingWord(word: String): Boolean =
-        helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)
-            || helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)
-            || dictionaryGroups.any { isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, it) }
+    override fun isValidSpellingWord(word: String): Boolean {
+        if (word.isEmpty()) return false
+        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)
+            || helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)) return true
+        if (dictionaryHas(word)) return true
+        // The binary dictionary stores "thinking", not "Thinking". A sentence capital
+        // is the same word and must not be treated as unknown.
+        val lower = word.lowercase()
+        return lower != word && dictionaryHas(lower)
+    }
+
+    private fun dictionaryHas(word: String): Boolean =
+        dictionaryGroups.any { isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, it) }
 
     override fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false

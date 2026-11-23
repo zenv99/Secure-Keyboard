@@ -43,14 +43,14 @@ object AutocorrectPolicy {
      */
     fun suppressCorrection(typed: String, candidate: String, typedIsKnown: Boolean, forced: Boolean): Boolean {
         if (isLiteralToken(typed)) return true
+        if (isCaseApostropheOrAccentOnly(typed, candidate)) return false
+        // A real dictionary word is never replaced. A learned word, a shortcut, or a
+        // whitelist used to bypass this and turn "Thinking" into "Thing".
+        if (typedIsKnown) return true
         // A suggestion that is only punctuation must not replace a word. Shortcuts the user
         // defined may still expand, because those are forced.
         if (!forced && candidate.none { it.isLetterOrDigit() } && typed.any { it.isLetterOrDigit() }) return true
         if (forced) return false
-        if (isCaseApostropheOrAccentOnly(typed, candidate)) return false
-        // A real word is not "fixed" into a different real word. Context can still
-        // offer the other word in the strip; it is not committed on space.
-        if (typedIsKnown) return true
         if (lettersOf(typed).length <= 4 && !ProximityAutocorrect.isPlausibleCorrection(typed, candidate)) return true
         return false
     }

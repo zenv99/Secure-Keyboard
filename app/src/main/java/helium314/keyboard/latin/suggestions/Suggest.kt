@@ -466,7 +466,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             for ((word, count) in LearnedWords.ranked(typed)) {
                 if (suggestions.any { it.word.equals(word, ignoreCase = true) }) continue
                 val info = SuggestedWordInfo(
-                    word, "", 700_000 + count * 1_000, SuggestedWordInfo.KIND_WHITELIST,
+                    word, "", 700_000 + count * 1_000, SuggestedWordInfo.KIND_COMPLETION,
                     Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX,
                     SuggestedWordInfo.NOT_A_CONFIDENCE,
                 )

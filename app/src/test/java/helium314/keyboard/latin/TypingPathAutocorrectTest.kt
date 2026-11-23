@@ -81,6 +81,14 @@ class TypingPathAutocorrectTest {
         KeyboardSwitcher.getInstance().useKeyboardForTest(keyboard)
     }
 
+    @Test fun aDictionaryWordStaysWhenOnlyItsLowercaseFormIsStored() {
+        installDictionary(CaseSensitiveThinkingDictionary(corpusWords()))
+        assertEquals("thinking", typeFresh("thinking ").trim())
+        // Auto-cap looks up "Thinking". The dictionary has "thinking". The old path
+        // committed the whitelist neighbor "Thing".
+        assertEquals("Thinking", typeFresh("Thinking ").trim())
+    }
+
     @Test fun englishMainDictionaryIsLoadedAndAutocorrectIsOn() {
         val listed = latinIME.assets.list("dicts")?.toList().orEmpty()
         assertTrue(listed.any { it.startsWith("main_en") && it.endsWith(".dict") }, "bundled files: $listed")
@@ -509,6 +517,10 @@ class TypingPathAutocorrectTest {
     }
 
     private fun installMainDictionary(words: Map<String, Int>) {
+        installDictionary(MemoryMainDictionary(words))
+    }
+
+    private fun installDictionary(main: Dictionary) {
         val impl = dictionary
         val groupsField = impl.javaClass.getDeclaredField("dictionaryGroups")
         groupsField.isAccessible = true
@@ -516,7 +528,45 @@ class TypingPathAutocorrectTest {
         val group = groups.firstOrNull() ?: error("no dictionary group after reset")
         val setMain = group.javaClass.getDeclaredMethod("setMainDict", Dictionary::class.java)
         setMain.isAccessible = true
-        setMain.invoke(group, MemoryMainDictionary(words))
+        setMain.invoke(group, main)
+    }
+}
+
+/**
+ * "thinking" is stored only in lowercase, the way the binary dictionary stores it.
+ * The suggestion is the much more common shorter word, marked as a whitelist the way a
+ * learned or user-history hit is inserted into the strip.
+ */
+private class CaseSensitiveThinkingDictionary(words: Map<String, Int>) : Dictionary(TYPE_MAIN, Locale.US) {
+    private val entries = words.mapKeys { it.key.lowercase(Locale.US) }.toMutableMap().apply {
+        put("thinking", 140)
+        put("thing", 220)
+    }
+
+    override fun getSuggestions(
+        composedData: ComposedData,
+        ngramContext: helium314.keyboard.latin.NgramContext,
+        proximityInfoHandle: Long,
+        settingsValuesForSuggestion: SettingsValuesForSuggestion,
+        sessionId: Int,
+        weightForLocale: Float,
+        inOutWeightOfLangModelVsSpatialModel: FloatArray,
+    ): ArrayList<SuggestedWordInfo> {
+        val typed = composedData.mTypedWord
+        if (!typed.equals("thinking", ignoreCase = true)) return ArrayList()
+        return arrayListOf(SuggestedWordInfo(
+            "thing", "", 1_800_000,
+            SuggestedWordInfo.KIND_WHITELIST or SuggestedWordInfo.KIND_FLAG_APPROPRIATE_FOR_AUTO_CORRECTION,
+            this, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE,
+        ))
+    }
+
+    override fun isInDictionary(word: String) = entries.containsKey(word)
+
+    override fun getFrequency(word: String) = entries[word] ?: NOT_A_PROBABILITY
+
+    override fun forEachWord(visitor: WordVisitor) {
+        for ((word, prob) in entries) visitor.visit(word, prob)
     }
 }
 

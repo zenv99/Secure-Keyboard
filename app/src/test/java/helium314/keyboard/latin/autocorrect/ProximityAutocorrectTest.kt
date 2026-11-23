@@ -44,6 +44,7 @@ class ProximityAutocorrectTest {
         assertNull(ProximityAutocorrect.correct("work", words))
         assertNull(ProximityAutocorrect.correct("beat", words))
         assertTrue(AutocorrectPolicy.suppressCorrection("the", "are", typedIsKnown = true, forced = false))
+        assertTrue(AutocorrectPolicy.suppressCorrection("Thinking", "thing", typedIsKnown = true, forced = true))
         assertTrue(AutocorrectPolicy.suppressCorrection("beat", "best", typedIsKnown = true, forced = false))
         for (slang in listOf("lol", "gonna", "omw", "idk")) {
             assertNull(ProximityAutocorrect.correct(slang, words), slang)

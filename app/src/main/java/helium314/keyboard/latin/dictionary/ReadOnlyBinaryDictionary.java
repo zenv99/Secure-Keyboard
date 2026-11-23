@@ -71,11 +71,21 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
 
     @Override
     public boolean isInDictionary(final String word) {
-        if (mLock.readLock().tryLock()) {
+        // A missed lock is not "this is not a word". Treating it as unknown let a
+        // common word such as "thinking" be replaced while the dictionary was busy.
+        for (int attempt = 0; attempt < 8; attempt++) {
+            if (mLock.readLock().tryLock()) {
+                try {
+                    return mBinaryDictionary.isInDictionary(word);
+                } finally {
+                    mLock.readLock().unlock();
+                }
+            }
             try {
-                return mBinaryDictionary.isInDictionary(word);
-            } finally {
-                mLock.readLock().unlock();
+                Thread.sleep(5);
+            } catch (final InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
             }
         }
         return false;
