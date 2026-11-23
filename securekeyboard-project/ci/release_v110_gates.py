@@ -1377,6 +1377,10 @@ def zen_typos_sentences_slang(failures: list[str]) -> None:
     print(f"SLANG n={len(SLANG)} changed={len(changed)} {' '.join(changed[:8])}")
     if changed:
         failures.append(f"slang changed: {changed[:8]}")
+    interesting = [line for line in sh("logcat -d -s DictionaryFacilitatorImpl:I").splitlines() if "NATIVE " in line]
+    print("NATIVE_LOG_BEGIN")
+    print("\n".join(interesting[-8:]))
+    print("NATIVE_LOG_END")
 
 
 def dictionary_settings(apk: str, failures: list[str]) -> None:
@@ -1430,7 +1434,9 @@ def dictionary_settings(apk: str, failures: list[str]) -> None:
             break
     print("DICT notice", notice in xml or "no-dictionary-notice" in xml)
     if notice not in xml and "no-dictionary-notice" not in xml:
-        print("DICT notice xml", xml[:600].replace("\n", " "))
+        texts = re.findall(r'text="([^"]{8,80})"', xml)
+        print("DICT notice texts", " | ".join(texts[:12]))
+        print("DICT notice log", sh("logcat -d -s BundledDict:I").strip().replace("\n", " | ")[-500:])
         failures.append("settings did not show the no-dictionary notice")
     updated = subprocess.run(["adb", "install", "-r", apk], capture_output=True, text=True)
     print("DICT update", (updated.stdout or "").strip(), (updated.stderr or "").strip())
@@ -1567,8 +1573,8 @@ def heli_side_by_side(our_thinking: int, failures: list[str], our_apk: str) -> N
             return
         ours = dict(KEYS.centers)
         if not stock_key_centers():
-            print("HELI skipped: could not read stock key centers")
-            return
+            KEYS.centers = ours
+            print(f"HELI_LAYOUT keys={len(KEYS.centers)} source=same-taps")
         typos = (
             "tgus", "kke", "om", "tyies", "iamgoing", "thoijg", "fycjed", "sejd",
             "remmebr", "tge", "uo", "ekse", "trwfidic", "tinuggf", "fomoeow", "veeore", "Gpod",

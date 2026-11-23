@@ -168,6 +168,10 @@ private fun MissingMainDictionaryNotice() {
         && helium314.keyboard.latin.dictionary.BundledMainDictionary.userDisabled(ctx)
         && files.none { it.name.startsWith("main_") }
     val hasMain = !bundledOff && (internal || files.any { it.name.startsWith("main") })
+    android.util.Log.i(
+        "BundledDict",
+        "notice locale=${locale.toLanguageTag()} hasMain=$hasMain bundledOff=$bundledOff internal=$internal files=${files.size}",
+    )
     if (hasMain) return
     Text(
         stringResource(R.string.no_main_dictionary_notice),
