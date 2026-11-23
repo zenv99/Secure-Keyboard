@@ -22,7 +22,9 @@ class Gate2CorpusTest(unittest.TestCase):
             rows[(kind, typed)] = (intended, focus)
         self.assertGreaterEqual(counts.get("typo", 0), 3000)
         self.assertGreaterEqual(counts.get("misspelling", 0), 2000)
-        self.assertGreaterEqual(counts.get("clean", 0), 3000)
+        self.assertGreaterEqual(counts.get("clean", 0), 2000)
+        self.assertGreaterEqual(counts.get("top1000", 0), 1000)
+        self.assertGreaterEqual(counts.get("guard", 0), 300)
         for typed, intended in (
             ("definately", "definitely"),
             ("restaraunt", "restaurant"),
@@ -33,6 +35,6 @@ class Gate2CorpusTest(unittest.TestCase):
         ):
             self.assertEqual(rows[("zen", typed)][0], intended)
         for token in ("altimeter", "aileron", "transponder", "squawk", "ketut", "shopee", "3pm", "lol"):
-            self.assertEqual(rows[("clean", token)][0], token)
+            self.assertEqual(rows[("guard", token)][0], token)
         self.assertEqual(rows[("watch", "you are ill")][0], "you are ill")
         self.assertEqual(rows[("watch", "put it over their")][0], "put it over there")

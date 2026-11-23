@@ -33,6 +33,9 @@ object Gate2Session {
         fun openCorpus(): java.io.InputStream
         fun dropVocab()
         fun writeResult(json: String)
+        fun setIncognito(on: Boolean)
+        fun plantLearnedChoice(typed: String, chosen: String)
+        fun clearLearnedChoice()
         fun refreshSuggestions()
         fun topSuggestions(): String
     }
@@ -66,6 +69,8 @@ object Gate2Session {
         val tallyCold = Tally()
         val tallyCenter = Tally()
         val tallyGauss = Tally()
+        val tallyGuard = Tally()
+        val tallyTop = Tally()
         val watch = JSONObject()
         val latencyUs = ArrayList<Int>(rows.size)
         var index = 0
@@ -184,6 +189,22 @@ object Gate2Session {
             return norm(host.readField())
         }
 
+        fun typePhrase(phrase: String): String {
+            host.clearField()
+            val keyboard = host.keyboard() ?: return ""
+            val rng = Random(SEED + 3)
+            var i = 0
+            val text = phrase + " "
+            while (i < text.length) {
+                val cp = text.codePointAt(i)
+                val key = if (cp == ' '.code) keyboard.getKey(Constants.CODE_SPACE) else keyFor(keyboard, cp)
+                val at = point(key, 0.0, rng)
+                if (cp == ' '.code) host.space(at[0], at[1]) else host.letter(cp, at[0], at[1])
+                i += Character.charCount(cp)
+            }
+            return norm(host.readField())
+        }
+
         fun predictionsAfter(phrase: String): String {
             host.clearField()
             val keyboard = host.keyboard() ?: return ""
@@ -220,6 +241,9 @@ object Gate2Session {
             if (clean) {
                 tally.clean++
                 if (got != typed) tally.falsePositive++
+                if (tally === tallyCenter && (row.kind == "guard" || row.kind == "top1000")) {
+                    record(row, got, if (row.kind == "guard") tallyGuard else tallyTop)
+                }
             } else {
                 tally.typo++
                 val hit = got == intended
@@ -252,6 +276,14 @@ object Gate2Session {
                 bands.put(name, item)
             }
             root.put("bands", bands)
+            root.put("guard", phaseJson(tallyGuard, 0))
+            root.put("top1000", phaseJson(tallyTop, 0))
+            host.plantLearnedChoice("teh", "zzsecret")
+            host.setIncognito(true)
+            val incognitoTyped = typePhrase("teh")
+            host.setIncognito(false)
+            host.clearLearnedChoice()
+            root.put("incognito_teh", incognitoTyped)
             root.put("watch", watch)
             val next = JSONObject()
             next.put("attempts", nextAttempts)

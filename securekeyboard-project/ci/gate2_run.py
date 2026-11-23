@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "securekeyboard-project" / "gate2" / "baseline.json"
 HOST = "app.securekeyboard.tapbench/.BenchActivity"
+CERT = "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4"
 
 
 def sh(cmd: str) -> str:
@@ -35,6 +36,23 @@ def package_of(apk: str) -> str:
     if not match:
         raise SystemExit("package name missing")
     return match.group(1)
+
+
+def cert_sha256(apk: str) -> str:
+    sdk = os.environ.get("ANDROID_HOME", str(Path.home() / "android-sdk"))
+    apksigner = str(Path(sdk) / "build-tools" / "37.0.0" / "apksigner")
+    if not Path(apksigner).is_file():
+        found = list(Path(sdk).glob("build-tools/*/apksigner"))
+        if not found:
+            raise SystemExit("apksigner not found")
+        apksigner = str(found[-1])
+    proc = subprocess.run([apksigner, "verify", "--print-certs", apk], capture_output=True, text=True)
+    blob = (proc.stdout + proc.stderr).lower().replace(":", "")
+    print(f"GATE2 cert_sha256 {blob}")
+    if CERT not in blob:
+        raise SystemExit("REFUSING: certificate is not " + CERT)
+    print("GATE2 cert_ok " + CERT)
+    return CERT
 
 
 def install(apk: str) -> str:
@@ -108,6 +126,11 @@ def compare(measured: dict, label: str) -> int:
           f"fp={rate(gauss, 'false_positive_rate'):.4f}")
     nxt = measured.get("next_word") or {}
     print(f"GATE2 {label} next_word top3={nxt.get('top3_hit_rate')} hits={nxt.get('hits')}/{nxt.get('attempts')}")
+    for name in ("guard", "top1000"):
+        block = measured.get(name) or {}
+        print(f"GATE2 {label} {name} n={block.get('clean')} changed={block.get('false_positive')} "
+              f"fp={block.get('false_positive_rate')}")
+    print(f"GATE2 {label} incognito_teh={measured.get('incognito_teh')!r}")
     failures = 0
     phrases = measured.get("phrases") or {}
     for phrase in ("I am", "see you"):
@@ -162,6 +185,7 @@ def main() -> int:
     if len(sys.argv) < 2:
         print("usage: gate2_run.py APK", file=sys.stderr)
         return 2
+    cert_sha256(sys.argv[1])
     pkg = install(sys.argv[1])
     measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "1500")))
     out = Path("gate2-result.json")

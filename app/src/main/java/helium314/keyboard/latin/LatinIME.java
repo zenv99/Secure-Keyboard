@@ -1614,6 +1614,23 @@ public class LatinIME extends InputMethodService implements
             @Override public void dropVocab() {
                 helium314.keyboard.latin.glide.GlideTyping.dropCachedVocabulary();
             }
+            @Override public void setIncognito(boolean on) {
+                final android.content.SharedPreferences prefs =
+                        helium314.keyboard.latin.utils.KtxKt.prefs(LatinIME.this);
+                prefs.edit().putBoolean(helium314.keyboard.latin.settings.Settings.PREF_ALWAYS_INCOGNITO_MODE, on).commit();
+                loadSettings();
+            }
+            @Override public void plantLearnedChoice(String typed, String chosen) {
+                final java.io.File dir = getFilesDir();
+                helium314.keyboard.latin.autocorrect.CorrectionChoices.reload(dir);
+                helium314.keyboard.latin.autocorrect.CorrectionChoices.note(dir, typed, chosen);
+                helium314.keyboard.latin.autocorrect.CorrectionChoices.note(dir, typed, chosen);
+            }
+            @Override public void clearLearnedChoice() {
+                final java.io.File dir = getFilesDir();
+                new java.io.File(dir, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME).delete();
+                helium314.keyboard.latin.autocorrect.CorrectionChoices.reload(dir);
+            }
             @Override public void refreshSuggestions() {
                 mInputLogic.performUpdateSuggestionStripSync(mSettings.getCurrent(),
                         helium314.keyboard.latin.InputStyle.PREDICTION);

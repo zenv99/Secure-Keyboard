@@ -279,9 +279,29 @@ def main() -> None:
         add("watch", typed, intended, focus)
 
     for word in freq:
-        add("clean", word, word, word)
+        add("top1000", word, word, word)
     for word in RARE_CLEAN:
-        add("clean", word, word, word)
+        add("guard", word, word, word)
+    stems = (
+        "Ketut", "Wayan", "Siddharth", "Nguyen", "Oksana", "Shopee", "Grab", "Gojek",
+        "Tokopedia", "GrapheneOS", "Mullvad", "Webull", "Robinhood", "terima", "kasih",
+        "salamat", "bukas", "jalan", "makan", "lol", "lmao", "ngl", "tbh", "bruh",
+        "gonna", "wanna", "yall",
+    )
+    patterns = ("{s}", "@{s}", "#{s}", "{s}3", "{s}2N", "3{s}", "{s}pm")
+    attempt = 0
+    guards = 0
+    while guards < 320 and attempt < 4000:
+        stem = stems[attempt % len(stems)]
+        if attempt < len(stems) * len(patterns):
+            token = patterns[attempt // len(stems)].format(s=stem)
+        else:
+            token = f"{stem}{attempt}"
+        if attempt % 5 == 0:
+            token = token.lower()
+        attempt += 1
+        if add("guard", token, token, token):
+            guards += 1
     # Handles and hashtags are typed on purpose.
     for token in ("@ketut", "#jalan", "#shopee", "b2n", "3pm", "10k"):
         add("clean", token, token, token)
