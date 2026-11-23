@@ -79,6 +79,18 @@ public class BenchActivity extends Activity {
     }
 
     private void applyIntent(Intent intent) {
+        if (intent != null && "probe".equals(intent.getStringExtra("mode")) && chat != null) {
+            String word = intent.getStringExtra("word");
+            chat.setPrivateImeOptions("skprobe=" + (word == null ? "" : word));
+            chat.setHint("skprobe=" + (word == null ? "" : word));
+            chat.requestFocus();
+            InputMethodManager imm = imm();
+            if (imm != null) {
+                imm.restartInput(chat);
+                imm.showSoftInput(chat, InputMethodManager.SHOW_IMPLICIT);
+            }
+            return;
+        }
         if (intent != null && intent.hasExtra("seed")) {
             chat.setText(intent.getStringExtra("seed"));
             Log.i(TAG, "TEXT=" + chat.getText());

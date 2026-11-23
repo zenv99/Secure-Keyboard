@@ -661,7 +661,8 @@ def _noise_line(log: str, label: str) -> tuple[int, int, str] | None:
 
 
 def _run_noise(script: str, label: str, timeout: float) -> tuple[int, int, str] | None:
-    sh("am force-stop app.securekeyboard.tapbench")
+    # Killing the host on every chunk eventually leaves the keyboard unbound.
+    # The activity is singleTask, so a new start updates the probe word in place.
     sh("logcat -c")
     sh(f"am start -n {HOST} --es mode probe --es word '{script}'")
     deadline = time.time() + timeout
