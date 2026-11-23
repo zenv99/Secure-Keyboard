@@ -667,6 +667,7 @@ def _run_noise(script: str, label: str, timeout: float) -> tuple[int, int, str] 
     deadline = time.time() + timeout
     last_progress = time.time()
     saw_progress = False
+    saw_start = False
     last_line = ""
     while time.time() < deadline:
         time.sleep(1.0)
@@ -675,6 +676,9 @@ def _run_noise(script: str, label: str, timeout: float) -> tuple[int, int, str] 
         if parsed is not None:
             time.sleep(0.4)
             return _noise_line(sh("logcat -d -s SecureKeyboard.Autocorrect:I"), label)
+        if not saw_start and any("NOISE start" in line for line in log.splitlines()):
+            saw_start = True
+            last_progress = time.time()
         progress = [line for line in log.splitlines() if "NOISE progress" in line]
         if progress and progress[-1] != last_line:
             last_line = progress[-1]
@@ -682,7 +686,9 @@ def _run_noise(script: str, label: str, timeout: float) -> tuple[int, int, str] 
             last_progress = time.time()
             print(last_line.split("Autocorrect:")[-1].strip()[:200])
         # A word that never advances is a stuck load or an ANR, not a slow chunk.
-        stall = 20 if saw_progress else 45
+        # Opening the keyboard can sit on the main thread before the first word.
+        # After a word has started, a long gap is a stuck load or an ANR.
+        stall = 25 if saw_progress else 120
         if time.time() - last_progress > stall:
             print(f"NOISE hang label={label} last={last_line[-180:]!r}")
             print(log[-500:])

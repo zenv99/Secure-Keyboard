@@ -1721,6 +1721,8 @@ public class LatinIME extends InputMethodService implements
         final int sy = space == null ? 0 : space.getY() + space.getHeight() / 2;
         sFastProbe = true;
         final int generation = ++mNoiseGeneration;
+        android.util.Log.i("SecureKeyboard.Autocorrect",
+                "NOISE start label=" + mode + " words=" + words.size());
         // One trial per main-thread turn. The whole chunk used to run inside one
         // message, so the system treated the keyboard as not responding and killed
         // it before the result line was written. A new chunk cancels the previous one.
