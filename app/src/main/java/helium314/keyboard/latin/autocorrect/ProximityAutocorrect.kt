@@ -217,6 +217,13 @@ object ProximityAutocorrect {
             // AOSP normalized score, not a whitelist. Two-letter length gaps stay below the bar.
             if (!AospAutoCommit.commits(typed, candidate, probability, raw, sentenceStart)) continue
             var score = rank(raw, probability, overlap(typedLetters, candidateLetters), lenDiff)
+            // A letter far from the key that was tapped cannot outrank a neighbour of that key.
+            // "sejd" is next to "send". "used" starts on a distant key.
+            if (typedLetters.isNotEmpty() && candidateLetters.isNotEmpty()
+                && KeyGeometry.qwertyDistance(typedLetters[0], candidateLetters[0]) > KeyGeometry.ADJACENT
+            ) {
+                score += 3f
+            }
             // AOSP weights the first key more: the user did press a key next to that letter.
             if (typedLetters[0] == candidateLetters[0]) score -= 0.12f
             val context = if (previous == null) 0 else bigram(previous, candidate)
@@ -256,6 +263,10 @@ object ProximityAutocorrect {
         val a = AutocorrectPolicy.lettersOf(typed)
         val b = AutocorrectPolicy.lettersOf(candidate)
         if (a.isEmpty() || b.isEmpty() || abs(a.length - b.length) > 2) return false
+        val typedFirst = a[0]
+        val candidateFirst = b[0]
+        // "uo" is next to "up". "Duo" starts on D, which is not next to U.
+        if (KeyGeometry.qwertyDistance(typedFirst, candidateFirst) > KeyGeometry.ADJACENT) return false
         val raw = alignmentCost(a, b, KeyGeometry::qwertyDistance, maxRawCost(a.length) + 0.01f)
         return raw <= maxRawCost(a.length)
     }

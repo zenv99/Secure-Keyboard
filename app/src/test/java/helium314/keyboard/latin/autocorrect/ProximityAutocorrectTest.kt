@@ -38,6 +38,15 @@ class ProximityAutocorrectTest {
         assertEquals("this", ProximityAutocorrect.correct("tgus", words))
         assertEquals("the", ProximityAutocorrect.correct("tge", words))
         assertEquals("up", ProximityAutocorrect.correct("uo", words))
+        val crowded = ProximityAutocorrect.ListWords(VOCAB + listOf(
+            w("send", 200), w("used", 250), w("up", 200), w("duo", 250),
+        ))
+        assertEquals("send", ProximityAutocorrect.correct("sejd", crowded))
+        assertEquals("up", ProximityAutocorrect.correct("uo", crowded))
+        assertEquals("send", ProximityAutocorrect.applyCase("sejd", "send", false))
+        assertEquals("up", ProximityAutocorrect.applyCase("uo", "up", false))
+        assertFalse(ProximityAutocorrect.isPlausibleCorrection("sejd", "Used"))
+        assertFalse(ProximityAutocorrect.isPlausibleCorrection("uo", "Duo"))
         assertEquals("else", ProximityAutocorrect.correct("ekse", words))
         assertEquals("traffic", ProximityAutocorrect.correct("trwfidic", words))
         assertNull(ProximityAutocorrect.correct("the", words))

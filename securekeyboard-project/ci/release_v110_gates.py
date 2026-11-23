@@ -1379,27 +1379,49 @@ def zen_typos_sentences_slang(failures: list[str]) -> None:
         failures.append(f"slang changed: {changed[:8]}")
 
 
-def heli_side_by_side(our_thinking: int, failures: list[str]) -> None:
-    """Stock HeliBoard 4.2, same key centers: exact top words, then 200 noisy 'thinking' taps."""
+def stock_ime_component() -> str:
+    """The input-method service named by the installed package, not a guessed id."""
+    dump = sh("pm dump helium314.keyboard")
+    for line in dump.splitlines():
+        match = re.search(r"(helium314\.keyboard/[A-Za-z0-9_.]+)", line)
+        if match and "LatinIME" in match.group(1):
+            return match.group(1)
+    listed = sh("ime list -a -s")
+    for line in listed.splitlines():
+        line = line.strip()
+        if line.startswith("helium314.keyboard/"):
+            return line
+    return ""
+
+
+def heli_side_by_side(our_thinking: int, failures: list[str], our_apk: str) -> None:
+    """Stock HeliBoard alone: uninstall ours, install 4.2, then the same taps."""
     apk = Path("/tmp/HeliBoard_4.2-release.apk")
     url = "https://github.com/Helium314/HeliBoard/releases/download/v4.2/HeliBoard_4.2-release.apk"
-    heli = "helium314.keyboard/helium314.keyboard.latin.LatinIME"
     try:
         if not apk.is_file():
             import urllib.request
             urllib.request.urlretrieve(url, apk)
-        install = subprocess.run(["adb", "install", "-r", "-t", str(apk)], capture_output=True, text=True)
+        print("HELI phase uninstall", sh(f"pm uninstall {PKG}").strip())
+        sh("pm uninstall helium314.keyboard || true")
+        install = subprocess.run(["adb", "install", "-r", str(apk)], capture_output=True, text=True)
         print("HELI install", (install.stdout or "").strip(), (install.stderr or "").strip())
         if install.returncode != 0 or "Success" not in (install.stdout or ""):
             print("HELI skipped install")
             return
         time.sleep(1)
+        heli = stock_ime_component()
+        print("HELI component", heli)
         print("HELI list", sh("ime list -a -s"))
-        enabled = sh(f"ime enable {heli}")
-        if "Error" in enabled or "Exception" in enabled or "Unknown" in enabled:
-            print("HELI skipped", enabled.strip())
+        if not heli:
+            print("HELI skipped: pm dump did not name an input method")
             return
-        sh(f"ime set {heli}")
+        enabled = sh(f"ime enable {heli}")
+        selected = sh(f"ime set {heli}")
+        print("HELI enable", enabled.strip(), selected.strip())
+        if "Error" in enabled or "Exception" in enabled or "Unknown" in enabled:
+            print("HELI skipped enable")
+            return
         pitch = abs(KEYS.centers["w"][0] - KEYS.centers["q"][0]) if "q" in KEYS.centers and "w" in KEYS.centers else 100
         words = common_word_list()
         lines = ["#!/system/bin/sh"]
@@ -1453,6 +1475,9 @@ def heli_side_by_side(our_thinking: int, failures: list[str]) -> None:
     except Exception as exc:
         print(f"HELI skipped {exc}")
     finally:
+        sh("pm uninstall helium314.keyboard || true")
+        restored = subprocess.run(["adb", "install", "-r", our_apk], capture_output=True, text=True)
+        print("HELI restore", (restored.stdout or "").strip(), (restored.stderr or "").strip())
         bind_keyboard()
 
 
@@ -1492,7 +1517,7 @@ def fast_autocorrect(apk: str) -> int:
     noisy_thinking(failures, "max")
     set_confidence("0.42")
     print("AUTOCORRECT_PHASE heli")
-    heli_side_by_side(thinking, failures)
+    heli_side_by_side(thinking, failures, apk)
     print("AUTOCORRECT_SUMMARY failures=" + str(len(failures)))
     for item in failures:
         print("AUTOCORRECT_FAIL", item)

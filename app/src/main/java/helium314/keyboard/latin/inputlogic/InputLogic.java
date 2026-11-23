@@ -2492,6 +2492,15 @@ public final class InputLogic {
     }
 
     /** All-caps only if the user typed all caps. Otherwise only a leading capital can remain. */
+    private static boolean hasUppercaseLetter(final String word) {
+        for (int i = 0; i < word.length(); ) {
+            final int cp = word.codePointAt(i);
+            if (Character.isUpperCase(cp)) return true;
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
     private static String capsMatchingTypedWord(final String typed, final String commit) {
         if (typed == null || commit == null || commit.isEmpty()) return commit;
         if ("i".equals(typed) && commit.equalsIgnoreCase("i")) return "I";
@@ -2593,6 +2602,17 @@ public final class InputLogic {
                         SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
                         SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
                 mWordComposer.setAutoCorrection(autoCorrectionOrNull);
+            }
+        }
+        // "sejd" must not become "Used", and "uo" must not become "Duo".
+        // A lowercase typed word does not gain a leading capital. "I'll" stays.
+        if (typedWord != null && stringToCommit != null && !hasUppercaseLetter(typedWord)
+                && !"I'll".equalsIgnoreCase(stringToCommit.replace('’', '\''))
+                && stringToCommit.length() > 1
+                && Character.isUpperCase(stringToCommit.codePointAt(0))) {
+            final String rest = stringToCommit.substring(Character.charCount(stringToCommit.codePointAt(0)));
+            if (rest.equals(rest.toLowerCase(java.util.Locale.ROOT))) {
+                stringToCommit = stringToCommit.toLowerCase(java.util.Locale.ROOT);
             }
         }
         // Keep punctuation tight against the corrected word ("the." not "the .").
