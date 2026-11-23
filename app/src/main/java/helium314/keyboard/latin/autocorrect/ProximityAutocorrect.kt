@@ -46,6 +46,13 @@ object ProximityAutocorrect {
         }
         /** Dictionary hit for these letters, or null. "don't" is stored under "dont" only when the source says so. */
         fun exact(letters: String): Pair<String, Int>? = null
+
+        /**
+         * Dictionary bigram score for [left] followed by [right]. Zero when the
+         * dictionary has no such bigram. The release vocabulary reads this from
+         * the binary dictionary; the in-memory list used by unit tests supplies a fixture.
+         */
+        fun pairScore(left: String, right: String): Int = 0
     }
 
     class ListWords(private val items: List<VocabWord>) : WordSource {
@@ -77,6 +84,10 @@ object ProximityAutocorrect {
         override fun word(index: Int) = items[index].word
         override fun probability(index: Int) = items[index].probability
         override fun exact(letters: String) = exactMap[letters]
+        override fun pairScore(left: String, right: String): Int {
+            val key = left.lowercase(Locale.ROOT) + " " + right.lowercase(Locale.ROOT)
+            return FIXTURE_BIGRAMS[key] ?: 0
+        }
         override fun indexesNear(first: Char, distance: (Char, Char) -> Float): IntArray {
             val out = ArrayList<Int>()
             val f = KeyGeometry.baseLetter(first)
@@ -112,6 +123,23 @@ object ProximityAutocorrect {
                 groups.getOrPut(key) { ArrayList() }.add(i)
             }
             for ((key, list) in groups) put(key, list.toIntArray())
+        }
+
+        companion object {
+            /**
+             * Bigrams for this in-memory list. The release keyboard does not use them.
+             * It reads bigrams from the binary dictionary.
+             */
+            private val FIXTURE_BIGRAMS = hashMapOf(
+                "i am" to 80, "am going" to 80, "see you" to 80, "you tomorrow" to 70,
+                "thank you" to 80, "on my" to 70, "my way" to 70, "what time" to 80,
+                "gonna go" to 80, "is going" to 80, "you are" to 40, "let me" to 40,
+                "be right" to 30, "right back" to 40, "on the" to 30, "in the" to 30,
+                "to the" to 30, "for you" to 30, "with me" to 30, "call me" to 40,
+                "tell me" to 40, "meet you" to 30, "need to" to 20, "want to" to 20,
+                "if you" to 80, "you need" to 40,
+                "have to" to 20, "going to" to 40, "to go" to 30, "at home" to 30,
+            )
         }
     }
 
@@ -170,12 +198,8 @@ object ProximityAutocorrect {
         // A lone "i" is the pronoun. Mixed forms such as "iPhone" already returned above.
         if (typedLetters == "i" && typed.length == 1) return if (typed == "I") null else "I"
         if (typed.length !in 2..MAX_LENGTH || typedLetters.length !in 2..MAX_LENGTH) return null
-        if (typedLetters == "ill" && !adjectiveBeforeIll(previous)) {
-            return applyCase(typed, "I'll", sentenceStart)
-        }
-        // Both spellings are real words. Only a strong previous word may switch them.
-        // AOSP ranks candidates with the previous word's bigram; this is that idea on a closed set.
-        contextRewrite(typedLetters, previous)?.let { return applyCase(typed, it, sentenceStart) }
+        // Real-word pairs (their/there, its/it's, form/from, ill/I'll) are decided
+        // on the commit path from dictionary bigrams. This fixer only sees non-words.
         val exactHit = words.exact(typedLetters)
         // "om" is in the dictionary and "on" is the word people mean. A common
         // two-letter word (probability at or above 160) still stays.
@@ -257,7 +281,7 @@ object ProximityAutocorrect {
             }
             // AOSP weights the first key more: the user did press a key next to that letter.
             if (typedLetters[0] == candidateLetters[0]) score -= 0.12f
-            val context = if (previous == null) 0 else bigram(previous, candidate)
+            val context = if (previous == null) 0 else words.pairScore(previous, candidate)
             if (context >= 40) score -= 0.55f
             else if (context > 12) score -= 0.25f
             val sameAsBest = bestWord != null && AutocorrectPolicy.lettersOf(bestWord!!) == candidateLetters
@@ -559,24 +583,6 @@ object ProximityAutocorrect {
         return best
     }
 
-    /** Common pairs. The number is added to the sum of the two word probabilities. */
-    private val THERE_AFTER = setOf("over", "out", "go", "get", "right", "been", "down", "up")
-    private val THEIR_AFTER = setOf("and", "of", "with", "for", "all", "ask", "told", "on")
-    private val ITS_CONTRACTED_AFTER = setOf("know", "think", "hope", "sure", "guess", "said", "say", "believe")
-    private val FROM_AFTER = setOf("away", "come", "came", "far", "apart", "heard")
-    private val FORM_AFTER = setOf("a", "this", "that", "the", "fill", "tax", "application")
-
-    private val bigrams = hashMapOf(
-        "i am" to 80, "am going" to 80, "see you" to 80, "you tomorrow" to 70,
-        "thank you" to 80, "on my" to 70, "my way" to 70, "what time" to 80,
-        "gonna go" to 80, "is going" to 80, "you are" to 40, "let me" to 40,
-        "be right" to 30, "right back" to 40, "on the" to 30, "in the" to 30,
-        "to the" to 30, "for you" to 30, "with me" to 30, "call me" to 40,
-        "tell me" to 40, "meet you" to 30, "need to" to 20, "want to" to 20,
-        "if you" to 80, "you need" to 40,
-        "have to" to 20, "going to" to 40, "to go" to 30, "at home" to 30,
-    )
-
     /**
      * Both sides of a missed space may themselves be short slips ("idnyi" → "if you"
      * after the space-bar n is set aside, or directly when each half corrects).
@@ -611,8 +617,9 @@ object ProximityAutocorrect {
             val right = letters.substring(i)
             for (leftText in halfOptions(left, words, distance)) {
                 for (rightText in halfOptions(right, words, distance)) {
-                    if (bigram(leftText, rightText) < 40) continue
-                    val score = 200 + bigram(leftText, rightText)
+                    val pair = words.pairScore(leftText, rightText)
+                    if (pair <= 0) continue
+                    val score = 200 + pair
                     if (best == null || score > best.second) best = "$leftText $rightText" to score
                 }
             }
@@ -672,7 +679,7 @@ object ProximityAutocorrect {
                 if (slice != "i" && slice != "a" && entry.second < 40) continue
                 val wordsSoFar = if (i == 0) 1 else count[i] + 1
                 if (wordsSoFar > 4) continue
-                val bonus = if (leftWord == null) 0 else bigram(leftWord, entry.first)
+                val bonus = if (leftWord == null) 0 else words.pairScore(leftWord, entry.first)
                 val next = score[i] + entry.second + bonus
                 if (next > score[j]) {
                     score[j] = next
@@ -691,30 +698,11 @@ object ProximityAutocorrect {
             k = prev[k]
         }
         parts.reverse()
-        // AOSP does not insert spaces into an unknown token. Only a run of known bigrams
-        // ("i am going", "thank you") is confident enough to commit.
+        // Only a run the dictionary actually records as bigrams is committed.
         for (i in 0 until parts.size - 1) {
-            val key = parts[i].lowercase(Locale.ROOT) + " " + parts[i + 1].lowercase(Locale.ROOT)
-            if (key !in bigrams) return null
+            if (words.pairScore(parts[i], parts[i + 1]) <= 0) return null
         }
         return parts.joinToString(" ") to score[n]
-    }
-
-    /**
-     * Closed confusion pairs. The typed word stays unless the previous word is a strong cue.
-     * "its" is a real word, so it is not in the contraction table.
-     */
-    private fun contextRewrite(typedLetters: String, previous: String?): String? {
-        val prev = AutocorrectPolicy.lettersOf(previous ?: return null)
-        if (prev.isEmpty()) return null
-        return when (typedLetters) {
-            "their" -> if (prev in THERE_AFTER) "there" else null
-            "there" -> if (prev in THEIR_AFTER) "their" else null
-            "its" -> if (prev in ITS_CONTRACTED_AFTER) "it's" else null
-            "form" -> if (prev in FROM_AFTER) "from" else null
-            "from" -> if (prev in FORM_AFTER) "form" else null
-            else -> null
-        }
     }
 
     /** "NASA" is intentional. AOSP does not rewrite an all-caps word. */
@@ -727,19 +715,6 @@ object ProximityAutocorrect {
         val letters = typed.filter { it.isLetter() }
         if (letters.length < 2 || letters.all { it.isUpperCase() }) return false
         return letters.drop(1).any { it.isUpperCase() }
-    }
-
-    private fun adjectiveBeforeIll(previous: String?): Boolean {
-        val word = previous?.lowercase(Locale.ROOT)?.trim().orEmpty()
-        return word in setOf(
-            "feel", "feeling", "felt", "very", "so", "an", "the", "got", "get", "am", "is", "was",
-            "looks", "looking", "being", "still", "too", "really", "chronically", "mentally", "seriously",
-        )
-    }
-
-    private fun bigram(left: String, right: String): Int {
-        val key = left.lowercase(Locale.ROOT) + " " + right.lowercase(Locale.ROOT)
-        return bigrams[key] ?: 12
     }
 
     private fun knownWord(typed: String, words: WordSource, distance: (Char, Char) -> Float): String? =

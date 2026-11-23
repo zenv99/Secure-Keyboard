@@ -356,13 +356,20 @@ public final class InputLogic {
 
         final String typedBeforePick = mWordComposer.getTypedWord();
         if (typedBeforePick != null && typedBeforePick.length() > 1
-                && !sameLetters(typedBeforePick, suggestion)) {
+                && !sameLetters(typedBeforePick, suggestion)
+                && !settingsValues.mIncognitoModeEnabled
+                && !LatinIME.sGate2) {
             helium314.keyboard.latin.autocorrect.CorrectionChoices.note(
                     mLatinIME.getFilesDir(), typedBeforePick, suggestion);
             AcceptedTypedWords.forget(mLatinIME.getFilesDir(), typedBeforePick);
             mAwaitingReplacement = null;
         }
-        commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK, LastComposedWord.NOT_A_SEPARATOR);
+        // A next-word prediction is inserted with a real trailing space. A correction
+        // picked while composing keeps the existing phantom-space behavior.
+        final boolean nextWord = !mWordComposer.isComposingWord()
+                && suggestionInfo.isKindOf(SuggestedWordInfo.KIND_PREDICTION);
+        commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK,
+                nextWord ? " " : LastComposedWord.NOT_A_SEPARATOR);
         mConnection.endBatchEdit();
         // Don't allow cancellation of manual pick
         mLastComposedWord.deactivate();
@@ -372,7 +379,7 @@ public final class InputLogic {
         }
 
         // Space state must be updated before calling updateShiftState
-        if (settingsValues.mAutospaceAfterSuggestion)
+        if (!nextWord && settingsValues.mAutospaceAfterSuggestion)
             mSpaceState = SpaceState.PHANTOM;
         inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
         setInlineEmojiSearchAction(false);
@@ -1320,6 +1327,9 @@ public final class InputLogic {
 
             if (isInlineEmojiSearchAction()) {
                 inputTransaction.setRequiresUpdateSuggestions();
+            } else if (settingsValues.mBigramPredictionEnabled && !settingsValues.mIncognitoModeEnabled) {
+                // Period, comma, and the other separators ask for the next word, same as space.
+                inputTransaction.setRequiresUpdateSuggestions();
             } else {
                 // Set punctuation right away. onUpdateSelection will fire but tests whether it is
                 // already displayed or not, so it's okay.
@@ -1829,7 +1839,7 @@ public final class InputLogic {
             }
         ));
         // This line may cause the current thread to wait.
-        final long waitMs = LatinIME.sFastProbe ? 120L : 1000L;
+        final long waitMs = LatinIME.sGate2 ? 400L : LatinIME.sFastProbe ? 120L : 1000L;
         final SuggestedWords suggestedWords = holder.get(null, waitMs);
         if (suggestedWords != null) {
             // Prefer clipboard suggestions (if available and setting is enabled) over beginning of sentence predictions.
@@ -2554,7 +2564,9 @@ public final class InputLogic {
         String typedWord = mWordComposer.getTypedWord();
         String stringToCommit = (autoCorrectionOrNull != null) ? autoCorrectionOrNull.getWord() : typedWord;
         stringToCommit = capsMatchingTypedWord(typedWord, stringToCommit);
-        if (typedWord != null && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)) {
+        if (typedWord != null && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                && !settingsValues.mIncognitoModeEnabled
+                && !LatinIME.sGate2) {
             final String learned = helium314.keyboard.latin.autocorrect.CorrectionChoices.choice(typedWord);
             if (learned != null) {
                 stringToCommit = capsMatchingTypedWord(typedWord, learned);
@@ -2609,6 +2621,37 @@ public final class InputLogic {
                 mWordComposer.setAutoCorrection(autoCorrectionOrNull);
             }
         }
+        // their/there, its/it's, form/from, and ill/I'll. A real word is swapped only
+        // when the dictionary bigram for the other spelling is clearly stronger.
+        // An ungrounded swap, including ill → I'll after "are", is put back.
+        if (settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null && !userShortcut) {
+            String previousWord = null;
+            try {
+                // The composing word is the last token, so the word before it is 2.
+                final NgramContext context = mConnection.getNgramContextFromNthPreviousWord(
+                        settingsValues.mSpacingAndPunctuations, 2);
+                if (context != null && context.getPrevWordCount() > 0) {
+                    final CharSequence prev = context.getNthPrevWord(1);
+                    if (prev != null && prev.length() > 0) previousWord = prev.toString();
+                }
+            } catch (final Throwable ignored) {
+                previousWord = null;
+            }
+            final String endorsed = helium314.keyboard.latin.autocorrect.ContextCorrection.prefer(
+                    typedWord, previousWord,
+                    (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
+            if (endorsed != null) {
+                stringToCommit = capsMatchingTypedWord(typedWord, endorsed);
+                autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
+                        SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
+                        SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+                mWordComposer.setAutoCorrection(autoCorrectionOrNull);
+            } else if (helium314.keyboard.latin.autocorrect.ContextCorrection.isUngroundedSwap(typedWord, stringToCommit)) {
+                stringToCommit = typedWord;
+                autoCorrectionOrNull = null;
+                mWordComposer.setAutoCorrection(null);
+            }
+        }
         // "sejd" must not become "Used", and "uo" must not become "Duo".
         // A lowercase typed word does not gain a leading capital on a one-word fix.
         // "I'll", "I'm", and "I am going" keep the capital I.
@@ -2626,7 +2669,7 @@ public final class InputLogic {
         // Keep punctuation tight against the corrected word ("the." not "the .").
         stringToCommit = AutocorrectSpacing.wordBeforeSeparator(stringToCommit, separator);
         lastProbeCommit = stringToCommit;
-        if (typedWord != null && typedWord.length() > 0 && typedWord.length() <= 24) {
+        if (!LatinIME.sGate2 && typedWord != null && typedWord.length() > 0 && typedWord.length() <= 24) {
             final StringBuilder suggestions = new StringBuilder();
             final int n = Math.min(3, mSuggestedWords.getSize());
             for (int i = 0; i < n; i++) {
@@ -2730,7 +2773,8 @@ public final class InputLogic {
         // LastComposedWord#didCommitTypedWord by string equality of the remembered
         // strings.
         final String typedForLearning = mWordComposer.getTypedWord();
-        if (mAwaitingReplacement != null && chosenWord != null
+        if (!settingsValues.mIncognitoModeEnabled && !LatinIME.sGate2
+                && mAwaitingReplacement != null && chosenWord != null
                 && !sameLetters(mAwaitingReplacement, chosenWord)) {
             helium314.keyboard.latin.autocorrect.CorrectionChoices.note(
                     mLatinIME.getFilesDir(), mAwaitingReplacement, chosenWord);

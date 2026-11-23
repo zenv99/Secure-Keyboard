@@ -318,6 +318,30 @@ class SuggestTest {
         assertEquals(listOf("suge", "suge", "surge", "sure", "siege"), results2.suggestedWordInfoList.map { it.word })
     }
 
+    @Test fun `incognito shows no next words`() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, true) }
+        Settings.getInstance().loadSettings(latinIME)
+        nextWordSuggestions = suggestionResults(listOf(suggestion("going", 200)))
+        assertEquals(emptyList(), getSuggestedWords(false, "", CapsMode.OFF).suggestedWordInfoList.map { it.word })
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, false) }
+        Settings.getInstance().loadSettings(latinIME)
+    }
+
+    @Test fun `a learned follower takes the third next-word slot`() {
+        val dir = latinIME.filesDir
+        java.io.File(dir, helium314.keyboard.latin.autocorrect.LearnedWords.FILE_NAME).delete()
+        java.io.File(dir, helium314.keyboard.latin.autocorrect.LearnedWords.BIGRAM_FILE).delete()
+        helium314.keyboard.latin.autocorrect.LearnedWords.reload(dir)
+        helium314.keyboard.latin.autocorrect.LearnedWords.note(dir, "later", "you")
+        nextWordSuggestions = suggestionResults(listOf(
+            suggestion("soon", 300),
+            suggestion("now", 200),
+            suggestion("there", 100),
+        ))
+        val words = nextWordsAfter("you")
+        assertEquals(listOf("soon", "now", "later"), words.map { it.lowercase() })
+    }
+
     @Test fun `empty typed word gives next word suggestions`() {
         nextWordSuggestions = suggestionResults(listOf(
             suggestion("another", 24, currentTypingLocale),
@@ -431,11 +455,12 @@ class SuggestTest {
             getSuggestedWords(true, "", CapsMode.AUTO_LOCKED).suggestedWordInfoList.map { it.word })
 
         nextWordSuggestions = glideTypingSuggestions
-        assertEquals(listOf("but", "buy", "bit", "😢", "Butter"),
+        // The strip keeps the three most likely next words. Emoji and the rest stay out of it.
+        assertEquals(listOf("but", "buy", "bit"),
             getSuggestedWords(false, "", CapsMode.OFF).suggestedWordInfoList.map { it.word })
-        assertEquals(listOf("But", "Buy", "Bit", "😢", "Butter"),
+        assertEquals(listOf("But", "Buy", "Bit"),
             getSuggestedWords(false, "", CapsMode.AUTO).suggestedWordInfoList.map { it.word })
-        assertEquals(listOf("BUT", "BUY", "BIT", "😢", "BUTTER"),
+        assertEquals(listOf("BUT", "BUY", "BIT"),
             getSuggestedWords(false, "", CapsMode.AUTO_LOCKED).suggestedWordInfoList.map { it.word })
     }
 
@@ -495,11 +520,11 @@ class SuggestTest {
         assertEquals(listOf("BUT", "BUY", "BIT", "😢", "BUTTER"),
             getSuggestedWords(true, "", CapsMode.MANUAL_LOCKED).suggestedWordInfoList.map { it.word })
 
-        // same for next word suggestions
+        // same for next word suggestions, limited to the three shown in the strip
         nextWordSuggestions = tapTypingSuggestions
-        assertEquals(listOf("But", "Buy", "Bit", "😢", "Butter"),
+        assertEquals(listOf("But", "Buy", "Bit"),
             getSuggestedWords(false, "", CapsMode.MANUAL).suggestedWordInfoList.map { it.word })
-        assertEquals(listOf("BUT", "BUY", "BIT", "😢", "BUTTER"),
+        assertEquals(listOf("BUT", "BUY", "BIT"),
             getSuggestedWords(false, "", CapsMode.MANUAL_LOCKED).suggestedWordInfoList.map { it.word })
     }
 
@@ -589,6 +614,20 @@ class SuggestTest {
         val result4 = getSuggestedWords(false, "bur", CapsMode.MANUAL_LOCKED)
         assert(result4.willAutoCorrect)
         assertEquals(listOf("bur", "BUR", "BUT", "BIT", "BUY", "😢", "BUTTER"), result4.suggestedWordInfoList.map { it.word })
+    }
+
+    private fun nextWordsAfter(previous: String): List<String> {
+        val wc = WordComposer()
+        val params = KeyboardParams()
+        params.GRID_HEIGHT = 1
+        params.GRID_WIDTH = 1
+        params.mId = KeyboardLayoutSet.getFakeKeyboardId(KeyboardElement.ALPHABET)
+        suggest.clearNextWordSuggestionsCache()
+        return suggest.getSuggestedWords(
+            wc, null, NgramContext(NgramContext.WordInfo(previous)), Keyboard(params),
+            Settings.getValues().mSettingsValuesForSuggestion,
+            Settings.getValues().mAutoCorrectEnabled, InputStyle.NONE, 0,
+        ).suggestedWordInfoList.map { it.word }
     }
 
     private fun getSuggestedWords(gesture: Boolean, typedWord: String, capsMode: CapsMode): SuggestedWords {

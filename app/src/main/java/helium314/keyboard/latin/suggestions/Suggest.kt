@@ -87,6 +87,27 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
             else mDictionaryFacilitator.getSuggestionResults(wordComposer.composedDataSnapshot, ngramContext, keyboard,
                 settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyleIfNotPrediction)
+        // After a space or punctuation the composer is empty. The strip shows the three
+        // most likely next words. Incognito and password fields get none.
+        if (typedWordString.isEmpty()) {
+            val blocked = try {
+                val values = Settings.getValues()
+                values.mIncognitoModeEnabled || !values.mBigramPredictionEnabled
+            } catch (_: Throwable) {
+                false
+            }
+            if (blocked) return SuggestedWords.emptyInstance
+            val top = topNextWords(suggestionResults, ngramContext)
+            val capsMode = getCapsModeForTyping(wordComposer, keyboard)
+            capitalizeAndAddTrailingSingleQuotes(top, capsMode, 0, mDictionaryFacilitator.mainLocale)
+            val style = if (ngramContext.isBeginningOfSentenceContext) {
+                InputStyle.BEGINNING_OF_SENTENCE_PREDICTION
+            } else {
+                InputStyle.PREDICTION
+            }
+            return SuggestedWords(top, suggestionResults.rawSuggestions, null, true,
+                false, false, style, sequenceNumber)
+        }
         val trailingSingleQuotesCount = StringUtils.getTrailingSingleQuotesCount(typedWordString)
         val capsMode = getCapsModeForTyping(wordComposer, keyboard)
         val suggestionsContainer = ArrayList(suggestionResults)
@@ -438,6 +459,40 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         for (i in suggestionsList.indices) {
             suggestionsList[i] = useDefaultEmojiSkinTone(suggestionsList[i])
         }
+    }
+
+    /**
+     * Three next words. Dictionary bigrams keep their order. A word the user has
+     * typed after this one takes the last slot when the dictionary did not already list it.
+     */
+    private fun topNextWords(native: SuggestionResults, ngramContext: NgramContext): ArrayList<SuggestedWordInfo> {
+        val previous = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
+        val learned = if (previous.isNullOrBlank()) emptyList() else LearnedWords.nextWords(previous)
+        val out = ArrayList<SuggestedWordInfo>(3)
+        val seen = HashSet<String>()
+        fun add(info: SuggestedWordInfo) {
+            if (out.size >= 3) return
+            val key = info.word.lowercase()
+            if (key.isEmpty() || !seen.add(key)) return
+            val flags = if (info.isKindOf(SuggestedWordInfo.KIND_PREDICTION)) info.kindAndFlags
+                else SuggestedWordInfo.KIND_PREDICTION
+            out.add(info.copy(kindAndFlags = flags))
+        }
+        val ranked = native.sortedByDescending { it.score }
+        for (info in ranked) {
+            if (info.word.none { it.isLetter() }) continue
+            add(info)
+        }
+        val personal = learned.firstOrNull()
+        if (personal != null && out.none { it.word.equals(personal, ignoreCase = true) }) {
+            val info = SuggestedWordInfo(
+                personal, previous, 1_500_000, SuggestedWordInfo.KIND_PREDICTION,
+                Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX,
+                SuggestedWordInfo.NOT_A_CONFIDENCE,
+            )
+            if (out.size < 3) out.add(info) else out[2] = info
+        }
+        return out
     }
 
     /** get suggestions based on the current ngram context, with an empty typed word (that's what next word suggestions do)  */

@@ -1,0 +1,8 @@
+{
+  "established": false,
+  "note": "Rates are filled from a release-config emulator run of this corpus. Until established is true, Gate 2 records the run and does not fail on a missing history.",
+  "tolerance": {
+    "fix_rate_drop": 0.01,
+    "false_positive_rise": 0.005
+  }
+}

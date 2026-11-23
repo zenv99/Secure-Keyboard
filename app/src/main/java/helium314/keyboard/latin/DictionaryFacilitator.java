@@ -155,6 +155,21 @@ public interface DictionaryFacilitator {
 
     boolean isValidSpellingWord(final String word);
 
+    /** Unigram probability in the main dictionary, or -1 when it is not there. */
+    default int mainFrequency(String word) {
+        return -1;
+    }
+
+    /** Bigram probability of [word] after [previous]. Zero when the dictionary has none. */
+    default int sequenceProbability(String previous, String word) {
+        return 0;
+    }
+
+    /** "fresh:N", "cached:N", "loading", or "missing" for the fallback word list. */
+    default String mainVocabState() {
+        return "missing";
+    }
+
     boolean isValidSuggestionWord(final String word);
 
     void clearUserHistoryDictionary(final Context context);
