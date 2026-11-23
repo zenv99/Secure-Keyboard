@@ -139,11 +139,8 @@ def ime_id() -> str:
 
 
 def enable_keyboard() -> None:
-    ime = ime_id()
-    adb("shell", "ime", "enable", ime)
-    adb("shell", "ime", "set", ime)
-    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
-    print("IME", ime)
+    from emulator_ready import select_ime
+    print("IME", select_ime(PKG))
 
 
 def prefs_file() -> str:
@@ -427,19 +424,8 @@ def chrome_package() -> str:
 
 
 def dismiss_blockers() -> None:
-    for label in ("Close app", "Wait"):
-        box = bounds_of(label)
-        if not box:
-            continue
-        try:
-            from release_v110_gates import record_anr
-            record_anr(label)
-        except SystemExit:
-            raise
-        except Exception as exc:
-            print(f"ANR_RECORD_FAILED {exc}")
-        tap(*center(box))
-        time.sleep(0.8)
+    from emulator_ready import dismiss_anr
+    dismiss_anr()
 
 
 def tap_editor() -> bool:
@@ -516,7 +502,8 @@ def wait_for_keyboard() -> None:
         if any(key in line for key in ("mCurMethodId", "mImeWindowVis", "mInputShown", "mServedView", "mImeFrame", "mInputFrame"))
     ]
     print("keyboard not shown:", " | ".join(interesting[:24]))
-    print(adb("shell", "logcat", "-d", "-t", "60", "*:E", check=False)[-2500:])
+    from emulator_ready import dump_keyboard_failure
+    dump_keyboard_failure()
     raise RuntimeError("keyboard window not found")
 
 

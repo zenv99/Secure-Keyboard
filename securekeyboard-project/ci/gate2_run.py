@@ -87,17 +87,9 @@ def result_file(pkg: str) -> dict | None:
 
 
 def select_keyboard(pkg: str, ime: str) -> None:
-    """The emulator image otherwise keeps the voice input method selected."""
-    sh("ime disable com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME || true")
-    sh("ime disable com.google.android.tts/com.google.android.apps.speech.tts.googletts.settings.asr.voiceime.VoiceInputMethodService || true")
-    sh(f"ime enable {ime}")
-    sh(f"ime set {ime}")
-    sh(f"settings put secure default_input_method {ime}")
-    current = sh("settings get secure default_input_method")
-    print(f"GATE2 ime {current}", flush=True)
-    if pkg not in current:
-        print(sh("ime list -s"), flush=True)
-        raise SystemExit(f"keyboard was not selected: {current}")
+    from emulator_ready import select_ime
+    del ime
+    select_ime(pkg)
 
 
 def words_file(pkg: str) -> str:
@@ -204,14 +196,16 @@ def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tupl
 
 
 def run_gate(pkg: str, timeout: float, word: str) -> dict:
+    from emulator_ready import dismiss_anr, focus_is, settle_after_boot, wait_for_keyboard
     subprocess.run(["adb", "root"], capture_output=True, text=True)
     time.sleep(1)
+    settle_after_boot()
+    dismiss_anr()
     ime = f"{pkg}/helium314.keyboard.latin.LatinIME"
     sh("am force-stop app.securekeyboard.tapbench")
     sh(f"am force-stop {pkg}")
     # force-stop drops the selected keyboard. Put it back before the field opens.
     select_keyboard(pkg, ime)
-    sh("settings put secure show_ime_with_hard_keyboard 1")
     sh(
         f"rm -f /data/data/{pkg}/files/gate2-result.json /data/user/0/{pkg}/files/gate2-result.json "
         f"/data/data/{pkg}/files/gate2-words.tsv /data/user/0/{pkg}/files/gate2-words.tsv"
@@ -219,6 +213,10 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
     sh("logcat -c")
     sh(f"am start -n {HOST} --es mode probe --es word {word}")
     print(f"GATE2 started word={word}", flush=True)
+    if not focus_is("app.securekeyboard.tapbench"):
+        dismiss_anr()
+    if not wait_for_keyboard(pkg, 45):
+        raise SystemExit("keyboard window did not appear")
     deadline = time.time() + timeout
     last_progress = time.time()
     last_line = ""

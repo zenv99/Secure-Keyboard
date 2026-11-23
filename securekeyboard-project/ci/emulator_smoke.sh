@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside the emulator: installs the debug keyboard, makes it the active keyboard, runs the smoke tests.
 set -euo pipefail
-echo "DISPLAY $(adb shell wm size) $(adb shell wm density)"
+python3 securekeyboard-project/ci/emulator_ready.py settle
 PKG=app.securekeyboard.keyboard.debug
 # A cached emulator image can still have the release package. Its provider
 # authority clashes with the debug package, so the debug install is refused.

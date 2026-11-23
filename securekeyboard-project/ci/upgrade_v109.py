@@ -233,6 +233,8 @@ def build_host() -> None:
 
 
 def main() -> None:
+    from emulator_ready import settle_after_boot
+    settle_after_boot()
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else "release-apks")
     new_apk = newest_apk(folder)
     code, name = badging(new_apk)

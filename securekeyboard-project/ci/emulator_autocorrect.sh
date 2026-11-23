@@ -2,6 +2,7 @@
 # Signed-APK autocorrect gate. The APK is built by the workflow before the emulator boots.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+python3 securekeyboard-project/ci/emulator_ready.py settle
 APK=release-apks/sk-autocorrect.apk
 test -f "$APK"
 bash securekeyboard-project/ci/build_tapbench.sh

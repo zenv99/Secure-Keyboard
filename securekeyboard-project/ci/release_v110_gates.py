@@ -278,44 +278,32 @@ def record_anr(dialog_text: str = "") -> None:
 
 
 def dismiss_blockers() -> None:
-    """An 'isn't responding' dialog sits on top of the field and the keyboard never opens."""
-    sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true")
-    xml = sh("cat /sdcard/ui.xml 2>/dev/null")
-    if "isn't responding" not in xml and "Close app" not in xml and "Wait" not in xml:
+    """Close an ANR dialog. Wait leaves Pixel Launcher hung and holding focus."""
+    xml = sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml 2>/dev/null")
+    if "isn't responding" not in xml and "Close app" not in xml:
         return
     record_anr(xml)
-    for label in ("Wait", "Close app"):
-        match = re.search(
-            rf'text="{label}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml
-        )
-        if not match:
-            match = re.search(
-                rf'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="{label}"', xml
-            )
-        if not match:
-            continue
-        l, t, r, b = (int(match.group(i)) for i in range(1, 5))
-        sh(f"input tap {(l + r) // 2} {(t + b) // 2}")
-        time.sleep(0.8)
-        print(f"DISMISS {label}")
-        return
+    from emulator_ready import dismiss_anr
+    dismiss_anr()
 
 
 def bind_keyboard() -> None:
     """An update install drops the selected IME. Put this keyboard back."""
-    sh(f"ime enable {IME}; ime set {IME}")
-    sh("ime disable com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME || true")
-    sh(f"settings put secure default_input_method {IME}")
-    sh("settings put secure show_ime_with_hard_keyboard 1")
+    from emulator_ready import select_ime
+    select_ime(PKG)
 
 
 def load_layout() -> bool:
     """Show the IME, then read key rects from dumpsys input_method. Three tries."""
+    from emulator_ready import focus_is
     bind_keyboard()
     for attempt in range(1, 4):
         dismiss_blockers()
         launch("plain", "")
         focus_field()
+        if not focus_is("app.securekeyboard.tapbench"):
+            dismiss_blockers()
+            focus_field()
         deadline = time.time() + 12
         report = ""
         found: dict[str, tuple[int, int]] = {}
