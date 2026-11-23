@@ -2605,10 +2605,13 @@ public final class InputLogic {
             }
         }
         // "sejd" must not become "Used", and "uo" must not become "Duo".
-        // A lowercase typed word does not gain a leading capital. "I'll" stays.
+        // A lowercase typed word does not gain a leading capital on a one-word fix.
+        // "I'll", "I'm", and "I am going" keep the capital I.
         if (typedWord != null && stringToCommit != null && !hasUppercaseLetter(typedWord)
-                && !"I'll".equalsIgnoreCase(stringToCommit.replace('’', '\''))
                 && stringToCommit.length() > 1
+                && stringToCommit.indexOf(' ') < 0
+                && stringToCommit.indexOf('\'') < 0
+                && stringToCommit.indexOf('’') < 0
                 && Character.isUpperCase(stringToCommit.codePointAt(0))) {
             final String rest = stringToCommit.substring(Character.charCount(stringToCommit.codePointAt(0)));
             if (rest.equals(rest.toLowerCase(java.util.Locale.ROOT))) {
