@@ -85,9 +85,6 @@ ALLOWED_EXPORTED = {
     "helium314.keyboard.latin.spellcheck.SpellCheckerSettingsActivity": None,
     "SystemBroadcastReceiver": None,  # protected system broadcasts only
     "helium314.keyboard.latin.SystemBroadcastReceiver": None,
-    # Shell-only. adb holds DUMP; other apps cannot ask for key positions.
-    "LayoutProbeReceiver": "android.permission.DUMP",
-    "helium314.keyboard.latin.LayoutProbeReceiver": "android.permission.DUMP",
 }
 
 def local_name(value: str) -> str:

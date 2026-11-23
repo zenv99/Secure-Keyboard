@@ -194,79 +194,66 @@ def button_face() -> str:
     return ""
 
 
-def keyboard_frame_height() -> int:
-    """Height of the IME window from dumpsys. Zero until the window is on screen and measured."""
-    text = sh(
-        "dumpsys input_method | grep -E 'mInputShown|Frame|frame|Insets|height'; "
-        "dumpsys window windows | grep -A 25 -E 'InputMethod|InputMethodImpl'"
-    )
-    best = 0
-    for match in re.finditer(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", text):
-        height = int(match.group(4)) - int(match.group(2))
-        if 200 < height < 2000:
-            best = max(best, height)
-    for match in re.finditer(r"Rect\((-?\d+),\s*(-?\d+)\s*-\s*(-?\d+),\s*(-?\d+)\)", text):
-        height = int(match.group(4)) - int(match.group(2))
-        if 200 < height < 2000:
-            best = max(best, height)
-    return best
+def key_name(code: int) -> str | None:
+    if code == 32:
+        return "space"
+    if code in (-11, -13):
+        return "shift"
+    if code == -7:
+        return "delete"
+    if 65 <= code <= 90:
+        return chr(code + 32)
+    if 97 <= code <= 122:
+        return chr(code)
+    return None
 
 
-def layout_broadcast() -> str:
-    """Ask the keyboard for its measured key centers. The shell holds DUMP."""
-    raw = sh(
-        "am broadcast --user 0 -n app.securekeyboard.keyboard/helium314.keyboard.latin.LayoutProbeReceiver "
-        "-a app.securekeyboard.keyboard.DUMP_LAYOUT"
-    )
-    print("LAYOUT broadcast", raw.strip().replace("\n", " ")[:500])
-    match = re.search(r'data="(.*)"', raw, re.DOTALL)
-    if not match:
-        return raw
-    return match.group(1).replace("|", "\n")
+def view_height(report: str) -> int:
+    match = re.search(r"view x=-?\d+ y=-?\d+ w=\d+ h=(\d+)", report)
+    return int(match.group(1)) if match else 0
 
 
 def parse_layout(report: str) -> dict[str, tuple[int, int]]:
     found: dict[str, tuple[int, int]] = {}
     for line in report.splitlines():
-        match = re.search(r"key=(\S+) cx=(\d+) cy=(\d+)", line)
+        match = re.search(r"key code=(-?\d+) x=(-?\d+) y=(-?\d+) w=(-?\d+) h=(-?\d+)", line)
         if match:
-            found[match.group(1)] = (int(match.group(2)), int(match.group(3)))
+            name = key_name(int(match.group(1)))
+            if name:
+                x = int(match.group(2)) + int(match.group(4)) // 2
+                y = int(match.group(3)) + int(match.group(5)) // 2
+                found[name] = (x, y)
+            continue
+        voice = re.search(r"voice x=(-?\d+) y=(-?\d+) w=(-?\d+) h=(-?\d+)", line)
+        if voice:
+            found["voice"] = (
+                int(voice.group(1)) + int(voice.group(3)) // 2,
+                int(voice.group(2)) + int(voice.group(4)) // 2,
+            )
     return found
 
 
 def load_layout() -> bool:
-    """Show the IME, wait until its window is taller than 0, then read the key rects. Three tries."""
-    subprocess.call(["adb", "root"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.call(["adb", "wait-for-device"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    """Show the IME, then read key rects from dumpsys input_method. Three tries."""
     for attempt in range(1, 4):
         launch("plain", "")
         focus_field()
-        height = 0
-        deadline = time.time() + 8
-        while time.time() < deadline:
-            height = keyboard_frame_height()
-            if height > 0:
-                break
-            time.sleep(0.4)
-        print(f"LAYOUT attempt={attempt} window_height={height}")
-        if height <= 0:
-            continue
+        deadline = time.time() + 10
         report = ""
-        for _ in range(6):
-            report = layout_broadcast()
+        found: dict[str, tuple[int, int]] = {}
+        while time.time() < deadline:
+            report = sh("dumpsys input_method")
             found = parse_layout(report)
-            if "space" in found and "a" in found and "shift" in found:
-                break
-            time.sleep(0.45)
-        found = parse_layout(report)
-        KEYS.centers = found
-        missing = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if ch not in found]
-        print(f"LAYOUT keys={len(found)} missing={''.join(missing)} height_line={'height=' in report}")
-        if not missing and "space" in found and "shift" in found:
-            Path("/tmp/sk-keys.txt").write_text(
-                "\n".join(f"{name} {x} {y}" for name, (x, y) in sorted(found.items()))
-            )
-            return True
+            height = view_height(report)
+            missing = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if ch not in found]
+            print(f"LAYOUT attempt={attempt} view_h={height} keys={len(found)} missing={''.join(missing)}")
+            if height > 0 and not missing and "space" in found and "shift" in found:
+                KEYS.centers = found
+                Path("/tmp/sk-keys.txt").write_text(
+                    "\n".join(f"{name} {x} {y}" for name, (x, y) in sorted(found.items()))
+                )
+                return True
+            time.sleep(0.5)
     KEYS.centers = {}
     Path("/tmp/sk-keys.txt").write_text("")
     return False
