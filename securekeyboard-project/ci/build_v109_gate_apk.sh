@@ -6,6 +6,8 @@ ROOT="$(pwd)"
 DEST="$ROOT/release-apks"
 WT="${RUNNER_TEMP:-/tmp}/v109-gate-src"
 rm -rf "$WT"
+# Actions checks out a shallow branch, which does not contain this commit.
+git fetch --depth=1 origin a57dd827
 git worktree add --detach "$WT" a57dd827
 if [ ! -f "$WT/third_party/whisper.cpp/CMakeLists.txt" ]; then
   rm -rf "$WT/third_party/whisper.cpp"
