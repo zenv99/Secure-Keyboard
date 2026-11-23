@@ -41,6 +41,8 @@ object GlideTyping {
 
     private val vocabs: MutableMap<Dictionary, Vocab> = Collections.synchronizedMap(WeakHashMap())
     private val loading: MutableSet<Dictionary> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Dictionary, Boolean>()))
+    /** The last finished word list. A new dictionary object for the same language can use it immediately. */
+    @Volatile private var reusable: Vocab? = null
 
     /** The dictionary the user is typing against. Built on first use so a correction is not skipped while a background load is still running. */
     private fun vocabOf(dict: Dictionary): Vocab? {
@@ -48,16 +50,30 @@ object GlideTyping {
         // Never walk the dictionary on the key thread. An 8 second wait there is an
         // input ANR, and the field is read before the correction exists. prepare()
         // loads it in the background; until that finishes, this returns null.
+        // A list already built for this language is reused so a field restart does not
+        // skip the correction while the new walk is still running.
         // Unit tests type the next word before that background walk can finish.
         if (runningUnderTest()) {
             return try {
-                buildVocab(dict).also { vocabs[dict] = it }
+                buildVocab(dict).also {
+                    vocabs[dict] = it
+                    reusable = it
+                }
             } catch (_: Throwable) {
                 null
             }
         }
+        val ready = reusable
         prepare(dict)
-        return vocabs[dict]
+        return vocabs[dict] ?: ready
+    }
+
+    @JvmStatic
+    fun vocabState(dict: Dictionary): String {
+        if (vocabs[dict] != null) return "fresh:${vocabs[dict]!!.words.size}"
+        val ready = reusable
+        if (ready != null) return "cached:${ready.words.size}"
+        return if (loading.contains(dict)) "loading" else "missing"
     }
 
     private fun runningUnderTest(): Boolean {
@@ -71,7 +87,9 @@ object GlideTyping {
         if (vocabs.containsKey(dict) || !loading.add(dict)) return
         Thread({
             try {
-                vocabs[dict] = buildVocab(dict)
+                val built = buildVocab(dict)
+                vocabs[dict] = built
+                reusable = built
             } catch (_: Throwable) {
                 // no vocabulary: swipes simply produce no suggestions
             } finally {

@@ -40,6 +40,11 @@ class InputLogicHandler implements Handler.Callback {
         mNonUIThreadHandler.removeCallbacksAndMessages(null);
     }
 
+    /** Drop queued suggestion work so a probe word is not stuck behind earlier keystrokes. */
+    public void dropPendingSuggestions() {
+        mNonUIThreadHandler.removeMessages(MSG_GET_SUGGESTED_WORDS);
+    }
+
     /**
      * Handle a message.
      * @see android.os.Handler.Callback#handleMessage(android.os.Message)

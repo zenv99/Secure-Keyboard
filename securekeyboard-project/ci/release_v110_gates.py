@@ -137,8 +137,8 @@ def tap_desc(desc: str) -> bool:
     return True
 
 
-def type_word(text: str, cancel_cap: bool) -> None:
-    type_letters(text, cancel_cap)
+def type_word(text: str, cancel_cap: bool, assume_shifted: bool = True) -> None:
+    type_letters(text, cancel_cap, assume_shifted=assume_shifted)
     sh(KEYS.tap("space") + "; sleep 0.4")
 
 
@@ -346,10 +346,10 @@ def load_layout() -> bool:
     return False
 
 
-def type_letters(text: str, cancel_cap: bool, auto_cap: bool = False) -> None:
+def type_letters(text: str, cancel_cap: bool, auto_cap: bool = False, assume_shifted: bool = True) -> None:
     """Tap keys whose centers came from the keyboard's own layout."""
     global SHIFTED
-    SHIFTED = True
+    SHIFTED = assume_shifted
     cmds = []
     if cancel_cap:
         cmds.append(KEYS.tap("shift"))
@@ -598,7 +598,7 @@ def common_words_stay(failures: list[str], label: str) -> None:
     for start in range(0, len(words), 40):
         chunk = words[start:start + 40]
         script = "noise+exact+1+42+" + "+".join(chunk)
-        got = _run_noise(script, "exact", 150)
+        got = _run_noise(script, "exact", 90)
         print(f"COMMON {label} {start} {got}")
         if got is None or got[0] <= 0 or got[1] < 0:
             failures.append(f"exact common words did not finish at {label} offset {start}: {got}")
@@ -606,8 +606,6 @@ def common_words_stay(failures: list[str], label: str) -> None:
         trials += got[0]
         if got[1]:
             changed.append(got[2] or f"{got[1]} replaced")
-        if len(changed) >= 8:
-            break
     print(f"COMMON {label} n={trials} changed={len(changed)} {' '.join(changed)[:240]}")
     if changed:
         failures.append(f"common words changed at {label}: {changed[:8]}")
@@ -1331,9 +1329,10 @@ def zen_typos_sentences_slang(failures: list[str]) -> None:
         type_word(typed, cancel_cap=True)
         got = exact(read_text())
         print(f"TYPO {typed} -> {got!r}")
-        if typed in ("tge", "kke"):
-            native = [line for line in sh("logcat -d -s DictionaryFacilitatorImpl:I").splitlines() if "NATIVE " in line]
-            print(f"NATIVE {typed} " + " || ".join(native[-3:]))
+        if typed in ("tge", "kke", "thoijg", "fomoeow", "remmebr", "trwfidic", "tyies", "tinuggf", "veeore", "kke", "fycjed", "om", "uo", "oiix", "iamgoing"):
+            native = sh("logcat -d -s DictionaryFacilitatorImpl:I")
+            rows = [line for line in native.splitlines() if "FALLBACK " in line or "NATIVE " in line]
+            print(f"FALLBACK {typed} " + " || ".join(rows[-3:]))
         if folded(got) != expected:
             failures.append(f"{typed}: got {got!r} want {expected!r}")
     sentences = (
@@ -1586,8 +1585,19 @@ def heli_side_by_side(our_thinking: int, failures: list[str], our_apk: str) -> N
         for typed in typos:
             launch("plain", "")
             focus_field()
-            type_word(typed, cancel_cap=True)
-            print(f"HELI_TYPO {typed} -> {exact(read_text())!r}")
+            # A fresh field starts in auto-cap. One shift tap leaves the letters lowercase.
+            # The gap keeps that tap from counting as a caps-lock double tap.
+            sh(KEYS.tap("shift") + "; sleep 0.3")
+            type_word(typed, cancel_cap=False, assume_shifted=False)
+            got = exact(read_text())
+            letters = "".join(ch for ch in got if ch.isalpha())
+            if len(letters) > 1 and letters.isupper() and typed[:1].islower():
+                sh(KEYS.tap("shift") + "; sleep 0.3")
+                launch("plain", "")
+                focus_field()
+                type_word(typed, cancel_cap=False, assume_shifted=False)
+                got = exact(read_text())
+            print(f"HELI_TYPO {typed} -> {got!r}")
         for typed in (
             "Please remind me to call the bank fomoeow morning",
             "We should get coffee before the meeting starts",

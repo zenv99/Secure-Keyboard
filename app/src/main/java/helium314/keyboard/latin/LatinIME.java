@@ -96,6 +96,8 @@ public class LatinIME extends InputMethodService implements
         SuggestionStripView.Listener, SuggestionStripViewAccessor,
         DictionaryFacilitator.DictionaryInitializationListener {
     static final String TAG = LatinIME.class.getSimpleName();
+    /** The signed autocorrect probe is on the main thread. Don't let old suggestion work pile up. */
+    public static volatile boolean sFastProbe;
     private static final boolean TRACE = false;
 
     private static final int PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT = 2;
@@ -1594,6 +1596,8 @@ public class LatinIME extends InputMethodService implements
         int total = 0;
         int replaced = 0;
         final StringBuilder sample = new StringBuilder();
+        sFastProbe = true;
+        try {
         for (final String word : words) {
             final int repeats = Math.max(1, trials);
             for (int trial = 0; trial < repeats; trial++) {
@@ -1630,6 +1634,9 @@ public class LatinIME extends InputMethodService implements
                 final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
                 if (ic != null) ic.deleteSurroundingText(80, 0);
             }
+        }
+        } finally {
+            sFastProbe = false;
         }
         android.util.Log.i("SecureKeyboard.Autocorrect",
                 "NOISE label=" + mode + " trials=" + total + " replaced=" + replaced

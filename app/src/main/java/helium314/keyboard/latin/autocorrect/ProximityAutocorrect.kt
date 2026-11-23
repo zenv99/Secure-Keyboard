@@ -23,6 +23,11 @@ object ProximityAutocorrect {
     private const val HEAVY_MIN_PROBABILITY = 70
     private const val MAX_LENGTH = 24
     private const val INF = 1e6f
+    /** Same edit count needs this much dictionary probability to be a clear win. */
+    private const val PROB_MARGIN = 15
+
+    /** Top candidates from the last [correct] call, for the signed-APK log. */
+    @JvmStatic var lastDebug: String = ""
 
     data class VocabWord(val word: String, val probability: Int)
 
@@ -174,7 +179,8 @@ object ProximityAutocorrect {
         val exactHit = words.exact(typedLetters)
         // "om" is in the dictionary and "on" is the word people mean. A common
         // two-letter word (probability at or above 160) still stays.
-        val rareDigram = typedLetters.length == 2 && (exactHit == null || exactHit.second < 160)
+        // "me" stays. "om" is missing or rarer than this, so "on" can replace it.
+        val rareDigram = typedLetters.length == 2 && (exactHit == null || exactHit.second < 120)
         if (!rareDigram && isExactVocabularyWord(typed, words, distance)) {
             if (sentenceStart && typed.first().isLowerCase()) {
                 return applyCase(typed, typed, true)
@@ -190,16 +196,31 @@ object ProximityAutocorrect {
         if (typedLetters == "iw") return applyCase(typed, "is", sentenceStart)
 
         val limit = maxRawCost(typedLetters.length)
-        if (limit <= 0f) return null
+        if (limit <= 0f) {
+            lastDebug = "limit0"
+            return null
+        }
+        // "veeore" (6) needs three edits. "tinuggf" (7) needs four neighbour-key changes.
+        val budget = when {
+            typedLetters.length >= 7 -> 4
+            typedLetters.length >= 6 -> 3
+            else -> 2
+        }
         val first = typedLetters[0]
         val indexes = words.candidates(typedLetters, distance)
         var bestScore = INF
         var bestWord: String? = null
         var bestRaw = INF
         var bestProb = 0
+        var bestEdits = 99
         var secondScore = INF
+        var secondEdits = 99
+        var secondProb = 0
+        var secondRaw = INF
+        var secondWord: String? = null
         var commonWord: String? = null
         var commonRaw = INF
+        val traced = ArrayList<String>(6)
         for (index in indexes) {
             val probability = words.probability(index)
             if (probability < MIN_PROBABILITY) continue
@@ -211,12 +232,22 @@ object ProximityAutocorrect {
             if (lenDiff > 2) continue
             // "xored" is a prefix of "xoredrt" with two leftovers. That is not one slip.
             if (lenDiff >= 2 && typedLetters.startsWith(candidateLetters)) continue
-            val raw = alignmentCost(typedLetters, candidateLetters, distance, limit, touches, centreOf)
-            if (raw > limit) continue
-            if (raw > HEAVY_RAW && probability < HEAVY_MIN_PROBABILITY) continue
-            // AOSP normalized score, not a whitelist. Two-letter length gaps stay below the bar.
-            if (!AospAutoCommit.commits(typed, candidate, probability, raw, sentenceStart)) continue
-            var score = rank(raw, probability, overlap(typedLetters, candidateLetters), lenDiff)
+            // "uo" may become "up". "duo" starts on D, which is not next to U.
+            if (!firstLetterNear(typedLetters, candidateLetters)) continue
+            if (touches == null
+                && AospAutoCommit.damerau(typedLetters, candidateLetters) == 1
+                && indexAlignedFarChange(typedLetters, candidateLetters, distance)
+            ) continue
+            val raw = alignmentCost(typedLetters, candidateLetters, distance, 8f, touches, centreOf)
+            val edits = editCount(typedLetters, candidateLetters, distance)
+            if (edits > budget) continue
+            if (raw > HEAVY_RAW && probability < HEAVY_MIN_PROBABILITY && edits > 1) continue
+            val rankEdits = edits.coerceAtMost(30)
+            if (traced.size < 5) traced.add("$candidateLetters:e$edits:p$probability:r${"%.2f".format(raw)}")
+            var score = rankEdits * 1000f - probability + raw * 40f
+            // Keeping the typed first letter beats a neighbour-key change of that letter ("on" over "I'm").
+            if (candidateLetters[0] != typedLetters[0]) score += 500f
+            if (isTransposition(typedLetters, candidateLetters)) score -= 400f
             // A letter far from the key that was tapped cannot outrank a neighbour of that key.
             // "sejd" is next to "send". "used" starts on a distant key.
             if (typedLetters.isNotEmpty() && candidateLetters.isNotEmpty()
@@ -235,13 +266,24 @@ object ProximityAutocorrect {
                 commonWord = candidate
             }
             if (score < bestScore) {
-                if (!sameAsBest) secondScore = bestScore
+                if (!sameAsBest) {
+                    secondScore = bestScore
+                    secondEdits = bestEdits
+                    secondProb = bestProb
+                    secondRaw = bestRaw
+                    secondWord = bestWord
+                }
                 bestScore = score
                 bestRaw = raw
                 bestProb = probability
+                bestEdits = rankEdits
                 bestWord = candidate
             } else if (!sameAsBest && score < secondScore) {
                 secondScore = score
+                secondEdits = rankEdits
+                secondProb = probability
+                secondRaw = raw
+                secondWord = candidate
             }
         }
         // "tgus" is one key from "thus" and two keys from "this". "this" is the word.
@@ -250,11 +292,119 @@ object ProximityAutocorrect {
             bestWord = commonWord
             bestRaw = commonRaw
         }
-        val chosen = bestWord ?: return null
-        // Nearly identical cheap candidates are ambiguous. A clearly better score is kept.
-        if (bestRaw < 1.2f && secondScore - bestScore < 0.015f && secondScore < INF / 2) return null
-        if (bestRaw > limit) return null
+        val chosen = bestWord
+        val bestFirst = chosen?.let { AutocorrectPolicy.lettersOf(it).firstOrNull() }
+        val secondFirst = secondWord?.let { AutocorrectPolicy.lettersOf(it).firstOrNull() }
+        val keepsFirst = bestFirst != null && bestFirst == typedLetters.firstOrNull() && secondFirst != bestFirst
+        val swapWins = chosen != null && isTransposition(typedLetters, AutocorrectPolicy.lettersOf(chosen))
+            && (secondWord == null || !isTransposition(typedLetters, AutocorrectPolicy.lettersOf(secondWord)))
+        val marginOk = chosen != null && (
+            secondEdits > bestEdits
+                || bestProb >= secondProb + PROB_MARGIN
+                || secondRaw - bestRaw >= 0.15f
+                || keepsFirst
+                || swapWins
+            )
+        lastDebug = "budget=$budget best=${chosen ?: "-"}:e$bestEdits:p$bestProb " +
+            "second=e$secondEdits:p$secondProb margin=$marginOk top=${traced.joinToString(",")}"
+        if (chosen == null || !marginOk) return null
         return applyCase(typed, chosen, sentenceStart)
+    }
+
+    /** True when the candidate's first letter is the typed letter or a neighbouring key. */
+    @JvmStatic
+    fun firstLetterNear(typedLetters: String, candidateLetters: String): Boolean {
+        if (typedLetters.isEmpty() || candidateLetters.isEmpty()) return false
+        if (typedLetters[0] == candidateLetters[0]) return true
+        return KeyGeometry.qwertyDistance(typedLetters[0], candidateLetters[0]) <= KeyGeometry.ADJACENT
+    }
+
+    /**
+     * Edits that are an adjacent key, a one-key same-row skip, a transposition,
+     * or a doubled or dropped letter. A far substitution does not count.
+     */
+    fun editCount(
+        typed: String,
+        candidate: String,
+        distance: (Char, Char) -> Float = KeyGeometry::qwertyDistance,
+    ): Int {
+        val n = typed.length
+        val m = candidate.length
+        if (n == 0 || m == 0 || abs(n - m) > 3) return 99
+        val inf = 99
+        var prev2 = IntArray(m + 1) { inf }
+        var prev = IntArray(m + 1) { inf }
+        var curr = IntArray(m + 1) { inf }
+        prev[0] = 0
+        for (j in 1..m) prev[j] = j.coerceAtMost(inf)
+        for (i in 1..n) {
+            curr[0] = i.coerceAtMost(inf)
+            for (j in 1..m) {
+                val sub = when {
+                    typed[i - 1] == candidate[j - 1] -> 0
+                    oneKey(typed[i - 1], candidate[j - 1], distance) -> 1
+                    else -> inf
+                }
+                var best = min(prev[j - 1] + sub, min(prev[j] + 1, curr[j - 1] + 1))
+                if (i > 1 && j > 1 && typed[i - 1] == candidate[j - 2] && typed[i - 2] == candidate[j - 1]) {
+                    best = min(best, prev2[j - 2] + 1)
+                }
+                curr[j] = best.coerceAtMost(inf)
+            }
+            val oldest = prev2
+            prev2 = prev
+            prev = curr
+            curr = oldest
+        }
+        return prev[m]
+    }
+
+    /** A same-length change that is not a neighbour key and not a transposition of two letters. */
+    private fun indexAlignedFarChange(
+        typed: String,
+        candidate: String,
+        distance: (Char, Char) -> Float,
+    ): Boolean {
+        if (typed.length != candidate.length) return false
+        var i = 0
+        while (i < typed.length) {
+            if (typed[i] != candidate[i]) {
+                val swap = i + 1 < typed.length
+                    && typed[i] == candidate[i + 1]
+                    && typed[i + 1] == candidate[i]
+                if (swap) {
+                    i += 2
+                    continue
+                }
+                if (!oneKey(typed[i], candidate[i], distance)) return true
+            }
+            i++
+        }
+        return false
+    }
+
+    private fun isTransposition(a: String, b: String): Boolean {
+        if (a.length != b.length) return false
+        var i = 0
+        var swaps = 0
+        while (i < a.length) {
+            if (a[i] != b[i]) {
+                if (i + 1 < a.length && a[i] == b[i + 1] && a[i + 1] == b[i] && a[i] != a[i + 1]) {
+                    swaps++
+                    i += 2
+                    continue
+                }
+                return false
+            }
+            i++
+        }
+        return swaps == 1
+    }
+
+    private fun oneKey(a: Char, b: Char, distance: (Char, Char) -> Float): Boolean {
+        val d = distance(a, b)
+        if (d <= KeyGeometry.ADJACENT) return true
+        return KeyGeometry.sameRow(a, b) && d <= 2.15f
     }
 
     /** True when [candidate] is a believable fat-finger or one-edit fix of an unknown [typed] word. */
@@ -458,13 +608,31 @@ object ProximityAutocorrect {
         for (i in 2 until letters.length - 1) {
             val left = letters.substring(0, i)
             val right = letters.substring(i)
-            val leftText = resolvedHalf(left, words, distance) ?: continue
-            val rightText = resolvedHalf(right, words, distance) ?: continue
-            if (bigram(leftText, rightText) < 40) continue
-            val score = 200 + bigram(leftText, rightText)
-            if (best == null || score > best.second) best = "$leftText $rightText" to score
+            for (leftText in halfOptions(left, words, distance)) {
+                for (rightText in halfOptions(right, words, distance)) {
+                    if (bigram(leftText, rightText) < 40) continue
+                    val score = 200 + bigram(leftText, rightText)
+                    if (best == null || score > best.second) best = "$leftText $rightText" to score
+                }
+            }
         }
         return best
+    }
+
+    /** The best reading of a half, plus a one-key neighbour when that neighbour is a real word. */
+    private fun halfOptions(slice: String, words: WordSource, distance: (Char, Char) -> Float): List<String> {
+        val out = LinkedHashSet<String>()
+        resolvedHalf(slice, words, distance)?.let { out.add(it) }
+        if (slice.length == 2) {
+            val first = slice[0]
+            val second = slice[1]
+            for (ch in 'a'..'z') {
+                if (ch == second || !oneKey(second, ch, distance)) continue
+                val hit = words.exact("" + first + ch) ?: continue
+                if (hit.second >= 80) out.add(hit.first)
+            }
+        }
+        return out.toList()
     }
 
     private fun resolvedHalf(slice: String, words: WordSource, distance: (Char, Char) -> Float): String? {

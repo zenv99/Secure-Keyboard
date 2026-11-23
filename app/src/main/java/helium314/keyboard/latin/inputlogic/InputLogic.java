@@ -1807,6 +1807,7 @@ public final class InputLogic {
             return;
         }
 
+        if (LatinIME.sFastProbe) mInputLogicHandler.dropPendingSuggestions();
         AsyncResultHolder<SuggestedWords> holder = new AsyncResultHolder<>("Suggest");
         TextAtCursor textAtCursor = mConnection.getTextAtCursor(); // get it now, because in callback we time out (thread issue with InputConnection?)
         String typedWordString = mWordComposer.getTypedWord(); // get it now, because in edge cases it might have changed by the time we execute the callback
@@ -1828,7 +1829,8 @@ public final class InputLogic {
             }
         ));
         // This line may cause the current thread to wait.
-        final SuggestedWords suggestedWords = holder.get(null, 1000L);
+        final long waitMs = LatinIME.sFastProbe ? 120L : 1000L;
+        final SuggestedWords suggestedWords = holder.get(null, waitMs);
         if (suggestedWords != null) {
             // Prefer clipboard suggestions (if available and setting is enabled) over beginning of sentence predictions.
             if (!(suggestedWords.getInputStyle() == InputStyle.BEGINNING_OF_SENTENCE_PREDICTION
@@ -2577,16 +2579,29 @@ public final class InputLogic {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
-        // A native suggestion stands. The on-device guess runs only when that suggestion
-        // left the typed word unchanged, which is also the unit-test path with no native library.
+        // "uo" must not stay "duo": D is not next to U. Drop that native guess and
+        // let the fallback score "up". A real word was already kept above.
+        if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
+                && !userShortcut
+                && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)
+                && !helium314.keyboard.latin.autocorrect.ProximityAutocorrect.firstLetterNear(
+                    helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(typedWord),
+                    helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(stringToCommit))) {
+            stringToCommit = typedWord;
+            autoCorrectionOrNull = null;
+        }
+        // The on-device guess runs when native left a non-word unchanged, and a missed
+        // space ("iamgoing") replaces a one-word native guess of that non-word.
         if (settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
-                && typedWord.equals(stringToCommit)
                 && typedWord.length() > 1
                 && !userShortcut
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
             final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
-            if (fixed != null && !fixed.equals(typedWord)) {
+            final boolean phrase = fixed != null && fixed.indexOf(' ') >= 0;
+            if (fixed != null && !fixed.equals(typedWord)
+                    && (typedWord.equals(stringToCommit) || phrase)) {
                 stringToCommit = capsMatchingTypedWord(typedWord, fixed);
                 autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
                         SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,

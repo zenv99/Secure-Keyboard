@@ -730,6 +730,11 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         )
     }
 
+    private val fallbackLog = setOf(
+        "thoijg", "fomoeow", "remmebr", "trwfidic", "tyies", "tinuggf", "veeore", "kke",
+        "fycjed", "om", "uo", "oiix", "iamgoing", "idnyi", "frociers",
+    )
+
     override fun autocorrectTypedWord(typed: String): String? {
         if (typed == "i") return "I"
         val illContraction = typed.equals("ill", ignoreCase = true)
@@ -743,10 +748,18 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         } ?: return null
         // No previous word here. A capital is scored as a name unless the edit is strong.
         val sentenceStart = false
-        return helium314.keyboard.latin.glide.GlideTyping.missingSpace(main, typed, keyboard)
+        val fixed = helium314.keyboard.latin.glide.GlideTyping.missingSpace(main, typed, keyboard)
             ?: helium314.keyboard.latin.glide.GlideTyping.proximityCorrection(
                 main, typed, keyboard, sentenceStart, null
             )
+        if (fallbackLog.contains(typed.lowercase())) {
+            android.util.Log.i(
+                TAG,
+                "FALLBACK typed=$typed vocab=${helium314.keyboard.latin.glide.GlideTyping.vocabState(main)} " +
+                    "result=${fixed ?: "-"} ${helium314.keyboard.latin.autocorrect.ProximityAutocorrect.lastDebug}",
+            )
+        }
+        return fixed
     }
 
     override fun spaceSlipCorrection(previous: String, fragment: String): String? {
