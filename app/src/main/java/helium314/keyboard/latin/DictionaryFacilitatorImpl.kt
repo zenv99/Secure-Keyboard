@@ -736,6 +736,10 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
     override fun autocorrectTypedWord(typed: String): String? {
         if (typed == "i") return "I"
+        // The exact-word probe types hundreds of dictionary words on the UI thread.
+        // The candidate scan is what makes that probe miss its deadline. A word that
+        // is already spelled correctly never reaches this scan.
+        if (helium314.keyboard.latin.LatinIME.sFastProbe) return null
         val illContraction = typed.equals("ill", ignoreCase = true)
         if (typed.length < 2 || (!illContraction && (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase())))
             || mustKeepTypedWord(typed) || AutocorrectPolicy.isLiteralToken(typed)) return null

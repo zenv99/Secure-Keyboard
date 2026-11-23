@@ -2614,9 +2614,9 @@ public final class InputLogic {
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
             final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
-            final boolean phrase = fixed != null && fixed.indexOf(' ') >= 0;
-            if (fixed != null && !fixed.equals(typedWord)
-                    && (typedWord.equals(stringToCommit) || phrase)) {
+            // A confident on-device answer replaces a native one-word guess.
+            // "tgus" must not stay "thus" when the corrector said "this".
+            if (fixed != null && !fixed.equals(typedWord)) {
                 stringToCommit = capsMatchingTypedWord(typedWord, fixed);
                 autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
                         SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,

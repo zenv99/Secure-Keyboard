@@ -330,6 +330,7 @@ object ProximityAutocorrect {
         val marginOk = chosen != null && (
             secondEdits > bestEdits
                 || bestProb >= secondProb + PROB_MARGIN
+                || (typedLetters.length <= 3 && bestEdits <= 1 && bestProb >= 150 && bestProb >= secondProb + 8)
                 || secondRaw - bestRaw >= 0.15f
                 || keepsFirst
                 || swapWins
@@ -703,9 +704,16 @@ object ProximityAutocorrect {
             k = prev[k]
         }
         parts.reverse()
-        // Only a run the dictionary actually records as bigrams is committed.
-        for (i in 0 until parts.size - 1) {
-            if (words.pairScore(parts[i], parts[i + 1]) <= 0) return null
+        // A two-word run needs a recorded bigram. Three common words ("i am going")
+        // are a missed space even when that bigram row is missing.
+        val commonRun = count[n] >= 3 && parts.all { part ->
+            val letters = AutocorrectPolicy.lettersOf(part)
+            letters == "i" || letters == "a" || (words.exact(letters)?.second ?: 0) >= 150
+        }
+        if (!commonRun) {
+            for (i in 0 until parts.size - 1) {
+                if (words.pairScore(parts[i], parts[i + 1]) <= 0) return null
+            }
         }
         return parts.joinToString(" ") to score[n]
     }
