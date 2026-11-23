@@ -234,14 +234,48 @@ def parse_layout(report: str) -> dict[str, tuple[int, int]]:
     return found
 
 
+def dismiss_blockers() -> None:
+    """An 'isn't responding' dialog sits on top of the field and the keyboard never opens."""
+    sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true")
+    xml = sh("cat /sdcard/ui.xml 2>/dev/null")
+    if "isn't responding" not in xml and "Close app" not in xml and "Wait" not in xml:
+        return
+    for label in ("Wait", "Close app"):
+        match = re.search(
+            rf'text="{label}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml
+        )
+        if not match:
+            match = re.search(
+                rf'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="{label}"', xml
+            )
+        if not match:
+            continue
+        l, t, r, b = (int(match.group(i)) for i in range(1, 5))
+        sh(f"input tap {(l + r) // 2} {(t + b) // 2}")
+        time.sleep(0.8)
+        print(f"DISMISS {label}")
+        return
+
+
+def bind_keyboard() -> None:
+    """An update install drops the selected IME. Put this keyboard back."""
+    sh(f"ime enable {IME}; ime set {IME}")
+    sh("ime disable com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME || true")
+    sh(f"settings put secure default_input_method {IME}")
+    sh("settings put secure show_ime_with_hard_keyboard 1")
+
+
 def load_layout() -> bool:
     """Show the IME, then read key rects from dumpsys input_method. Three tries."""
+    bind_keyboard()
     for attempt in range(1, 4):
+        dismiss_blockers()
         launch("plain", "")
         focus_field()
-        deadline = time.time() + 10
+        deadline = time.time() + 12
         report = ""
         found: dict[str, tuple[int, int]] = {}
+        announced = False
         while time.time() < deadline:
             report = sh("dumpsys input_method")
             found = parse_layout(report)
@@ -254,7 +288,15 @@ def load_layout() -> bool:
                     "\n".join(f"{name} {x} {y}" for name, (x, y) in sorted(found.items()))
                 )
                 return True
+            if not announced:
+                method = ""
+                for line in report.splitlines():
+                    if "mCurMethodId" in line or "mInputShown" in line:
+                        method += line.strip() + " | "
+                print(f"LAYOUT waiting method={method[:300]!r} sk={'SK_LAYOUT' in report}")
+                announced = True
             time.sleep(0.5)
+        dismiss_blockers()
     KEYS.centers = {}
     Path("/tmp/sk-keys.txt").write_text("")
     return False
@@ -1085,6 +1127,7 @@ def language_choice_survives_update(final_apk: str, failures: list[str]) -> str:
     toggle_language("English", "Enable English (US)")
     toggle_language("German", "Enable German")
     sh("am force-stop app.securekeyboard.keyboard")
+    bind_keyboard()
     return final_apk
 
 

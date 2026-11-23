@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 
@@ -38,7 +39,11 @@ object SmokeDevice {
 
     private fun clearBlockers(device: UiDevice, pkg: String) {
         for (label in listOf("Wait", "Close app", "OK")) {
-            device.findObject(By.text(label))?.let { if (it.isClickable) it.click() }
+            try {
+                device.findObject(By.text(label))?.let { if (it.isClickable) it.click() }
+            } catch (_: StaleObjectException) {
+                // The dialog went away between the lookup and the click.
+            }
         }
         device.executeShellCommand("ime enable $pkg/helium314.keyboard.latin.LatinIME")
         device.executeShellCommand("ime set $pkg/helium314.keyboard.latin.LatinIME")
