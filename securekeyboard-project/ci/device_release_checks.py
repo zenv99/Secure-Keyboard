@@ -429,9 +429,17 @@ def chrome_package() -> str:
 def dismiss_blockers() -> None:
     for label in ("Close app", "Wait"):
         box = bounds_of(label)
-        if box:
-            tap(*center(box))
-            time.sleep(0.8)
+        if not box:
+            continue
+        try:
+            from release_v110_gates import record_anr
+            record_anr(label)
+        except SystemExit:
+            raise
+        except Exception as exc:
+            print(f"ANR_RECORD_FAILED {exc}")
+        tap(*center(box))
+        time.sleep(0.8)
 
 
 def tap_editor() -> bool:

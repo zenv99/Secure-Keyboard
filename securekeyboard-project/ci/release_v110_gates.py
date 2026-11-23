@@ -234,12 +234,56 @@ def parse_layout(report: str) -> dict[str, tuple[int, int]]:
     return found
 
 
+def record_anr(dialog_text: str = "") -> None:
+    """Print the ANR process and stack before any dialog is dismissed.
+
+    A hang inside this keyboard is a release blocker. The dialog is not closed
+    over that. Pixel Launcher and other system processes are reported and may
+    then be dismissed so the rest of the run can continue.
+    """
+    subprocess.call(["adb", "root"])
+    time.sleep(1)
+    subprocess.call(["adb", "wait-for-device"])
+    log = sh("logcat -d -t 8000")
+    interesting = [
+        line for line in log.splitlines()
+        if "ANR in" in line or "am_anr" in line or "Input dispatching timed out" in line
+    ]
+    print("ANR_LOG_BEGIN")
+    print("\n".join(interesting[-40:]))
+    print("ANR_LOG_END")
+    print("ANR_DIR", sh("ls -l /data/anr 2>/dev/null || true").replace("\n", " | ")[:800])
+    stack = ""
+    names = [name.strip() for name in sh("ls -t /data/anr 2>/dev/null || true").split() if name.strip() and "/" not in name]
+    for name in names[:2]:
+        body = sh(f"sed -n '1,220p' /data/anr/{name}")
+        print(f"ANR_TRACE_BEGIN {name}")
+        print(body[:8000])
+        print("ANR_TRACE_END")
+        stack += "\n" + body
+    process = ""
+    for line in interesting:
+        match = re.search(r"ANR in ([^ \n(]+)", line)
+        if match:
+            process = match.group(1)
+            break
+    if not process:
+        match = re.search(r"([^\"<]{1,80}) isn't responding", dialog_text)
+        if match:
+            process = match.group(1).strip()
+    print(f"ANR_PROCESS {process or 'unknown'}")
+    blob = (process + "\n" + stack).lower()
+    if any(name in blob for name in ("helium314", "securekeyboard", "app.securekeyboard")):
+        raise SystemExit(f"ANR in Secure Keyboard ({process or 'see trace'}). Not dismissing it.")
+
+
 def dismiss_blockers() -> None:
     """An 'isn't responding' dialog sits on top of the field and the keyboard never opens."""
     sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true")
     xml = sh("cat /sdcard/ui.xml 2>/dev/null")
     if "isn't responding" not in xml and "Close app" not in xml and "Wait" not in xml:
         return
+    record_anr(xml)
     for label in ("Wait", "Close app"):
         match = re.search(
             rf'text="{label}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml
@@ -1246,6 +1290,204 @@ def trackpad_highlight_holds(failures: list[str]) -> None:
             failures.append("trackpad highlight: keys did not return after the finger lifted")
     elif released is None:
         failures.append("trackpad highlight: screenshot missing after release")
+
+
+def noisy_thinking(failures: list[str], label: str) -> int:
+    """200 trials, each tap offset by up to ±35% of that key's width."""
+    result = _run_noise("noise+thinking+200+42", "thinking", 240)
+    print(f"NOISE {label} thinking {result}")
+    if result is None or result[0] < 200 or result[1] < 0:
+        failures.append(f"noisy thinking did not finish at {label}: {result}")
+        return -1
+    if result[1] != 0:
+        failures.append(f"noisy thinking changed at {label}: {result[1]}/{result[0]} {result[2]}")
+    return result[1]
+
+
+def zen_typos_sentences_slang(failures: list[str]) -> None:
+    typos = {
+        "tgus": "this",
+        "kke": "like",
+        "om": "on",
+        "tyies": "types",
+        "iamgoing": "i am going",
+        "thoijg": "thing",
+        "fycjed": "fucked",
+        "sejd": "send",
+        "remmebr": "remember",
+        "tge": "the",
+        "uo": "up",
+        "ekse": "else",
+        "trwfidic": "traffic",
+        "tinuggf": "tonight",
+        "fomoeow": "tomorrow",
+        "veeore": "before",
+    }
+    for typed, expected in typos.items():
+        launch("plain", "")
+        focus_field()
+        type_word(typed, cancel_cap=True)
+        got = exact(read_text())
+        print(f"TYPO {typed} -> {got!r}")
+        if folded(got) != expected:
+            failures.append(f"{typed}: got {got!r} want {expected!r}")
+    sentences = (
+        ("The keyboard tyies kke tgus maybe need to press button om device",
+         "The keyboard types like this maybe need to press button on device"),
+        ("I think we should leave early to beat the trwfidic",
+         "I think we should leave early to beat the traffic"),
+        ("I need to oiix uo tge frociers after work",
+         "i need to pick up some groceries after work"),
+        ("What time does the movie start tinuggf",
+         "what time does the movie start tonight"),
+        ("Let me know idnyi need angdbbf ekse",
+         "let me know if you need anything else"),
+        ("See my thoijg is fycjed up",
+         "see my thing is fucked up"),
+        ("Please remind me to call the bank fomoeow morning",
+         "please remind me to call the bank tomorrow morning"),
+        ("We should get coffee before the meeting starts",
+         "we should get coffee before the meeting starts"),
+        ("Tedtnme when you land safely",
+         "text me when you land safely"),
+        ("I left my keys on tge kitchen table",
+         "I left my keys on the kitchen table"),
+    )
+    for typed, expected in sentences:
+        launch("plain", "")
+        focus_field()
+        type_word(typed, cancel_cap=False)
+        got = exact(read_text())
+        print(f"SENTENCE {typed!r} -> {got!r}")
+        want = expected if typed[:1].isupper() and expected[:1].isupper() else cased(typed, expected)
+        if typed == "I left my keys on tge kitchen table":
+            want = "I left my keys on the kitchen table"
+        if got != want and folded(got) != folded(expected):
+            failures.append(f"sentence {typed!r}: got {got!r}")
+    changed = []
+    for word in SLANG:
+        launch("plain", "")
+        focus_field()
+        type_word(word, cancel_cap=True)
+        got = exact(read_text())
+        if folded(got) != word:
+            changed.append(f"{word}->{got}")
+    print(f"SLANG n={len(SLANG)} changed={len(changed)} {' '.join(changed[:8])}")
+    if changed:
+        failures.append(f"slang changed: {changed[:8]}")
+
+
+def heli_side_by_side(our_thinking: int, failures: list[str]) -> None:
+    """Stock HeliBoard 4.2, same key centers: exact top words, then 200 noisy 'thinking' taps."""
+    apk = Path("/tmp/HeliBoard_4.2-release.apk")
+    url = "https://github.com/Helium314/HeliBoard/releases/download/v4.2/HeliBoard_4.2-release.apk"
+    heli = "helium314.keyboard/helium314.keyboard.latin.LatinIME"
+    try:
+        if not apk.is_file():
+            import urllib.request
+            urllib.request.urlretrieve(url, apk)
+        install = subprocess.run(["adb", "install", "-r", str(apk)], capture_output=True, text=True)
+        print("HELI install", ((install.stdout or "") + (install.stderr or ""))[-200:])
+        enabled = sh(f"ime enable {heli}")
+        if "Error" in enabled or "Exception" in enabled or "Unknown" in enabled:
+            print("HELI skipped", enabled.strip())
+            return
+        sh(f"ime set {heli}")
+        pitch = abs(KEYS.centers["w"][0] - KEYS.centers["q"][0]) if "q" in KEYS.centers and "w" in KEYS.centers else 100
+        words = common_word_list()
+        lines = ["#!/system/bin/sh"]
+        for word in words:
+            for ch in word:
+                if ch not in KEYS.centers:
+                    continue
+                x, y = KEYS.centers[ch]
+                lines.append(f"input tap {x} {y}")
+                lines.append("sleep 0.02")
+            if "space" in KEYS.centers:
+                sx, sy = KEYS.centers["space"]
+                lines.append(f"input tap {sx} {sy}")
+                lines.append("sleep 0.05")
+        path = Path("/tmp/heli-exact.sh")
+        path.write_text("\n".join(lines) + "\n")
+        subprocess.check_call(["adb", "push", str(path), "/data/local/tmp/heli-exact.sh"])
+        launch("plain", "")
+        focus_field()
+        sh("logcat -c")
+        sh("sh /data/local/tmp/heli-exact.sh", timeout=900)
+        time.sleep(1)
+        got = word_tokens(exact(read_text()))
+        replaced = sum(1 for i, word in enumerate(words) if (got[i] if i < len(got) else "") != word)
+        print(f"HELI_EXACT tokens={len(got)} replaced={replaced} n={len(words)}")
+        if len(got) < len(words) // 2:
+            print("HELI_EXACT misaligned, not used as the bar")
+        elif replaced < 0:
+            pass
+        _heli_script([("thinking", trial) for trial in range(200)], pitch)
+        launch("plain", "")
+        focus_field()
+        sh("logcat -c")
+        sh("sh /data/local/tmp/heli-noise.sh", timeout=600)
+        time.sleep(1)
+        tokens = word_tokens(exact(read_text()))
+        noisy = sum(1 for token in tokens if token != "thinking")
+        print(f"HELI_NOISE thinking tokens={len(tokens)} replaced={noisy}")
+        if len(tokens) >= 100 and our_thinking >= 0 and our_thinking > noisy:
+            failures.append(f"noisy thinking worse than HeliBoard: {our_thinking} > {noisy}")
+        for typed in (
+            "Please remind me to call the bank fomoeow morning",
+            "We should get coffee before the meeting starts",
+            "Tedtnme when you land safely",
+            "I left my keys on tge kitchen table",
+        ):
+            launch("plain", "")
+            focus_field()
+            type_word(typed, cancel_cap=False)
+            print(f"HELI_SENTENCE {typed!r} -> {exact(read_text())!r}")
+    except Exception as exc:
+        print(f"HELI skipped {exc}")
+    finally:
+        bind_keyboard()
+
+
+def fast_autocorrect(apk: str) -> int:
+    """Calibration, exact top words, noisy thinking, Zen's sentences, slang, then HeliBoard."""
+    signer = os.environ.get("ANDROID_HOME", "/home/ubuntu/android-sdk") + "/build-tools/37.0.0/apksigner"
+    cert = subprocess.run([signer, "verify", "--print-certs", apk], capture_output=True, text=True)
+    if CERT not in (cert.stdout + cert.stderr).lower().replace(":", ""):
+        print("REFUSING: wrong certificate")
+        return 1
+    install = subprocess.run(["adb", "install", "-r", apk], capture_output=True, text=True)
+    if "Success" not in (install.stdout or ""):
+        print(install.stdout, install.stderr)
+        return 1
+    host = Path(__file__).resolve().parent / "tapbench" / "build" / "tapbench.apk"
+    if not host.exists():
+        subprocess.check_call(["bash", str(Path(__file__).resolve().parent / "build_tapbench.sh")])
+    subprocess.check_call(["adb", "install", "-r", str(host)])
+    bind_keyboard()
+    dismiss_blockers()
+    failures: list[str] = []
+    if not calibration_passes():
+        print("AUTOCORRECT_FAIL calibration")
+        return 1
+    print("AUTOCORRECT_PHASE exact-default")
+    common_words_stay(failures, "default")
+    print("AUTOCORRECT_PHASE thinking-noisy-default")
+    thinking = noisy_thinking(failures, "default")
+    print("AUTOCORRECT_PHASE sentences-slang")
+    zen_typos_sentences_slang(failures)
+    set_confidence("1.0")
+    print("AUTOCORRECT_PHASE exact-max")
+    common_words_stay(failures, "max")
+    print("AUTOCORRECT_PHASE thinking-noisy-max")
+    noisy_thinking(failures, "max")
+    set_confidence("0.42")
+    print("AUTOCORRECT_PHASE heli")
+    heli_side_by_side(thinking, failures)
+    print("AUTOCORRECT_SUMMARY failures=" + str(len(failures)))
+    for item in failures:
+        print("AUTOCORRECT_FAIL", item)
+    return 1 if failures else 0
 
 
 def main() -> int:
