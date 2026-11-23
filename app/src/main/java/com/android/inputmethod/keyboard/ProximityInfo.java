@@ -44,6 +44,7 @@ public class ProximityInfo {
     private final int mKeyboardHeight;
     private final int mMostCommonKeyWidth;
     private final int mMostCommonKeyHeight;
+    private final boolean mTouchPositionCorrectionEnabled;
     @NonNull
     private final List<Key> mSortedKeys;
     @NonNull
@@ -63,6 +64,7 @@ public class ProximityInfo {
         mKeyboardHeight = height;
         mMostCommonKeyHeight = mostCommonKeyHeight;
         mMostCommonKeyWidth = mostCommonKeyWidth;
+        mTouchPositionCorrectionEnabled = touchPositionCorrection.isValid();
         mSortedKeys = sortedKeys;
         mGridNeighbors = new List[mGridSize];
         if (minWidth == 0 || height == 0) {
@@ -222,6 +224,34 @@ public class ProximityInfo {
 
     public long getNativeProximityInfo() {
         return mNativeProximityInfo;
+    }
+
+    public boolean isTouchPositionCorrectionEnabled() {
+        return mTouchPositionCorrectionEnabled;
+    }
+
+    /** One line the signed-APK log can put next to a native getSuggestions call. */
+    public String describeGrid() {
+        final StringBuilder keys = new StringBuilder();
+        int count = 0;
+        for (final Key key : mSortedKeys) {
+            if (!needsProximityInfo(key)) continue;
+            if (count > 0) keys.append(';');
+            keys.append((char) key.getCode())
+                    .append(':').append(key.getX())
+                    .append(',').append(key.getY())
+                    .append(',').append(key.getWidth())
+                    .append(',').append(key.getHeight());
+            count++;
+        }
+        return "grid=" + mGridWidth + "x" + mGridHeight
+                + " kb=" + mKeyboardMinWidth + "x" + mKeyboardHeight
+                + " commonW=" + mMostCommonKeyWidth
+                + " commonH=" + mMostCommonKeyHeight
+                + " keys=" + count
+                + " tpc=" + mTouchPositionCorrectionEnabled
+                + " native=" + (mNativeProximityInfo != 0)
+                + " rects=" + keys;
     }
 
     @Override

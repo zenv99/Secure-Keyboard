@@ -57,15 +57,25 @@ public class KeyDetector {
         mAdaptive = adaptive;
     }
 
+    /** View coordinate converted into the keyboard's own space, before the learned tap shift. */
+    public int getLayoutX(final int x) {
+        return x + mCorrectionX;
+    }
+
+    /** View coordinate converted into the keyboard's own space, before the learned tap shift. */
+    public int getLayoutY(final int y) {
+        return y + mCorrectionY;
+    }
+
     public int getTouchX(final int x) {
         final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetX(mKeyboard.mMostCommonKeyWidth) : 0;
-        return x + mCorrectionX + learned;
+        return getLayoutX(x) + learned;
     }
 
     // TODO: Remove vertical correction.
     public int getTouchY(final int y) {
         final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetY(mKeyboard.mMostCommonKeyHeight) : 0;
-        return y + mCorrectionY + learned;
+        return getLayoutY(y) + learned;
     }
 
     public Keyboard getKeyboard() {

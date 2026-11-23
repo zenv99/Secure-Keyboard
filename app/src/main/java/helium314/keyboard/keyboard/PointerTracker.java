@@ -669,7 +669,10 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         mBogusMoveEventDetector.onActualDownEvent(x, y);
         if (key != null && !key.isModifier() && mKeyboard != null && mKeyboard.mId.getElement().isAlphabet()
                 && key.getCode() > 0 && Character.isLetter(key.getCode())) {
-            TouchAdapter.learn(key, x, y);
+            // Learn against the key's own coordinate space. A raw view coordinate
+            // includes the keyboard padding, and treating that padding as a habit
+            // shifts every later point away from the ProximityInfo key rects.
+            TouchAdapter.learn(key, keyDetector.getLayoutX(x), keyDetector.getLayoutY(y));
         }
         if (key != null && key.isModifier()) {
             if (sInGesture) {

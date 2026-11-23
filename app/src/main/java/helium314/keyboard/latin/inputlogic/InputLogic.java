@@ -2577,25 +2577,15 @@ public final class InputLogic {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
-        // A native guess such as "sejd" -> "Used" is not a nearby slip. Drop it and
-        // let the on-device corrector decide. A real dictionary word was already kept above.
-        if (typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
-                && !userShortcut
-                && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
-                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)
-                && !helium314.keyboard.latin.autocorrect.ProximityAutocorrect.INSTANCE
-                    .isPlausibleCorrection(typedWord, stringToCommit)) {
-            stringToCommit = typedWord;
-            autoCorrectionOrNull = null;
-        }
-        // The on-device corrector owns Zen's typos. A native guess only stays when
-        // that corrector has nothing to say.
-        if (settingsValues.mAutoCorrectEnabled && typedWord != null
+        // A native suggestion stands. The on-device guess runs only when that suggestion
+        // left the typed word unchanged, which is also the unit-test path with no native library.
+        if (settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
+                && typedWord.equals(stringToCommit)
                 && typedWord.length() > 1
+                && !userShortcut
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
             final String fixed = mDictionaryFacilitator.autocorrectTypedWord(typedWord);
-            // A missed space or apostrophe keeps the same letters ("iamgoing", "im") and is still a change.
             if (fixed != null && !fixed.equals(typedWord)) {
                 stringToCommit = capsMatchingTypedWord(typedWord, fixed);
                 autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,

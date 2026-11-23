@@ -341,13 +341,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         // when a neighbour such as "are" scores higher. The dictionary, not that list,
         // decides whether the typed word is real and must stay in the middle.
         val typedIsKnown = typedWordInfo != null || isExactDictionaryWord(typed) || mustKeepTypedWord(typed)
-        if (AutocorrectPolicy.suppressCorrection(typed, candidate, typedIsKnown, forced)) {
-            return allows to false
-        }
-        if (!typedIsKnown && !forced && !AutocorrectPolicy.clearlyBetter(
-                typed, candidate, suggestion.score, AutocorrectPolicy.runnerUpScore(results.orEmpty(), candidate, typed)
-            )
-        ) {
+        // A dictionary word, slang, or a brand stays. An unknown word keeps the native
+        // suggestion. A second geometry check here was rejecting the native fix.
+        if (typedIsKnown && AutocorrectPolicy.suppressCorrection(typed, candidate, true, forced)) {
             return allows to false
         }
         return allows to has

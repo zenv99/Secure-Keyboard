@@ -144,8 +144,9 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                     val crashReports by crashReportFiles.collectAsState()
                     val crashFilePicker = filePicker { saveCrashReports(it) }
                     var showWelcomeWizard by rememberSaveable { mutableStateOf(
-                        !UncachedInputMethodManagerUtils.isThisImeCurrent(this, imm)
-                                || !UncachedInputMethodManagerUtils.isThisImeEnabled(this, imm)
+                        intent?.getBooleanExtra("skip_welcome", false) != true && (
+                            !UncachedInputMethodManagerUtils.isThisImeCurrent(this, imm)
+                                || !UncachedInputMethodManagerUtils.isThisImeEnabled(this, imm))
                     ) }
                     var afterWizard by rememberSaveable { mutableStateOf<String?>(null) }
                     if (spellchecker)

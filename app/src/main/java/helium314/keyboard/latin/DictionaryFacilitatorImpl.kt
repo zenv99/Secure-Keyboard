@@ -562,13 +562,15 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             // A missing native library must not skip fat-finger and run-on corrections.
             Log.w(TAG, "dictionary suggestions unavailable", t)
         }
+        logNativeSuggestionInputs(composedData, keyboard, suggestionResults.size)
 
-        // Fat-finger and contraction corrections (xoredrt → correct, dont → don't).
-        // Same-length neighbour matching remains as a fallback for words the edit model skips.
+        // Upstream HeliBoard decides from the native suggestions. The on-device guess
+        // runs only when that call produced nothing (unit tests have no native library).
+        val nativeSuggestionCount = suggestionResults.size
         val typedForFuzzy = composedData.mTypedWord
         val previousWord = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
         val illContraction = typedForFuzzy.equals("ill", ignoreCase = true)
-        if (!composedData.mIsBatchMode && typedForFuzzy.length >= 2
+        if (nativeSuggestionCount == 0 && !composedData.mIsBatchMode && typedForFuzzy.length >= 2
             && (illContraction || (!isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())))
             && !mustKeepTypedWord(typedForFuzzy)
             && !AutocorrectPolicy.isLiteralToken(typedForFuzzy)) {
@@ -628,6 +630,39 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
 
         return suggestionResults
+    }
+
+    /** What the native getSuggestions call actually received, for the two words that came back wrong. */
+    private fun logNativeSuggestionInputs(composedData: ComposedData, keyboard: Keyboard, nativeCount: Int) {
+        val typed = composedData.mTypedWord
+        if (!typed.equals("tge", ignoreCase = true) && !typed.equals("kke", ignoreCase = true)) return
+        val pointers = composedData.mInputPointers
+        val xs = pointers.xCoordinates
+        val ys = pointers.yCoordinates
+        val n = pointers.pointerSize.coerceAtMost(typed.length)
+        val points = StringBuilder()
+        var missing = 0
+        for (i in 0 until n) {
+            val x = if (i < xs.size) xs[i] else helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE
+            val y = if (i < ys.size) ys[i] else helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE
+            if (x < 0 || y < 0) missing++
+            val ch = typed[i]
+            val key = keyboard.getKey(ch.code) ?: keyboard.getKey(ch.uppercaseChar().code)
+            if (points.isNotEmpty()) points.append(' ')
+            points.append(ch).append('@').append(x).append(',').append(y)
+            if (key != null) {
+                val cx = key.x + key.width / 2
+                val cy = key.y + key.height / 2
+                points.append(" key=").append(key.x).append(',').append(key.y)
+                    .append(',').append(key.width).append(',').append(key.height)
+                    .append(" d=").append(x - cx).append(',').append(y - cy)
+            } else {
+                points.append(" key=missing")
+            }
+        }
+        Log.i(TAG, "NATIVE typed=$typed codes=${typed.map { it.code }.joinToString(",")} " +
+            "points=$n missingXY=$missing nativeSuggestions=$nativeCount $points")
+        Log.i(TAG, "NATIVE " + keyboard.proximityInfo.describeGrid())
     }
 
     private fun getSuggestions(

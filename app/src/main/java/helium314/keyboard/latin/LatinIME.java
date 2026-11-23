@@ -1611,7 +1611,9 @@ public class LatinIME extends InputMethodService implements
                     final int y = (key == null ? 0 : key.getY() + key.getHeight() / 2) + off[1];
                     final helium314.keyboard.keyboard.Key hit = key == null ? null : view.detectHitKey(x, y);
                     final int code = (hit != null && hit.getCode() > 0) ? hit.getCode() : cp;
-                    mKeyboardActionListener.onCodeInput(code, x, y, false);
+                    // x/y are already in the keyboard's coordinate space, the same space as
+                    // ProximityInfo. onCodeInput would subtract the view padding a second time.
+                    onEvent(helium314.keyboard.event.Event.createSoftwareKeypressEvent(code, 0, x, y, false));
                     i += Character.charCount(cp);
                 }
                 mKeyboardActionListener.onCodeInput(

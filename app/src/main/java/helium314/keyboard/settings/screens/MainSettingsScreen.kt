@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import helium314.keyboard.latin.settings.Defaults
@@ -160,13 +162,20 @@ private fun MissingMainDictionaryNotice() {
     if (dismissed) return
     val locale = SubtypeSettings.getSelectedSubtype(prefs).locale()
     val (files, internal) = getUserAndInternalDictionaries(ctx, locale)
-    val hasMain = internal || files.any { it.name.startsWith("main") }
+    // Turning off the included English list is "no dictionary" even if the APK still
+    // contains the asset. A leftover main_ file the user added is their dictionary.
+    val bundledOff = locale.language == "en"
+        && helium314.keyboard.latin.dictionary.BundledMainDictionary.userDisabled(ctx)
+        && files.none { it.name.startsWith("main_") }
+    val hasMain = !bundledOff && (internal || files.any { it.name.startsWith("main") })
     if (hasMain) return
     Text(
         stringResource(R.string.no_main_dictionary_notice),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics { contentDescription = "no-dictionary-notice" },
     )
     TextButton(onClick = {
         prefs.edit { putBoolean(Settings.PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE, true) }

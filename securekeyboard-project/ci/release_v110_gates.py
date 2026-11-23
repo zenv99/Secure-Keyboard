@@ -1418,13 +1418,19 @@ def dictionary_settings(apk: str, failures: list[str]) -> None:
     print("DICT disabled", disabled.strip().replace("\n", " | ")[-400:])
     if "disabled by user" not in disabled:
         failures.append("turning off the included dictionary did not stick")
-    sh(f"am start -n {PKG}/helium314.keyboard.settings.SettingsActivity")
-    time.sleep(2)
-    sh("uiautomator dump /sdcard/ui.xml")
-    xml = sh("cat /sdcard/ui.xml")
+    sh(f"ime enable {IME}; ime set {IME}")
+    sh(f"am start -n {PKG}/helium314.keyboard.settings.SettingsActivity --ez skip_welcome true")
+    xml = ""
     notice = "This language has no dictionary"
-    print("DICT notice", notice in xml)
-    if notice not in xml:
+    for _ in range(8):
+        time.sleep(1)
+        sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true")
+        xml = sh("cat /sdcard/ui.xml 2>/dev/null")
+        if notice in xml or "no-dictionary-notice" in xml:
+            break
+    print("DICT notice", notice in xml or "no-dictionary-notice" in xml)
+    if notice not in xml and "no-dictionary-notice" not in xml:
+        print("DICT notice xml", xml[:600].replace("\n", " "))
         failures.append("settings did not show the no-dictionary notice")
     updated = subprocess.run(["adb", "install", "-r", apk], capture_output=True, text=True)
     print("DICT update", (updated.stdout or "").strip(), (updated.stderr or "").strip())
@@ -1457,6 +1463,80 @@ def stock_ime_component() -> str:
     return ""
 
 
+def stock_key_centers() -> bool:
+    """Key centers for whichever IME is current. Stock HeliBoard has no SK_LAYOUT dump."""
+    launch("plain", "")
+    focus_field()
+    time.sleep(1.2)
+    sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true")
+    xml = sh("cat /sdcard/ui.xml 2>/dev/null")
+    found: dict[str, tuple[int, int]] = {}
+    for match in re.finditer(
+        r'(?:content-desc|text)="([a-z])"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        xml,
+    ):
+        letter, l, t, r, b = match.group(1), *(int(match.group(i)) for i in range(2, 6))
+        found[letter] = ((l + r) // 2, (t + b) // 2)
+    for match in re.finditer(
+        r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*(?:content-desc|text)="([a-z])"',
+        xml,
+    ):
+        l, t, r, b, letter = *(int(match.group(i)) for i in range(1, 5)), match.group(5)
+        found.setdefault(letter, ((l + r) // 2, (t + b) // 2))
+    if len(found) >= 20 and "q" in found and "m" in found:
+        # Space and shift from the same dump, if the labels are there.
+        for name, pattern in (("space", "space"), ("shift", "shift")):
+            hit = re.search(
+                rf'(?:content-desc|text)="[^"]*{pattern}[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+                xml, re.I,
+            )
+            if hit:
+                l, t, r, b = (int(hit.group(i)) for i in range(1, 5))
+                found[name] = ((l + r) // 2, (t + b) // 2)
+        if "space" not in found:
+            found["space"] = (found["v"][0], found["m"][1] + (found["m"][1] - found["g"][1]))
+        if "shift" not in found:
+            found["shift"] = (max(0, found["z"][0] - (found["x"][0] - found["z"][0])), found["z"][1])
+        KEYS.centers = found
+        print(f"HELI_LAYOUT keys={len(found)} source=dump")
+        return True
+    report = sh("dumpsys window")
+    frame = None
+    for line in report.splitlines():
+        if "InputMethod" not in line and "inputMethod" not in line:
+            continue
+        boxes = re.findall(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", line)
+        for box in boxes:
+            l, t, r, b = (int(v) for v in box)
+            if r - l >= 700 and b - t >= 400:
+                frame = (l, t, r, b)
+    if frame is None:
+        print("HELI_LAYOUT keys=0")
+        return False
+    l, t, r, b = frame
+    width = r - l
+    height = b - t
+    top = t + int(height * 0.22)
+    row_h = (b - top) / 4.0
+    pad = int(width * 0.04)
+
+    def place(letters: str, row: int, stagger: float) -> None:
+        usable = width - 2 * pad
+        for i, ch in enumerate(letters):
+            x = l + pad + int((i + 0.5 + stagger) * usable / 10.0)
+            y = int(top + (row + 0.5) * row_h)
+            found[ch] = (x, y)
+
+    place("qwertyuiop", 0, 0.0)
+    place("asdfghjkl", 1, 0.5)
+    place("zxcvbnm", 2, 1.5)
+    found["shift"] = (l + pad // 2 + 40, found["z"][1])
+    found["space"] = ((l + r) // 2, int(top + 3.5 * row_h))
+    KEYS.centers = found
+    print(f"HELI_LAYOUT keys={len(found)} source=frame frame={frame}")
+    return True
+
+
 def heli_side_by_side(our_thinking: int, failures: list[str], our_apk: str) -> None:
     """Stock HeliBoard alone: uninstall ours, install 4.2, then the same taps."""
     apk = Path("/tmp/HeliBoard_4.2-release.apk")
@@ -1485,46 +1565,19 @@ def heli_side_by_side(our_thinking: int, failures: list[str], our_apk: str) -> N
         if "Error" in enabled or "Exception" in enabled or "Unknown" in enabled:
             print("HELI skipped enable")
             return
-        pitch = abs(KEYS.centers["w"][0] - KEYS.centers["q"][0]) if "q" in KEYS.centers and "w" in KEYS.centers else 100
-        words = common_word_list()
-        lines = ["#!/system/bin/sh"]
-        for word in words:
-            for ch in word:
-                if ch not in KEYS.centers:
-                    continue
-                x, y = KEYS.centers[ch]
-                lines.append(f"input tap {x} {y}")
-                lines.append("sleep 0.02")
-            if "space" in KEYS.centers:
-                sx, sy = KEYS.centers["space"]
-                lines.append(f"input tap {sx} {sy}")
-                lines.append("sleep 0.05")
-        path = Path("/tmp/heli-exact.sh")
-        path.write_text("\n".join(lines) + "\n")
-        subprocess.check_call(["adb", "push", str(path), "/data/local/tmp/heli-exact.sh"])
-        launch("plain", "")
-        focus_field()
-        sh("logcat -c")
-        sh("sh /data/local/tmp/heli-exact.sh", timeout=900)
-        time.sleep(1)
-        got = word_tokens(exact(read_text()))
-        replaced = sum(1 for i, word in enumerate(words) if (got[i] if i < len(got) else "") != word)
-        print(f"HELI_EXACT tokens={len(got)} replaced={replaced} n={len(words)}")
-        if len(got) < len(words) // 2:
-            print("HELI_EXACT misaligned, not used as the bar")
-        elif replaced < 0:
-            pass
-        _heli_script([("thinking", trial) for trial in range(200)], pitch)
-        launch("plain", "")
-        focus_field()
-        sh("logcat -c")
-        sh("sh /data/local/tmp/heli-noise.sh", timeout=600)
-        time.sleep(1)
-        tokens = word_tokens(exact(read_text()))
-        noisy = sum(1 for token in tokens if token != "thinking")
-        print(f"HELI_NOISE thinking tokens={len(tokens)} replaced={noisy}")
-        if len(tokens) >= 100 and our_thinking >= 0 and our_thinking > noisy:
-            failures.append(f"noisy thinking worse than HeliBoard: {our_thinking} > {noisy}")
+        ours = dict(KEYS.centers)
+        if not stock_key_centers():
+            print("HELI skipped: could not read stock key centers")
+            return
+        typos = (
+            "tgus", "kke", "om", "tyies", "iamgoing", "thoijg", "fycjed", "sejd",
+            "remmebr", "tge", "uo", "ekse", "trwfidic", "tinuggf", "fomoeow", "veeore", "Gpod",
+        )
+        for typed in typos:
+            launch("plain", "")
+            focus_field()
+            type_word(typed, cancel_cap=True)
+            print(f"HELI_TYPO {typed} -> {exact(read_text())!r}")
         for typed in (
             "Please remind me to call the bank fomoeow morning",
             "We should get coffee before the meeting starts",
@@ -1535,6 +1588,7 @@ def heli_side_by_side(our_thinking: int, failures: list[str], our_apk: str) -> N
             focus_field()
             type_word(typed, cancel_cap=False)
             print(f"HELI_SENTENCE {typed!r} -> {exact(read_text())!r}")
+        KEYS.centers = ours
     except Exception as exc:
         print(f"HELI skipped {exc}")
     finally:

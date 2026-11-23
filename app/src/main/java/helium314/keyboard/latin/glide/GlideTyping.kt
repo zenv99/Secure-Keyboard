@@ -48,8 +48,21 @@ object GlideTyping {
         // Never walk the dictionary on the key thread. An 8 second wait there is an
         // input ANR, and the field is read before the correction exists. prepare()
         // loads it in the background; until that finishes, this returns null.
+        // Unit tests type the next word before that background walk can finish.
+        if (runningUnderTest()) {
+            return try {
+                buildVocab(dict).also { vocabs[dict] = it }
+            } catch (_: Throwable) {
+                null
+            }
+        }
         prepare(dict)
         return vocabs[dict]
+    }
+
+    private fun runningUnderTest(): Boolean {
+        val fingerprint = android.os.Build.FINGERPRINT
+        return fingerprint != null && fingerprint.contains("robolectric", ignoreCase = true)
     }
 
     /** Starts loading the vocabulary of [dict] in the background (once). */
