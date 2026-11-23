@@ -2,9 +2,11 @@
 package helium314.keyboard.latin.dictionary
 
 import android.content.Context
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.locale
+import helium314.keyboard.latin.utils.prefs
 import java.io.File
 import java.util.Locale
 
@@ -28,6 +30,12 @@ object BundledMainDictionary {
         val dir = DictionaryInfoUtils.getCacheDirectoryForLocale(locale, context) ?: return null
         val target = File(dir, DictionaryInfoUtils.MAIN_DICT_FILE_NAME)
         val userAdded = File(dir, "main_" + DictionaryInfoUtils.USER_DICTIONARY_SUFFIX)
+        if (userDisabled(context)) {
+            // The user removed the included list. An update must not copy it back.
+            if (target.isFile) target.delete()
+            Log.i(TAG, "en-US main not in use (disabled by user) asset=$ASSET_PATH")
+            return if (userAdded.isFile) userAdded else null
+        }
         if (!englishEnabled()) {
             // The language menu turned English off. Do not copy the bundled list back, and do not use it.
             Log.i(TAG, "en-US main not in use (English disabled) asset=$ASSET_PATH")
@@ -35,7 +43,7 @@ object BundledMainDictionary {
         }
         val assetBytes = assetSize(context)
         val existing = if (target.isFile) target.length() else -1L
-        if (shouldInstallBundled(existing, assetBytes, userAdded.isFile, englishEnabled = true)) {
+        if (shouldInstallBundled(existing, assetBytes, userAdded.isFile, englishEnabled = true, userDisabled = false)) {
             val extracted = DictionaryInfoUtils.extractAssetsDictionary(ASSET_NAME, locale, context)
             if (extracted == null || !extracted.isFile) {
                 Log.w(TAG, "en-US main extract failed path=$ASSET_PATH")
@@ -58,8 +66,18 @@ object BundledMainDictionary {
      * A missing bundled file is filled in while English is on.
      * A file the user added is never replaced, and English being off blocks the copy.
      */
-    fun shouldInstallBundled(existingBytes: Long, assetBytes: Long, userAdded: Boolean, englishEnabled: Boolean): Boolean {
-        if (!englishEnabled || assetBytes <= 0L) return false
+    /** The user turned the included English list off. Shared preferences survive an update. */
+    fun userDisabled(context: Context): Boolean =
+        context.prefs().getBoolean(Settings.PREF_BUNDLED_EN_US_MAIN_DISABLED, false)
+
+    fun shouldInstallBundled(
+        existingBytes: Long,
+        assetBytes: Long,
+        userAdded: Boolean,
+        englishEnabled: Boolean,
+        userDisabled: Boolean = false,
+    ): Boolean {
+        if (userDisabled || !englishEnabled || assetBytes <= 0L) return false
         if (existingBytes < 0L) return true
         if (userAdded) return false
         return existingBytes != assetBytes

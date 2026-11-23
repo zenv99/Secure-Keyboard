@@ -683,6 +683,7 @@ language, hence "No language". -->
     <!-- Summary text for built-in dictionary -->
     <string name="internal_dictionary_summary">Internal main dictionary</string>
     <string name="bundled_main_dictionary_in_use">Main dictionary in use</string>
+    <string name="disable_bundled_dictionary">Don\'t use the included dictionary</string>
     <string name="no_main_dictionary_notice">This language has no dictionary, so words are not corrected. Open Languages, tap the language, then add a dictionary file from this phone.</string>
     <string name="no_main_dictionary_notice_dismiss">Dismiss</string>
     <!-- Title for the adding new user dictionary dialog -->

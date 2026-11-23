@@ -1379,6 +1379,69 @@ def zen_typos_sentences_slang(failures: list[str]) -> None:
         failures.append(f"slang changed: {changed[:8]}")
 
 
+def dictionary_settings(apk: str, failures: list[str]) -> None:
+    """Included English list is preloaded, can be turned off, and stays off after an update."""
+    import zipfile
+    with zipfile.ZipFile(apk) as archive:
+        info = archive.getinfo("assets/dicts/main_en-US.dict")
+        print(f"DICT_ASSET size={info.file_size}")
+        if info.file_size < 1_000_000:
+            failures.append("bundled English dictionary is missing from the apk")
+    sh(f"am force-stop {PKG}")
+    sh("logcat -c")
+    launch("plain", "")
+    focus_field()
+    time.sleep(2)
+    loaded = sh("logcat -d -s BundledDict:I")
+    print("DICT preload", loaded.strip().replace("\n", " | ")[-400:])
+    if "en-US main in use" not in loaded:
+        failures.append("bundled English dictionary was not preloaded")
+    subprocess.call(["adb", "root"])
+    time.sleep(1)
+    subprocess.call(["adb", "wait-for-device"])
+    pref = f"/data/user_de/0/{PKG}/shared_prefs/{PKG}_preferences.xml"
+    snippet = '<boolean name="bundled_en_us_main_disabled" value="true" />'
+    sh(f"am force-stop {PKG}")
+    sh(
+        f"if grep -q bundled_en_us_main_disabled {pref}; then "
+        f"sed -i 's#<boolean name=\"bundled_en_us_main_disabled\" value=\"[^\"]*\" />#{snippet}#' {pref}; "
+        f"else sed -i 's#</map>#{snippet}</map>#' {pref}; fi; "
+        f"find /data/user_de/0/{PKG} /data/user/0/{PKG} -name main.dict -delete"
+    )
+    sh("logcat -c")
+    sh(f"am start -n {PKG}/helium314.keyboard.settings.SettingsActivity")
+    time.sleep(2.5)
+    launch("plain", "")
+    focus_field()
+    time.sleep(2)
+    disabled = sh("logcat -d -s BundledDict:I")
+    print("DICT disabled", disabled.strip().replace("\n", " | ")[-400:])
+    if "disabled by user" not in disabled:
+        failures.append("turning off the included dictionary did not stick")
+    sh(f"am start -n {PKG}/helium314.keyboard.settings.SettingsActivity")
+    time.sleep(2)
+    sh("uiautomator dump /sdcard/ui.xml")
+    xml = sh("cat /sdcard/ui.xml")
+    notice = "This language has no dictionary"
+    print("DICT notice", notice in xml)
+    if notice not in xml:
+        failures.append("settings did not show the no-dictionary notice")
+    updated = subprocess.run(["adb", "install", "-r", apk], capture_output=True, text=True)
+    print("DICT update", (updated.stdout or "").strip(), (updated.stderr or "").strip())
+    sh("logcat -c")
+    sh(f"am force-stop {PKG}")
+    launch("plain", "")
+    focus_field()
+    time.sleep(2)
+    again = sh("logcat -d -s BundledDict:I")
+    kept = sh(f"grep bundled_en_us_main_disabled {pref} /data/user/0/{PKG}/shared_prefs/{PKG}_preferences.xml")
+    print("DICT after update", kept.strip(), again.strip().replace("\n", " | ")[-300:])
+    if 'value="true"' not in kept:
+        failures.append("update cleared the choice to turn off the included dictionary")
+    if "en-US main in use path=" in again:
+        failures.append("update put the included dictionary back")
+
+
 def stock_ime_component() -> str:
     """The input-method service named by the installed package, not a guessed id."""
     dump = sh("pm dump helium314.keyboard")
@@ -1516,6 +1579,8 @@ def fast_autocorrect(apk: str) -> int:
     print("AUTOCORRECT_PHASE thinking-noisy-max")
     noisy_thinking(failures, "max")
     set_confidence("0.42")
+    print("AUTOCORRECT_PHASE dictionary")
+    dictionary_settings(apk, failures)
     print("AUTOCORRECT_PHASE heli")
     heli_side_by_side(thinking, failures, apk)
     print("AUTOCORRECT_SUMMARY failures=" + str(len(failures)))

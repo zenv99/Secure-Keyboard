@@ -145,8 +145,12 @@ fun getUserAndInternalDictionaries(context: Context, locale: Locale): Pair<List<
                 hasInternalDict = true
         }
     }
-    if (hasInternalDict)
+    if (hasInternalDict && !(locale.language == "en" && helium314.keyboard.latin.dictionary.BundledMainDictionary.userDisabled(context)
+            && userDicts.none { it.name.startsWith(DictionaryInfoUtils.MAIN_DICT_PREFIX) }))
         return userDicts to true
+    if (locale.language == "en" && helium314.keyboard.latin.dictionary.BundledMainDictionary.userDisabled(context)
+        && userDicts.none { it.name.startsWith(DictionaryInfoUtils.MAIN_DICT_PREFIX) })
+        return userDicts to false
     val internalDicts = DictionaryInfoUtils.getAssetsDictionaryList(context) ?: return userDicts to false
     val best = LocaleUtils.getBestMatch(locale, internalDicts.toList()) {
         DictionaryInfoUtils.extractLocaleFromAssetsDictionaryFile(it)

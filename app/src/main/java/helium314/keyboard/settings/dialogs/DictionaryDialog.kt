@@ -41,8 +41,14 @@ import java.util.Locale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import helium314.keyboard.dictionarypack.DictionaryPackConstants
+import helium314.keyboard.latin.dictionary.BundledMainDictionary
 import helium314.keyboard.latin.dictionary.DictionaryInfoUtils
 import helium314.keyboard.latin.dictionary.createDictionaryTextAnnotated
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.prefs
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import helium314.keyboard.latin.utils.IntentUtils
 
 @Composable
@@ -76,6 +82,14 @@ fun DictionaryDialog(
                         color = color,
                         style = MaterialTheme.typography.titleSmall
                     )
+                    if (mainDict == null && locale.language == "en" && !BundledMainDictionary.userDisabled(ctx)) {
+                        TextButton(
+                            onClick = { disableBundledEnglish(ctx) },
+                            modifier = Modifier.semantics { contentDescription = "disable-bundled-dictionary" },
+                        ) {
+                            Text(stringResource(R.string.disable_bundled_dictionary))
+                        }
+                    }
                 }
                 if (mainDict != null)
                     DictionaryDetails(mainDict)
@@ -108,6 +122,12 @@ fun DictionaryDialog(
             picker.launch(intent)
         }
     )
+}
+
+private fun disableBundledEnglish(context: android.content.Context) {
+    context.prefs().edit().putBoolean(Settings.PREF_BUNDLED_EN_US_MAIN_DISABLED, true).commit()
+    BundledMainDictionary.installIfNeeded(context)
+    context.sendBroadcast(Intent(DictionaryPackConstants.NEW_DICTIONARY_INTENT_ACTION))
 }
 
 @Composable

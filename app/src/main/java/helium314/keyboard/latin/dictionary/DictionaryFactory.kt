@@ -74,6 +74,8 @@ object DictionaryFactory {
             ?.forEach { (dictType, dicts) ->
                 if (cachedDicts.any { it.name == "$dictType.dict" })
                     return@forEach // dictionary is already extracted (can't be old because of cleanup on upgrade)
+                if (dictType == Dictionary.TYPE_MAIN && locale.language == "en" && BundledMainDictionary.userDisabled(context))
+                    return@forEach
                 val bestMatch = LocaleUtils.getBestMatch(locale, dicts) {
                     DictionaryInfoUtils.extractLocaleFromAssetsDictionaryFile(it)
                 } ?: return@forEach

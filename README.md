@@ -6,11 +6,15 @@ By Zen V. Based on [HeliBoard](https://github.com/HeliBorg/HeliBoard) (GPL-3.0),
 
 ## Setup
 
-The English (US) dictionary is included. Words are corrected as soon as the keyboard is enabled. Nothing is downloaded.
+The English (US) dictionary is included in the app. After you enable Secure Keyboard, words are corrected. Nothing is downloaded.
 
-For another language, or to switch the dictionary: open the keyboard's Settings, choose Languages, tap the language, then add a dictionary file from this phone. A dictionary you add is kept. The included English list is not written over it.
+To stop using that included list: open the keyboard's Settings, choose Dictionaries, tap English (United States), then "Don't use the included dictionary". The list is removed from this phone. Turning English off in Languages does the same. An update does not put the included list back.
 
-The English word list is HeliBoard's experimental AOSP build (`main_en_us__experimental`), Creative Commons Attribution 4.0. See [NOTICE](NOTICE).
+To use a different list: on that same screen, add a dictionary file from this phone. A file you add is kept, and the included list is not written over it.
+
+If the language you are typing has no dictionary, Settings says so: "This language has no dictionary, so words are not corrected." Open Languages, tap the language, and add a dictionary file from this phone.
+
+The English word list is HeliBoard's experimental AOSP build (`main_en_us__experimental`), Creative Commons Attribution 4.0. HeliBoard, OpenBoard, and AOSP LatinIME are credited in [NOTICE](NOTICE).
 
 ## What it does
 

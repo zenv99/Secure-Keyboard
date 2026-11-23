@@ -185,6 +185,8 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_URL_DETECTION = "url_detection";
     public static final String PREF_DONT_SHOW_MISSING_DICTIONARY_DIALOG = "dont_show_missing_dict_dialog";
     public static final String PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE = "dismissed_no_main_dictionary_notice";
+    /** The user removed the included English (US) main dictionary. An update must not copy it back. */
+    public static final String PREF_BUNDLED_EN_US_MAIN_DISABLED = "bundled_en_us_main_disabled";
     public static final String PREF_QUICK_PIN_TOOLBAR_KEYS = "quick_pin_toolbar_keys";
     public static final String PREF_PINNED_TOOLBAR_KEYS = "pinned_toolbar_keys";
     public static final String PREF_TOOLBAR_KEYS = "toolbar_keys";
