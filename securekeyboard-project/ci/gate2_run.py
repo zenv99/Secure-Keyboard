@@ -215,7 +215,9 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
     print(f"GATE2 started word={word}", flush=True)
     if not focus_is("app.securekeyboard.tapbench"):
         dismiss_anr()
-    if not wait_for_keyboard(pkg, 45):
+        sh(f"am start -n {HOST} --es mode probe --es word {word}")
+    # mCurrentFocus names the test host, not the keyboard package.
+    if not wait_for_keyboard("app.securekeyboard.tapbench", 45):
         raise SystemExit("keyboard window did not appear")
     deadline = time.time() + timeout
     last_progress = time.time()

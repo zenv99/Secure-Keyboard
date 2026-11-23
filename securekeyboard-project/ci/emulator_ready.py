@@ -43,8 +43,19 @@ def _dump_ui() -> str:
     return sh("cat /sdcard/ui.xml 2>/dev/null")
 
 
+def _anr_focus(focus: str | None = None) -> bool:
+    text = (focus if focus is not None else current_focus()).lower()
+    return "isn't responding" in text or "application not responding" in text
+
+
 def dismiss_anr() -> bool:
-    """Tap Close app. Wait is never used: it leaves the hung app in front."""
+    """Tap Close app. Wait is never used: it leaves the hung app in front.
+
+    The UI dump runs only when that dialog already has window focus. Dumping
+    on every poll hides the keyboard the test is trying to open.
+    """
+    if not _anr_focus():
+        return False
     xml = _dump_ui()
     if "isn't responding" not in xml and "Close app" not in xml:
         return False
@@ -105,8 +116,21 @@ def select_ime(package: str) -> str:
     return chosen
 
 
-def input_method_ready() -> bool:
-    report = sh("dumpsys input_method")
+def input_method_report() -> str:
+    return sh("dumpsys input_method")
+
+
+def input_method_status(report: str | None = None) -> str:
+    report = input_method_report() if report is None else report
+    bits = []
+    for line in report.splitlines():
+        if any(key in line for key in ("mCurMethodId", "mInputShown", "mServedView", "mImeWindowVis")):
+            bits.append(line.strip())
+    return " | ".join(bits[:8])
+
+
+def input_method_ready(report: str | None = None) -> bool:
+    report = input_method_report() if report is None else report
     if "mInputShown=true" not in report:
         return False
     keys = 0
@@ -121,6 +145,17 @@ def input_method_ready() -> bool:
     return height > 0 and keys >= 26
 
 
+def field_center(desc: str = "bench-field") -> tuple[int, int] | None:
+    xml = _dump_ui()
+    match = re.search(rf'content-desc="{desc}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+    if not match:
+        match = re.search(rf'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*content-desc="{desc}"', xml)
+    if not match:
+        return None
+    left, top, right, bottom = (int(match.group(i)) for i in range(1, 5))
+    return (left + right) // 2, (top + bottom) // 2
+
+
 def dump_keyboard_failure() -> None:
     windows = sh("dumpsys window windows")
     interesting = [
@@ -129,22 +164,53 @@ def dump_keyboard_failure() -> None:
     ]
     print("WINDOW_FOCUS")
     print("\n".join(interesting[:80]))
-    log = sh("logcat -d -t 250")
+    print("INPUT_METHOD")
+    print(input_method_status())
+    log = sh("logcat -d -t 400")
     rows = [
         line for line in log.splitlines()
-        if any(key in line for key in ("InputMethod", "LatinIME", "AndroidRuntime", "ANR in"))
+        if any(key in line for key in ("InputMethod", "LatinIME", "AndroidRuntime", "ANR in", "SecureKeyboard.Gate2"))
     ]
     print("LOG_IME")
     print("\n".join(rows[-80:]))
 
 
-def wait_for_keyboard(package: str, seconds: float = 40) -> bool:
-    """Dismiss ANRs until the host is focused and the IME layout is on screen."""
+def wait_for_keyboard(host_package: str, seconds: float = 40) -> bool:
+    """Wait until the test host has focus and the IME layout is on screen.
+
+    mCurrentFocus is the host activity, never the keyboard package. An ANR
+    dialog in that field is dismissed with Close app. If the keyboard is not
+    shown, the EditText is tapped again.
+    """
+    point: tuple[int, int] | None = None
     deadline = time.time() + seconds
     while time.time() < deadline:
-        dismiss_anr()
-        if focus_is(package) and input_method_ready():
+        focus = current_focus()
+        print(f"FOCUS {focus}")
+        if _anr_focus(focus):
+            dismiss_anr()
+            point = None
+            time.sleep(1)
+            continue
+        if host_package not in focus:
+            time.sleep(1)
+            continue
+        report = input_method_report()
+        if input_method_ready(report):
             return True
+        print(f"IME_WAIT {input_method_status(report)}")
+        if point is None:
+            point = field_center()
+        if point is None:
+            point = (540, 420)
+            print("TAP field fallback")
+        sh(f"input tap {point[0]} {point[1]}")
+        print(f"TAP field {point[0]} {point[1]}")
+        time.sleep(1.5)
+        report = input_method_report()
+        if input_method_ready(report):
+            return True
+        print(f"IME_WAIT {input_method_status(report)}")
         time.sleep(1)
     dump_keyboard_failure()
     return False
