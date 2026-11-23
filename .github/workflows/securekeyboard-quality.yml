@@ -108,11 +108,11 @@ jobs:
             export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
             export SK_KEYSTORE_PASSWORD="$PW"
             export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-            # Published v1.0.8 is versionCode 4479. Stay above it. Do not publish from this branch.
-            if [ "$SK_VERSION_CODE" -le 4479 ]; then
-              export SK_VERSION_CODE=4480
+            # Published v1.0.9 is versionCode 4484. Stay above it. The publish job runs only on main.
+            if [ "$SK_VERSION_CODE" -le 4484 ]; then
+              export SK_VERSION_CODE=4485
             fi
-            export SK_VERSION_NAME="1.0.9"
+            export SK_VERSION_NAME="1.0.10"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -193,7 +193,8 @@ jobs:
           export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
           export SK_KEYSTORE_PASSWORD="$PW"
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-          if [ "$SK_VERSION_CODE" -le 4479 ]; then export SK_VERSION_CODE=4480; fi
+          # Published v1.0.9 is versionCode 4484. The next release must be higher.
+          if [ "$SK_VERSION_CODE" -le 4484 ]; then export SK_VERSION_CODE=4485; fi
           export SK_VERSION_NAME="1.0.10"
           ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
           mkdir -p release-apks
@@ -264,7 +265,8 @@ jobs:
           export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
           export SK_KEYSTORE_PASSWORD="$PW"
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-          if [ "$SK_VERSION_CODE" -le 4479 ]; then export SK_VERSION_CODE=4480; fi
+          # Published v1.0.9 is versionCode 4484. The next release must be higher.
+          if [ "$SK_VERSION_CODE" -le 4484 ]; then export SK_VERSION_CODE=4485; fi
           export SK_VERSION_NAME="1.0.10"
           ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
           mkdir -p release-apks
@@ -381,9 +383,64 @@ jobs:
           path: emulator-screenshots
           if-no-files-found: ignore
 
+  upgrade-from-v109:
+    # Installs the published v1.0.9 APK, then updates it with this commit's signed release.
+    # Learned words and settings must remain. Typing, Send, and the microphone must work.
+    # The publish job waits for this job, so a failure here does not create a release.
+    needs: [android-build-and-privacy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK platform and build-tools
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-34' 'build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: secure-keyboard-release-apk
+          path: release-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Upgrade v1.0.9 on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: |
+            set -o pipefail
+            python3 -u securekeyboard-project/ci/upgrade_v109.py release-apks | tee upgrade-v109.log
+      - name: Upload upgrade log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-v109-log
+          path: upgrade-v109.log
+          if-no-files-found: ignore
+
   publish:
-    # Only builds that passed the unit tests AND the emulator smoke tests are ever published.
-    needs: [python-tests, android-build-and-privacy, emulator-smoke]
+    # Publish only after unit tests, the privacy build, the emulator smoke tests, and the v1.0.9 upgrade.
+    needs: [python-tests, android-build-and-privacy, emulator-smoke, upgrade-from-v109]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -411,14 +468,35 @@ jobs:
           export GH_REPO="$GITHUB_REPOSITORY"
           cp apk/*.apk release/SecureKeyboard.apk
           VERSION_NAME="$(tr -d '[:space:]' < buildinfo/version_name || true)"
-          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ] || [ "$VERSION_NAME" = "1.0.9" ]; then
+          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ] || [ "$VERSION_NAME" = "1.0.9" ] || [ "$VERSION_NAME" = "1.0.10" ]; then
             TAG="v${VERSION_NAME}"
           else
             TAG="v1.0.${GITHUB_RUN_NUMBER}"
           fi
           cp release/SecureKeyboard.apk "release/SecureKeyboard-${TAG}.apk"
           (cd release && sha256sum "SecureKeyboard-${TAG}.apk" > SHA256SUMS.txt)
-          if [ "$TAG" = "v1.0.9" ]; then
+          if [ "$TAG" = "v1.0.10" ]; then
+            cat > release/notes.md <<EOF
+          Secure Keyboard v1.0.10 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
+
+          What changed
+          - Autocorrect uses the dictionary on the device, including short words and words kept from earlier typing.
+          - After a space or punctuation, the strip shows the three most likely next words. Tapping one inserts it with a trailing space.
+          - The English dictionary is bundled with the app. Nothing is downloaded.
+          - Setup is one screen: enable the keyboard, select it, confirm the dictionary, and optionally allow the microphone.
+          - Dictation stays on the device. Hold the big button to speak. Releasing it keeps the words and leaves the keyboard open.
+          - Sliding the space bar moves the cursor. The trackpad surface stays up until the finger lifts.
+          - Once the field has text, the big button sends.
+
+          License
+          Secure Keyboard is free software under the GNU General Public License v3.0. It is a modified version of HeliBoard (copyright Helium314 and contributors), which is based on OpenBoard and the Android Open Source Keyboard (Apache License 2.0).
+
+          Signing certificate SHA-256
+          33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4
+
+          Install: download SecureKeyboard-v1.0.10.apk, then enable Secure Keyboard in Settings > System > Keyboard. Check the file against SHA256SUMS.txt before installing.
+          EOF
+          elif [ "$TAG" = "v1.0.9" ]; then
             cat > release/notes.md <<EOF
           Secure Keyboard v1.0.9 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
 
@@ -640,13 +718,26 @@ jobs:
             echo "Refusing to publish: the APK was not signed with the release key." >&2
             exit 1
           fi
+          APKSIGNER="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
+          if [ ! -x "$APKSIGNER" ]; then
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0'
+          fi
+          CERT="$("$APKSIGNER" verify --print-certs "release/SecureKeyboard.apk" | sed -n 's/.*SHA-256 digest: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          echo "publish cert $CERT"
+          if [ "$CERT" != "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4" ]; then
+            echo "Refusing to publish: signing certificate does not match." >&2
+            exit 1
+          fi
           cp release/SecureKeyboard.apk "release/SecureKeyboard-${TAG}.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists. Leaving it in place."
             exit 0
           fi
           # v1.0.6 is a full release. Older tags stay as they are and are never replaced.
-          if [ "$TAG" = "v1.0.9" ] || [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
+          if [ "$TAG" = "v1.0.10" ]; then
+            gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
+              --latest --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
+          elif [ "$TAG" = "v1.0.9" ] || [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
             gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
               --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
           else
