@@ -97,6 +97,8 @@ class ProximityAutocorrectTest {
         val groceries = ProximityAutocorrect.correct("frociers", words)
         assertEquals("groceries", groceries, ProximityAutocorrect.lastDebug)
         assertEquals("I am going", ProximityAutocorrect.missingSpace("iamgoing", words))
+        assertTrue(ProximityAutocorrect.blockedByHigherSplit("iamgoing", "imaging", words))
+        assertEquals(false, ProximityAutocorrect.blockedByHigherSplit("remmebr", "remember", words))
         val idnyi = ProximityAutocorrect.missingSpace("idnyi", words)
         val id = ProximityAutocorrect.correct("id", words)
         val yi = ProximityAutocorrect.correct("yi", words)

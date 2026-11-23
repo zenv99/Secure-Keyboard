@@ -376,12 +376,20 @@ object GlideTyping {
         val opened = openSource(dict, keyboard) ?: return null
         val keyW = max(1f, keyboard.mMostCommonKeyWidth.toFloat())
         val touches = touchPoints(typed, pointers, keyW)
-        return ProximityAutocorrect.correct(
+        val corrected = ProximityAutocorrect.correct(
             typed, opened.first, opened.second,
             kept = false, sentenceStart = sentenceStart,
             touches = touches, centreOf = { ch -> centreInKeyWidths(keyboard, ch, keyW) },
             previous = previous,
         )
+        // "iamgoing" must not become "imaging" when i/am/going scores higher than that one word.
+        // Leave the token unchanged instead of committing the weaker single word.
+        if (corrected != null && !corrected.contains(' ')
+            && ProximityAutocorrect.blockedByHigherSplit(typed, corrected, opened.first)
+        ) {
+            return null
+        }
+        return corrected
     }
 
     /** "gobi" + "g" → "going". Null until the vocabulary has loaded, or when the tokens should stay apart. */

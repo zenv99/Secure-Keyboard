@@ -1645,6 +1645,16 @@ public class LatinIME extends InputMethodService implements
                 }
                 return out.toString();
             }
+            @Override public void writeWords(String tsv) {
+                try {
+                    final java.io.File file = new java.io.File(getFilesDir(), "gate2-words.tsv");
+                    try (java.io.FileWriter writer = new java.io.FileWriter(file, false)) {
+                        writer.write(tsv);
+                    }
+                } catch (final java.io.IOException ignored) {
+                    android.util.Log.i("SecureKeyboard.Gate2", "words write failed");
+                }
+            }
             @Override public void writeResult(String json) {
                 sGate2 = false;
                 sFastProbe = false;
@@ -1707,15 +1717,30 @@ public class LatinIME extends InputMethodService implements
                 helium314.keyboard.latin.common.Constants.CODE_SPACE);
         final int sx = space == null ? 0 : space.getX() + space.getWidth() / 2;
         final int sy = space == null ? 0 : space.getY() + space.getHeight() / 2;
-        int total = 0;
-        int replaced = 0;
-        final StringBuilder sample = new StringBuilder();
         sFastProbe = true;
-        try {
-        for (final String word : words) {
-            final int repeats = Math.max(1, trials);
-            for (int trial = 0; trial < repeats; trial++) {
+        // One trial per main-thread turn. The whole chunk used to run inside one
+        // message, so the system treated the keyboard as not responding and killed
+        // it before the result line was written.
+        mHandler.post(new Runnable() {
+            int wordIndex = 0;
+            int trial = 0;
+            int total = 0;
+            int replaced = 0;
+            final StringBuilder sample = new StringBuilder();
+
+            @Override public void run() {
+                if (wordIndex >= words.size()) {
+                    sFastProbe = false;
+                    android.util.Log.i("SecureKeyboard.Autocorrect",
+                            "NOISE label=" + mode + " trials=" + total + " replaced=" + replaced
+                                    + " sample=" + sample);
+                    return;
+                }
+                final String word = words.get(wordIndex);
+                final int repeats = Math.max(1, trials);
                 total++;
+                android.util.Log.i("SecureKeyboard.Autocorrect",
+                        "NOISE progress label=" + mode + " n=" + total + " word=" + word);
                 mInputLogic.lastProbeCommit = null;
                 final helium314.keyboard.keyboard.TapNoise.Stream noise =
                         new helium314.keyboard.keyboard.TapNoise.Stream(
@@ -1729,8 +1754,6 @@ public class LatinIME extends InputMethodService implements
                     final int y = (key == null ? 0 : key.getY() + key.getHeight() / 2) + off[1];
                     final helium314.keyboard.keyboard.Key hit = key == null ? null : view.detectHitKey(x, y);
                     final int code = (hit != null && hit.getCode() > 0) ? hit.getCode() : cp;
-                    // x/y are already in the keyboard's coordinate space, the same space as
-                    // ProximityInfo. onCodeInput would subtract the view padding a second time.
                     onEvent(helium314.keyboard.event.Event.createSoftwareKeypressEvent(code, 0, x, y, false));
                     i += Character.charCount(cp);
                 }
@@ -1747,14 +1770,14 @@ public class LatinIME extends InputMethodService implements
                 }
                 final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
                 if (ic != null) ic.deleteSurroundingText(80, 0);
+                trial++;
+                if (trial >= repeats) {
+                    trial = 0;
+                    wordIndex++;
+                }
+                mHandler.post(this);
             }
-        }
-        } finally {
-            sFastProbe = false;
-        }
-        android.util.Log.i("SecureKeyboard.Autocorrect",
-                "NOISE label=" + mode + " trials=" + total + " replaced=" + replaced
-                        + " sample=" + sample);
+        });
     }
 
     private void typeProbeCode(final int code) {

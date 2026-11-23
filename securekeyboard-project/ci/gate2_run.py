@@ -88,11 +88,118 @@ def result_file(pkg: str) -> dict | None:
         return None
 
 
+def words_file(pkg: str) -> str:
+    text = sh(f"cat /data/data/{pkg}/files/gate2-words.tsv")
+    if "\t" not in text:
+        text = sh(f"cat /data/user/0/{pkg}/files/gate2-words.tsv")
+    return text
+
+
+def parse_words(text: str) -> list[tuple[str, str, str, str]]:
+    rows = []
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 4 or parts[0].startswith("#"):
+            continue
+        rows.append((parts[0], parts[1], parts[2], parts[3]))
+    return rows
+
+
+def norm(text: str) -> str:
+    return " ".join(text.lower().split())
+
+
+def aggregate(rows: list[tuple[str, str, str, str]]) -> dict[str, float]:
+    """Fix rate on the correct-word rows. False positives on clean text, slang/guard, and the top 1,000."""
+    typo = fixed = 0
+    clean = fp = 0
+    for kind, typed, intended, got in rows:
+        same = norm(typed) == norm(intended)
+        hit = norm(got) == norm(intended)
+        if kind in ("typo", "misspelling"):
+            typo += 1
+            if hit:
+                fixed += 1
+        elif kind in ("clean", "guard", "top1000") or same:
+            clean += 1
+            if not hit:
+                fp += 1
+    return {
+        "typo": typo,
+        "fixed": fixed,
+        "fix_rate": (fixed / typo) if typo else 0.0,
+        "clean": clean,
+        "false_positive": fp,
+        "false_positive_rate": (fp / clean) if clean else 0.0,
+    }
+
+
+def kind_fp(rows: list[tuple[str, str, str, str]], kind: str) -> tuple[int, int]:
+    total = changed = 0
+    for row_kind, typed, intended, got in rows:
+        if row_kind != kind:
+            continue
+        total += 1
+        if norm(got) != norm(intended):
+            changed += 1
+    return changed, total
+
+
+def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tuple[str, str, str, str]]) -> int:
+    ours = aggregate(branch)
+    old = aggregate(previous)
+    print(
+        f"GATE2 TABLE branch fix={ours['fix_rate']:.4f} ({ours['fixed']}/{ours['typo']}) "
+        f"fp={ours['false_positive_rate']:.4f} ({ours['false_positive']}/{ours['clean']})"
+    )
+    print(
+        f"GATE2 TABLE v1.0.9 fix={old['fix_rate']:.4f} ({old['fixed']}/{old['typo']}) "
+        f"fp={old['false_positive_rate']:.4f} ({old['false_positive']}/{old['clean']})"
+    )
+    print("GATE2 TABLE stock not scored on this corpus; HeliBoard 4.2 has no Gate 2 probe")
+    failures = 0
+    if ours["fix_rate"] + 1e-9 < old["fix_rate"]:
+        print("GATE2 FAIL branch fix rate is below v1.0.9")
+        failures += 1
+    if ours["false_positive_rate"] > old["false_positive_rate"] + 1e-12:
+        print("GATE2 FAIL branch false-positive rate is above v1.0.9")
+        failures += 1
+    for kind in ("guard", "top1000"):
+        our_bad, our_n = kind_fp(branch, kind)
+        old_bad, old_n = kind_fp(previous, kind)
+        our_rate = (our_bad / our_n) if our_n else 0.0
+        old_rate = (old_bad / old_n) if old_n else 0.0
+        print(f"GATE2 TABLE {kind} branch {our_bad}/{our_n} v1.0.9 {old_bad}/{old_n}")
+        if our_rate > old_rate + 1e-12:
+            print(f"GATE2 FAIL {kind} false positives rose")
+            failures += 1
+    old_by = {(kind, typed): (intended, got) for kind, typed, intended, got in previous}
+    lost = []
+    for kind, typed, intended, got in branch:
+        prev = old_by.get((kind, typed))
+        if prev is None:
+            continue
+        prev_intended, prev_got = prev
+        if norm(prev_got) == norm(prev_intended) and norm(got) != norm(intended):
+            lost.append(f"{kind} {typed!r} v1.0.9={prev_got!r} branch={got!r} want={intended!r}")
+    print(f"GATE2 regressions {len(lost)}")
+    for line in lost[:40]:
+        print("GATE2 REGRESSION " + line)
+    if lost:
+        print("GATE2 FAIL a word v1.0.9 got right is wrong on the branch")
+        failures += 1
+    return failures
+
+
 def run_gate(pkg: str, timeout: float, word: str) -> dict:
     subprocess.run(["adb", "root"], capture_output=True, text=True)
     time.sleep(1)
     sh("am force-stop app.securekeyboard.tapbench")
     sh(f"am force-stop {pkg}")
+    sh(
+        f"rm -f /data/data/{pkg}/files/gate2-result.json /data/user/0/{pkg}/files/gate2-result.json "
+        f"/data/data/{pkg}/files/gate2-words.tsv /data/user/0/{pkg}/files/gate2-words.tsv"
+    )
     sh("logcat -c")
     sh(f"am start -n {HOST} --es mode probe --es word {word}")
     print(f"GATE2 started word={word}", flush=True)
@@ -189,21 +296,33 @@ def compare(measured: dict, label: str) -> int:
     return failures
 
 
+def score_one(apk: str, flags: list[str], dest: Path) -> tuple[dict, list[tuple[str, str, str, str]]]:
+    if "--allow-unsigned" not in flags:
+        cert_sha256(apk)
+    pkg = install(apk)
+    word = "gate2+center" if "--center" in flags else "gate2"
+    measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "2700")), word=word)
+    dest.write_text(json.dumps(measured, indent=2, sort_keys=True))
+    rows = parse_words(words_file(pkg))
+    dest.with_suffix(".tsv").write_text("".join("\t".join(row) + "\n" for row in rows))
+    print(f"GATE2 wrote {dest.resolve()} words={len(rows)}", flush=True)
+    if not rows:
+        raise SystemExit(f"Gate 2 wrote no per-word rows for {apk}")
+    return measured, rows
+
+
 def main() -> int:
     args = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
     flags = [arg for arg in sys.argv[1:] if arg.startswith("--")]
-    if len(args) != 1:
-        print("usage: gate2_run.py APK [--allow-unsigned] [--center]", file=sys.stderr)
+    if len(args) not in (1, 2):
+        print("usage: gate2_run.py BRANCH_APK [V109_APK] [--allow-unsigned] [--center]", file=sys.stderr)
         return 2
-    if "--allow-unsigned" not in flags:
-        cert_sha256(args[0])
-    pkg = install(args[0])
-    word = "gate2+center" if "--center" in flags else "gate2"
-    measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "2700")), word=word)
-    out = Path("gate2-result.json")
-    out.write_text(json.dumps(measured, indent=2, sort_keys=True))
-    print(f"GATE2 wrote {out.resolve()}")
-    return 1 if compare(measured, pkg) else 0
+    branch_json, branch_rows = score_one(args[0], flags, Path("gate2-result.json"))
+    failures = compare(branch_json, "branch")
+    if len(args) == 2:
+        _, previous_rows = score_one(args[1], flags, Path("gate2-v109.json"))
+        failures += release_compare(branch_rows, previous_rows)
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

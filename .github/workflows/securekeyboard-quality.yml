@@ -232,7 +232,7 @@ jobs:
 
   gate2:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -271,6 +271,17 @@ jobs:
           ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
           mkdir -p release-apks
           cp app/build/outputs/apk/release/*.apk release-apks/sk-gate2.apk
+      - name: Build the v1.0.9 commit with the measurement hook
+        env:
+          SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
+          SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
+          printf '%s' "$SK_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/sk.jks"
+          export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
+          export SK_KEYSTORE_PASSWORD="$PW"
+          bash securekeyboard-project/ci/build_v109_gate_apk.sh
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -296,7 +307,7 @@ jobs:
           script: |
             set -o pipefail
             bash securekeyboard-project/ci/build_tapbench.sh
-            PYTHONUNBUFFERED=1 PYTHONPATH=securekeyboard-project/ci python3 -u securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk --center | tee gate2.log
+            PYTHONUNBUFFERED=1 PYTHONPATH=securekeyboard-project/ci python3 -u securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk release-apks/v109-gate.apk --center | tee gate2.log
       - name: Upload Gate 2 result
         if: always()
         uses: actions/upload-artifact@v4
@@ -305,6 +316,9 @@ jobs:
           path: |
             gate2.log
             gate2-result.json
+            gate2-result.tsv
+            gate2-v109.json
+            gate2-v109.tsv
           if-no-files-found: ignore
 
   emulator-smoke:
@@ -440,7 +454,7 @@ jobs:
 
   publish:
     # Publish only after unit tests, the privacy build, the emulator smoke tests, and the v1.0.9 upgrade.
-    needs: [python-tests, android-build-and-privacy, emulator-smoke, upgrade-from-v109]
+    needs: [python-tests, android-build-and-privacy, emulator-smoke, upgrade-from-v109, gate2]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

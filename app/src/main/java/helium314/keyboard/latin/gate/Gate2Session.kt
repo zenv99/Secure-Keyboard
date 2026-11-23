@@ -33,6 +33,7 @@ object Gate2Session {
         fun openCorpus(): java.io.InputStream
         fun dropVocab()
         fun writeResult(json: String)
+        fun writeWords(tsv: String)
         fun setIncognito(on: Boolean)
         fun plantLearnedChoice(typed: String, chosen: String)
         fun clearLearnedChoice()
@@ -73,6 +74,7 @@ object Gate2Session {
         val tallyGuard = Tally()
         val tallyTop = Tally()
         val watch = JSONObject()
+        val words = StringBuilder()
         val latencyUs = ArrayList<Int>(rows.size)
         var index = 0
         var phase = 0
@@ -152,6 +154,12 @@ object Gate2Session {
             if (loading) tally.whileLoading++
             val got = typeRow(row, sigma, tally === tallyCenter)
             record(row, got, tally)
+            if (tally === tallyCenter) {
+                words.append(row.kind).append('\t')
+                    .append(row.typed.replace('\t', ' ')).append('\t')
+                    .append(row.intended.replace('\t', ' ')).append('\t')
+                    .append(got.replace('\t', ' ')).append('\n')
+            }
             if (row.kind == "watch" || row.kind == "zen") {
                 watch.put(row.typed, got)
             }
@@ -302,6 +310,7 @@ object Gate2Session {
             root.put("phrases", phrasePredictions)
             val text = root.toString()
             Log.i(TAG, "result $text")
+            host.writeWords(words.toString())
             host.writeResult(text)
         }
     }

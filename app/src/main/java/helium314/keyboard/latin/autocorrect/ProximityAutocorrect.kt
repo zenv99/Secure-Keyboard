@@ -574,6 +574,45 @@ object ProximityAutocorrect {
         return best?.first
     }
 
+    /**
+     * True when [typed] is at least 7 letters and an exact split into two or three
+     * dictionary words outscores the single-word candidate. The caller then leaves
+     * [typed] unchanged instead of committing that candidate.
+     */
+    @JvmStatic
+    fun blockedByHigherSplit(typed: String, single: String, words: WordSource): Boolean {
+        val letters = AutocorrectPolicy.lettersOf(typed)
+        if (letters.length < 7 || single.any { it == ' ' }) return false
+        val cover = unigramCoverScore(letters, words)
+        val singleProb = words.exact(AutocorrectPolicy.lettersOf(single))?.second ?: 0
+        return cover > singleProb
+    }
+
+    /** Highest sum of dictionary probabilities for an exact 2- or 3-word cover. Zero when there is none. */
+    @JvmStatic
+    fun unigramCoverScore(letters: String, words: WordSource): Int {
+        if (letters.length !in 4..24) return 0
+        fun piece(slice: String): Int {
+            if (slice == "i" || slice == "a") return if (slice == "i") 210 else 180
+            if (slice.length < 2) return -1
+            return words.exact(slice)?.second ?: -1
+        }
+        var best = 0
+        for (i in 1 until letters.length) {
+            val left = piece(letters.substring(0, i))
+            if (left < 0) continue
+            val right = piece(letters.substring(i))
+            if (right >= 0) best = maxOf(best, left + right)
+            for (j in i + 1 until letters.length) {
+                val mid = piece(letters.substring(i, j))
+                if (mid < 0) continue
+                val tail = piece(letters.substring(j))
+                if (tail >= 0) best = maxOf(best, left + mid + tail)
+            }
+        }
+        return best
+    }
+
     /** Names that must not be split into ordinary words. */
     private val DO_NOT_SPLIT = setOf(
         "webull", "robinhood", "coinbase", "venmo", "grab", "shopee", "revolut", "whatsapp",
