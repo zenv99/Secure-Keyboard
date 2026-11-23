@@ -1613,7 +1613,7 @@ public class LatinIME extends InputMethodService implements
                     }
                 });
             }
-            if (attempt < 40) mHandler.postDelayed(() -> logKeyLayout(attempt + 1), 100);
+            if (attempt < 80) mHandler.postDelayed(() -> logKeyLayout(attempt + 1), 100);
             else android.util.Log.i("SecureKeyboard.Layout",
                     "key=none width=" + (view == null ? -1 : view.getWidth()));
             return;
@@ -1670,6 +1670,26 @@ public class LatinIME extends InputMethodService implements
             }
         }
         return report.toString();
+    }
+
+    /** Relayout, then the measured key centers. The shell probe reads this string. */
+    public String publishLayoutForProbe() {
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (view != null) {
+            view.requestLayout();
+            view.invalidate();
+        }
+        final helium314.keyboard.keyboard.Keyboard keyboard = view == null ? null : view.getKeyboard();
+        final String report = (view == null || keyboard == null) ? null : layoutReport(view, keyboard);
+        if (report == null) return "height=0\n";
+        try {
+            final java.io.File out = new java.io.File(getFilesDir(), "sk-layout.txt");
+            try (java.io.FileOutputStream stream = new java.io.FileOutputStream(out)) {
+                stream.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (final Exception ignored) {
+        }
+        return report;
     }
 
     @Override

@@ -85,6 +85,9 @@ ALLOWED_EXPORTED = {
     "helium314.keyboard.latin.spellcheck.SpellCheckerSettingsActivity": None,
     "SystemBroadcastReceiver": None,  # protected system broadcasts only
     "helium314.keyboard.latin.SystemBroadcastReceiver": None,
+    # Shell-only. adb holds DUMP; other apps cannot ask for key positions.
+    "LayoutProbeReceiver": "android.permission.DUMP",
+    "helium314.keyboard.latin.LayoutProbeReceiver": "android.permission.DUMP",
 }
 
 def local_name(value: str) -> str:
@@ -111,8 +114,8 @@ for path in manifests:
             if name not in ALLOWED_EXPORTED:
                 fail(f"exported {tag} {name} in {path} is not on the allowlist")
             required_permission = ALLOWED_EXPORTED[name]
-            if tag == "service" and element.get(ANDROID + "permission") != required_permission:
-                fail(f"exported service {name} must require {required_permission}")
+            if required_permission and element.get(ANDROID + "permission") != required_permission:
+                fail(f"exported {tag} {name} must require {required_permission}")
 
 secret_suffixes = {".jks", ".keystore", ".p12", ".key"}
 for path in ROOT.rglob("*"):

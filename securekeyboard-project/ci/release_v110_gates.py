@@ -196,32 +196,33 @@ def button_face() -> str:
 
 def keyboard_frame_height() -> int:
     """Height of the IME window from dumpsys. Zero until the window is on screen and measured."""
-    text = sh("dumpsys input_method; dumpsys window windows")
+    text = sh(
+        "dumpsys input_method | grep -E 'mInputShown|Frame|frame|Insets|height'; "
+        "dumpsys window windows | grep -A 25 -E 'InputMethod|InputMethodImpl'"
+    )
     best = 0
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        if "InputMethod" not in line and "input method" not in line.lower() and "Ime" not in line:
-            continue
-        block = "\n".join(lines[index:index + 40])
-        for match in re.finditer(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", block):
-            height = int(match.group(4)) - int(match.group(2))
-            if 200 < height < 2000:
-                best = max(best, height)
-        for match in re.finditer(r"Rect\((-?\d+),\s*(-?\d+)\s*-\s*(-?\d+),\s*(-?\d+)\)", block):
-            height = int(match.group(4)) - int(match.group(2))
-            if 200 < height < 2000:
-                best = max(best, height)
+    for match in re.finditer(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", text):
+        height = int(match.group(4)) - int(match.group(2))
+        if 200 < height < 2000:
+            best = max(best, height)
+    for match in re.finditer(r"Rect\((-?\d+),\s*(-?\d+)\s*-\s*(-?\d+),\s*(-?\d+)\)", text):
+        height = int(match.group(4)) - int(match.group(2))
+        if 200 < height < 2000:
+            best = max(best, height)
     return best
 
 
-def read_layout_report() -> str:
-    """Key rects written by the IME after it measured itself, plus the service dump."""
-    nudge = sh(f"dumpsys activity service {IME}")
-    paths = " ".join(
-        f"/data/user_de/0/{PKG}/files/sk-layout.txt /data/user/0/{PKG}/files/sk-layout.txt".split()
+def layout_broadcast() -> str:
+    """Ask the keyboard for its measured key centers. The shell holds DUMP."""
+    raw = sh(
+        "am broadcast --user 0 -n app.securekeyboard.keyboard/helium314.keyboard.latin.LayoutProbeReceiver "
+        "-a app.securekeyboard.keyboard.DUMP_LAYOUT"
     )
-    stored = sh(f"cat {paths} 2>/dev/null")
-    return stored + "\n" + nudge
+    print("LAYOUT broadcast", raw.strip().replace("\n", " ")[:500])
+    match = re.search(r'data="(.*)"', raw, re.DOTALL)
+    if not match:
+        return raw
+    return match.group(1).replace("|", "\n")
 
 
 def parse_layout(report: str) -> dict[str, tuple[int, int]]:
@@ -250,15 +251,13 @@ def load_layout() -> bool:
         print(f"LAYOUT attempt={attempt} window_height={height}")
         if height <= 0:
             continue
-        # Ask the IME to lay out again now that the window has a frame, then read its own rects.
-        sh(f"dumpsys activity service {IME}")
         report = ""
-        for _ in range(8):
-            time.sleep(0.4)
-            report = read_layout_report()
+        for _ in range(6):
+            report = layout_broadcast()
             found = parse_layout(report)
             if "space" in found and "a" in found and "shift" in found:
                 break
+            time.sleep(0.45)
         found = parse_layout(report)
         KEYS.centers = found
         missing = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if ch not in found]
