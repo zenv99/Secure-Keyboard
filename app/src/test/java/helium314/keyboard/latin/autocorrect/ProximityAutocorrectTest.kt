@@ -127,6 +127,21 @@ class ProximityAutocorrectTest {
         assertTrue(EnglishVariants.isVariant("realise"))
     }
 
+    @Test fun everySlangWordIsProtectedOnEveryPath() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("the", 250), w("this", 240), w("more", 220), w("song", 200),
+        ))
+        val slang = SlangWords.all()
+        assertEquals(47, slang.size)
+        for (word in slang) {
+            assertTrue(SlangWords.isSlang(word), word)
+            assertNull(ProximityAutocorrect.correct(word, words), word)
+            assertNull(ProximityAutocorrect.commonOneEdit(word, words), word)
+            assertNull(ProximityAutocorrect.missingSpace(word, words), word)
+            assertTrue(ProximityAutocorrect.blocksCommit(word, "the"), word)
+        }
+    }
+
     @Test fun zenTyposAndSlang() {
         val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
             w("morning", 200), w("babe", 180), w("types", 180), w("like", 200),

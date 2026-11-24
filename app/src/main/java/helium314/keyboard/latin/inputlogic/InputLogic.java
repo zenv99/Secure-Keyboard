@@ -2689,6 +2689,15 @@ public final class InputLogic {
                 stringToCommit = stringToCommit.toLowerCase(java.util.Locale.ROOT);
             }
         }
+        // Slang and learned words are protected after every other rule. Nothing
+        // below this line may replace them, including a transposition or a split.
+        if (typedWord != null && stringToCommit != null && !userShortcut
+                && mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                && !helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
+                    .allowedCapitalization(typedWord, stringToCommit)) {
+            stringToCommit = typedWord;
+            autoCorrectionOrNull = null;
+        }
         // Keep punctuation tight against the corrected word ("the." not "the .").
         stringToCommit = AutocorrectSpacing.wordBeforeSeparator(stringToCommit, separator);
         lastProbeCommit = stringToCommit;

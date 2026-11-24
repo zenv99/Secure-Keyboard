@@ -28,7 +28,9 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.autocorrect.AutocorrectPolicy
+import helium314.keyboard.latin.autocorrect.EnglishVariants
 import helium314.keyboard.latin.autocorrect.LearnedWords
+import helium314.keyboard.latin.autocorrect.SlangWords
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.BackgroundGatheringCache
@@ -221,7 +223,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     }
 
     private fun mustKeepTypedWord(word: String): Boolean {
-        if (word.isEmpty() || AutocorrectPolicy.isLiteralToken(word)) return AutocorrectPolicy.isLiteralToken(word)
+        if (word.isEmpty()) return false
+        if (SlangWords.isSlang(word) || EnglishVariants.isVariant(word)) return true
+        if (AutocorrectPolicy.isLiteralToken(word)) return true
         return try {
             mDictionaryFacilitator.mustKeepTypedWord(word)
         } catch (_: Throwable) {

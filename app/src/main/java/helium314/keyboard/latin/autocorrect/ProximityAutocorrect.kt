@@ -454,7 +454,7 @@ object ProximityAutocorrect {
     @JvmStatic
     fun commonOneEdit(letters: String, words: WordSource): String? {
         if (letters.length !in 2..18) return null
-        if (EnglishVariants.isVariant(letters)) return null
+        if (SlangWords.isSlang(letters) || EnglishVariants.isVariant(letters)) return null
         var bestWord: String? = null
         var bestProb = 0
         fun consider(candidate: String, minimum: Int) {
@@ -502,6 +502,7 @@ object ProximityAutocorrect {
     @JvmOverloads
     fun blocksCommit(typed: String, commit: String, previous: String? = null): Boolean {
         if (typed.equals(commit, ignoreCase = true)) return false
+        if (SlangWords.isSlang(typed)) return true
         val typedLetters = AutocorrectPolicy.lettersOf(typed)
         val commitLetters = AutocorrectPolicy.lettersOf(commit)
         if (typedLetters.isEmpty() || commitLetters.isEmpty()) return false
@@ -634,6 +635,7 @@ object ProximityAutocorrect {
     ): String? {
         val letters = AutocorrectPolicy.lettersOf(typed)
         if (letters.length !in 4..24) return null
+        if (SlangWords.isSlang(typed) || EnglishVariants.isVariant(typed)) return null
         if (AutocorrectPolicy.isLiteralToken(typed)) return null
         if (isExactVocabularyWord(typed, words, distance)) return null
         if (EnglishVariants.isVariant(typed)) return null

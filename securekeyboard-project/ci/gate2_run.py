@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -14,6 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "securekeyboard-project" / "gate2" / "baseline.json"
+PINNED_META = ROOT / "securekeyboard-project" / "gate2" / "v109-baseline.json"
+PINNED_WORDS = ROOT / "securekeyboard-project" / "gate2" / "v109-words.tsv"
+CORPUS = ROOT / "app" / "src" / "main" / "assets" / "gate2" / "corpus.tsv"
 HOST = "app.securekeyboard.tapbench/.BenchActivity"
 CERT = "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4"
 
@@ -84,6 +88,27 @@ def result_file(pkg: str) -> dict | None:
         return json.loads(text[start:])
     except json.JSONDecodeError:
         return None
+
+
+def corpus_sha256() -> str:
+    return hashlib.sha256(CORPUS.read_bytes()).hexdigest()
+
+
+def pinned_v109_rows() -> list[tuple[str, str, str, str]]:
+    meta = json.loads(PINNED_META.read_text())
+    current = corpus_sha256()
+    print(f"GATE2 corpus_sha256 {current}", flush=True)
+    print(f"GATE2 pinned_corpus_sha256 {meta.get('corpus_sha256')}", flush=True)
+    print(f"GATE2 pinned_apk_sha256 {meta.get('apk_sha256')}", flush=True)
+    if meta.get("corpus_sha256") != current:
+        raise SystemExit(
+            "corpus changed since the pinned v1.0.9 result; re-measure v1.0.9 before comparing"
+        )
+    rows = parse_words(PINNED_WORDS.read_text())
+    if not rows:
+        raise SystemExit("pinned v1.0.9 word file is empty")
+    print(f"GATE2 pinned v1.0.9 words={len(rows)} run={meta.get('run')}", flush=True)
+    return rows
 
 
 def select_keyboard(pkg: str, ime: str) -> None:
@@ -224,6 +249,7 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
     deadline = time.time() + timeout
     last_progress = time.time()
     last_line = ""
+    restarts = 0
     while time.time() < deadline:
         time.sleep(10)
         found = result_file(pkg)
@@ -241,10 +267,27 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
             if deadline - time.time() < 180:
                 deadline = time.time() + 600
         elif time.time() - last_progress > (240 if last_line else 600):
-            print("GATE2 no progress for 180s", flush=True)
-            print(sh("settings get secure default_input_method"), flush=True)
-            print(log[-800:], flush=True)
-            break
+            # The keyboard process stops logging when it is wedged. Restart it.
+            # The word file on disk is the checkpoint, so the new process continues.
+            if restarts >= 4:
+                print("GATE2 no progress after restarts", flush=True)
+                print(sh("settings get secure default_input_method"), flush=True)
+                print(log[-800:], flush=True)
+                break
+            restarts += 1
+            print(f"GATE2 silence; restart {restarts} from checkpoint", flush=True)
+            sh(f"am force-stop {pkg}")
+            time.sleep(1)
+            select_keyboard(pkg, ime)
+            sh(plain)
+            if not wait_for_keyboard("app.securekeyboard.tapbench", 40, relaunch=plain):
+                print("GATE2 keyboard did not return after restart", flush=True)
+                break
+            sh("logcat -c")
+            sh(f"am start -n {HOST} --es mode probe --es word {word}")
+            last_line = ""
+            last_progress = time.time()
+            continue
     print(sh("logcat -d -s SecureKeyboard.Gate2:I")[-800:], flush=True)
     raise SystemExit("Gate 2 produced no result")
 
@@ -351,14 +394,12 @@ def score_one(apk: str, flags: list[str], dest: Path) -> tuple[dict, list[tuple[
 def main() -> int:
     args = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
     flags = [arg for arg in sys.argv[1:] if arg.startswith("--")]
-    if len(args) not in (1, 2):
-        print("usage: gate2_run.py BRANCH_APK [V109_APK] [--allow-unsigned] [--center]", file=sys.stderr)
+    if len(args) != 1:
+        print("usage: gate2_run.py BRANCH_APK [--allow-unsigned] [--center]", file=sys.stderr)
         return 2
     branch_json, branch_rows = score_one(args[0], flags, Path("gate2-result.json"))
     failures = compare(branch_json, "branch")
-    if len(args) == 2:
-        _, previous_rows = score_one(args[1], flags, Path("gate2-v109.json"))
-        failures += release_compare(branch_rows, previous_rows)
+    failures += release_compare(branch_rows, pinned_v109_rows())
     return 1 if failures else 0
 
 

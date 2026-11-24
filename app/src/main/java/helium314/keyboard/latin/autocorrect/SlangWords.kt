@@ -19,6 +19,9 @@ object SlangWords {
         return key in words
     }
 
+    /** Every intentional slang spelling. Tests run each one through every correction path. */
+    fun all(): Set<String> = words
+
     /** Slang that starts with [prefix], for the suggestion strip. Not an autocorrect. */
     fun completions(prefix: String): List<String> {
         val key = prefix.trim().lowercase()
