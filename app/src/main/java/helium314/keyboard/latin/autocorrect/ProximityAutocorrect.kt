@@ -474,8 +474,10 @@ object ProximityAutocorrect {
             chars[i] = saved
         }
         for (i in letters.indices) {
+            // Only a doubled letter is removed. Dropping any letter turns "usa" into "us".
             val repeated = (i > 0 && letters[i] == letters[i - 1]) || (i + 1 < letters.length && letters[i] == letters[i + 1])
-            consider(letters.removeRange(i, i + 1), if (repeated) 80 else 140)
+            if (!repeated) continue
+            consider(letters.removeRange(i, i + 1), 80)
         }
         for (i in 0..letters.length) {
             for (ch in 'a'..'z') {
@@ -523,6 +525,15 @@ object ProximityAutocorrect {
             if (first.length == 1 && typedLetters.length >= 2 && typedLetters[0] == typedLetters[1]
                 && first.equals(typedLetters[0].toString(), ignoreCase = true)
             ) return true
+        }
+        if (typedLetters.length == commitLetters.length + 1) {
+            for (i in typedLetters.indices) {
+                if (typedLetters.removeRange(i, i + 1) != commitLetters) continue
+                val repeated = (i > 0 && typedLetters[i] == typedLetters[i - 1])
+                    || (i + 1 < typedLetters.length && typedLetters[i] == typedLetters[i + 1])
+                if (!repeated) return true
+                break
+            }
         }
         if (typedLetters.length >= 8 && commitLetters.length == typedLetters.length + 1
             && commitLetters.startsWith(typedLetters)
