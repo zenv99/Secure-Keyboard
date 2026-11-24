@@ -229,6 +229,7 @@ def build_host() -> None:
     apk = Path("securekeyboard-project/ci/tapbench/build/tapbench.apk")
     if not apk.is_file():
         raise RuntimeError("tapbench apk missing")
+    adb("uninstall", "app.securekeyboard.tapbench", check=False)
     adb("install", "-r", "-t", str(apk))
 
 

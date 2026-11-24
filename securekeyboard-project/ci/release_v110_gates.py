@@ -1768,6 +1768,7 @@ def fast_autocorrect(apk: str) -> int:
     host = Path(__file__).resolve().parent / "tapbench" / "build" / "tapbench.apk"
     if not host.exists():
         subprocess.check_call(["bash", str(Path(__file__).resolve().parent / "build_tapbench.sh")])
+    subprocess.run(["adb", "uninstall", "app.securekeyboard.tapbench"], capture_output=True)
     subprocess.check_call(["adb", "install", "-r", str(host)])
     bind_keyboard()
     dismiss_blockers()
@@ -1829,6 +1830,7 @@ def main() -> int:
     host = Path(__file__).resolve().parent / "tapbench" / "build" / "tapbench.apk"
     if not host.exists():
         subprocess.check_call(["bash", str(Path(__file__).resolve().parent / "build_tapbench.sh")])
+    subprocess.run(["adb", "uninstall", "app.securekeyboard.tapbench"], capture_output=True)
     subprocess.check_call(["adb", "install", "-r", str(host)])
     sh(f"ime enable {IME}; ime set {IME}")
     sh("ime disable com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME")

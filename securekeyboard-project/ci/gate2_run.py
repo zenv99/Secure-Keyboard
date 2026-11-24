@@ -77,6 +77,9 @@ def install(apk: str) -> str:
     host = Path(__file__).resolve().parent / "tapbench" / "build" / "tapbench.apk"
     if not host.is_file():
         subprocess.check_call(["bash", str(Path(__file__).resolve().parent / "build_tapbench.sh")])
+    # The test host is signed with a new key on every build. A cached emulator
+    # still has the previous copy, and Android will not replace it in place.
+    subprocess.run(["adb", "uninstall", "app.securekeyboard.tapbench"], capture_output=True)
     subprocess.check_call(["adb", "install", "-r", str(host)])
     return pkg
 
