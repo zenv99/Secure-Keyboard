@@ -470,12 +470,30 @@ ENGINE = {
 }
 
 
-def probe_script(script: str) -> tuple[str, str]:
+def wait_for_settled_text(seconds: float) -> str:
+    """A multi-step script keeps changing the field. Read it after it stops changing."""
+    deadline = time.time() + seconds
+    last = None
+    stable = 0
+    while time.time() < deadline:
+        time.sleep(0.5)
+        current = exact(read_text())
+        if current and current == last:
+            stable += 1
+            if stable >= 3:
+                return current
+        else:
+            stable = 0
+        last = current
+    return exact(read_text())
+
+
+def probe_script(script: str, wait: float = 20.0) -> tuple[str, str]:
     sh("am force-stop app.securekeyboard.tapbench")
     sh("logcat -c")
     started = sh(f"am start -n {HOST} --es mode probe --es word '{script}'")
     print("LEARN start", started.strip().replace("\n", " ")[:160])
-    raw = wait_for_probe(12.0)
+    raw = wait_for_settled_text(wait)
     log = sh("logcat -d -s SecureKeyboard.Autocorrect:I SecureKeyboard.Learn:I")
     print(f"LEARN field={raw!r}")
     for line in log.splitlines():
@@ -488,7 +506,7 @@ def learning_gate(apk: str, failures: list[str]) -> None:
     """Teach a typo, rank a repeated word, undo a correction, then survive update and export."""
     clear = "+".join(["bs"] * 12)
     teach = "+".join([f"zqzzq+sp+{clear}+garden+sp"] * 3)
-    _, taught = probe_script(teach)
+    _, taught = probe_script(teach, wait=30.0)
     if "count=2" not in taught and "count=3" not in taught:
         failures.append("typing the correction twice did not record a choice")
     replay, _ = probe_script("zqzzq+sp")
@@ -1184,30 +1202,53 @@ def hold_on_send_appends(failures: list[str]) -> None:
 def enabled_subtypes() -> str:
     subprocess.call(["adb", "root"])
     time.sleep(1)
-    xml = sh("cat /data/user_de/0/app.securekeyboard.keyboard/shared_prefs/app.securekeyboard.keyboard_preferences.xml /data/user/0/app.securekeyboard.keyboard/shared_prefs/app.securekeyboard.keyboard_preferences.xml")
-    match = re.search(r'name="enabled_subtypes">(.*?)</string>', xml)
-    return match.group(1) if match else ""
+    xml = sh(
+        "cat /data/user_de/0/app.securekeyboard.keyboard/shared_prefs/app.securekeyboard.keyboard_preferences.xml "
+        "/data/user/0/app.securekeyboard.keyboard/shared_prefs/app.securekeyboard.keyboard_preferences.xml"
+    )
+    match = re.search(r'name="enabled_subtypes"[^>]*>(.*?)</string>', xml, re.S)
+    if not match:
+        match = re.search(r'name="enabled_subtypes"\s+value="([^"]*)"', xml)
+    return match.group(1).strip() if match else ""
 
 
 def open_languages() -> None:
     sh(f"ime enable {IME}; ime set {IME}")
     sh("am force-stop app.securekeyboard.keyboard")
     sh("am start -n app.securekeyboard.keyboard/helium314.keyboard.settings.SettingsActivity -e start_destination languages")
-    time.sleep(3.5)
+    time.sleep(2.0)
+
+
+def _ui_xml() -> str:
+    sh("uiautomator dump /sdcard/ui.xml")
+    return sh("cat /sdcard/ui.xml")
 
 
 def toggle_language(query: str, desc: str) -> bool:
-    open_languages()
-    if not tap_desc("Search"):
-        sh("uiautomator dump /sdcard/ui.xml")
-        print(sh("cat /sdcard/ui.xml")[:1500])
-        return False
-    time.sleep(0.4)
-    sh(f"input text {query}")
-    time.sleep(0.8)
-    ok = tap_desc(desc)
-    sh("input keyevent 4")
-    return ok
+    """The languages screen is Compose. The search control can miss the first dump."""
+    for attempt in range(4):
+        open_languages()
+        xml = ""
+        for _ in range(6):
+            xml = _ui_xml()
+            if 'content-desc="Search"' in xml or ">Search<" in xml or "Languages" in xml:
+                break
+            time.sleep(1.0)
+        if not tap_desc("Search"):
+            print(f"UI missing Search attempt={attempt}")
+            print(xml[:800])
+            time.sleep(1.0)
+            continue
+        time.sleep(0.6)
+        sh(f"input text {query}")
+        time.sleep(1.0)
+        if tap_desc(desc):
+            sh("input keyevent 4")
+            return True
+        print(f"UI missing {desc} attempt={attempt}")
+        sh("input keyevent 4")
+        time.sleep(1.0)
+    return False
 
 
 def language_choice_survives_update(final_apk: str, failures: list[str]) -> str:

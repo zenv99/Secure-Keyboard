@@ -210,7 +210,11 @@ jobs:
           path: |
             ~/.android/avd
             ~/.android/adb*
-          key: avd-34-google-apis-x86_64
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
       - name: Autocorrect gate on the signed APK
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -282,7 +286,11 @@ jobs:
           path: |
             ~/.android/avd
             ~/.android/adb*
-          key: avd-34-google-apis-x86_64
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
       - name: Gate 2 on the signed APK
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -361,7 +369,11 @@ jobs:
           path: |
             ~/.android/avd
             ~/.android/adb*
-          key: avd-34-google-apis-x86_64
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
       - name: Keyboard smoke tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -420,6 +432,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
       - name: Upgrade v1.0.9 on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:

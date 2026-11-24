@@ -70,7 +70,12 @@ object ProximityAutocorrect {
                 val key = AutocorrectPolicy.lettersOf(item.word)
                 if (key.isEmpty()) continue
                 val prev = this[key]
-                if (prev == null || item.probability > prev.second) this[key] = item.word to item.probability
+                val exactSurface = item.word.equals(key, ignoreCase = true)
+                val prevExact = prev != null && prev.first.equals(key, ignoreCase = true)
+                // "to" must win over "To'". The apostrophe form shares the letters but is not the word.
+                if (prev == null || (exactSurface && !prevExact) || (!prevExact && item.probability > prev.second)) {
+                    this[key] = item.word to item.probability
+                }
             }
         }
         /** First-letter buckets, same idea as the dictionary vocabulary index. */
@@ -445,16 +450,27 @@ object ProximityAutocorrect {
         return swaps == 1
     }
 
+    @JvmStatic
+    fun isSingleTransposition(typed: String, commit: String): Boolean =
+        isTransposition(AutocorrectPolicy.lettersOf(typed), AutocorrectPolicy.lettersOf(commit))
+
     /**
      * One dictionary edit that should be committed when the native suggestion left the
      * typo unchanged: an adjacent transposition (including a swapped first letter),
      * a doubled letter, a single missing letter, or one neighbouring-key substitution.
      * Far substitutions are not candidates, so a personal name is not rewritten.
+     * A non-word may also take one substitution or deletion onto any key when that
+     * candidate is frequent and clearly ahead of the others.
      */
     @JvmStatic
     fun commonOneEdit(letters: String, words: WordSource): String? {
         if (letters.length !in 2..18) return null
         if (SlangWords.isSlang(letters) || EnglishVariants.isVariant(letters)) return null
+        // A real word, a common word, or an abbreviation is not a typo.
+        // "apr" stays "apr". "id" is left to the apostrophe path.
+        if (Abbreviations.isAbbreviation(letters) || FrequentWords.contains(letters)) return null
+        val self = words.exact(letters)
+        if (self != null && self.first.equals(letters, ignoreCase = true)) return null
         var bestWord: String? = null
         var bestProb = 0
         fun consider(candidate: String, minimum: Int) {
@@ -486,6 +502,39 @@ object ProximityAutocorrect {
                 // different dictionary word. Doubling a letter ("bok" → "book") still counts.
                 if (!doubling && (letters.length > 6 || (letters.length >= 8 && i == letters.length))) continue
                 consider(letters.substring(0, i) + ch + letters.substring(i), if (doubling) 80 else 170)
+            }
+        }
+        // A non-word may lose any one letter, or change any one letter, when that
+        // word is frequent and clearly ahead of the other one-edit words.
+        // A longer token still is not rewritten onto a neighbouring key unless the
+        // typed form itself has a doubled letter ("prrson" → "person").
+        val doubled = letters.zipWithNext().any { it.first == it.second }
+        val alts = ArrayList<Pair<String, Int>>()
+        fun alt(candidate: String, minimum: Int) {
+            if (candidate == letters || candidate.length !in 2..18) return
+            val hit = words.exact(candidate) ?: return
+            if (hit.second < minimum) return
+            if (hit.first.equals(letters, ignoreCase = true)) return
+            alts.add(hit.first to hit.second)
+        }
+        for (i in letters.indices) {
+            alt(letters.removeRange(i, i + 1), 160)
+        }
+        for (i in letters.indices) {
+            for (ch in 'a'..'z') {
+                if (ch == letters[i]) continue
+                val adjacent = KeyGeometry.qwertyDistance(letters[i], ch) <= KeyGeometry.ADJACENT
+                if (letters.length >= 5 && adjacent && !doubled) continue
+                alt(letters.substring(0, i) + ch + letters.substring(i + 1), 160)
+            }
+        }
+        if (alts.isNotEmpty()) {
+            alts.sortByDescending { it.second }
+            val top = alts[0]
+            val second = alts.firstOrNull { !it.first.equals(top.first, ignoreCase = true) }?.second ?: 0
+            if (top.second >= second + 40 && top.second > bestProb) {
+                bestWord = top.first
+                bestProb = top.second
             }
         }
         return bestWord
@@ -590,8 +639,10 @@ object ProximityAutocorrect {
         if (left.length !in 2..16 || right.length !in 1..4) return null
         if (AutocorrectPolicy.isLiteralToken(previous) || AutocorrectPolicy.isLiteralToken(fragment)) return null
         val leftKnown = isExactVocabularyWord(previous, words, distance)
-        // A real word is not eaten to build a longer one. "way" stays in "the way and".
-        if (leftKnown) return null
+        val rightKnown = right.length >= 2 && isExactVocabularyWord(fragment, words, distance)
+        // A real word is not eaten to build a longer one. "way" stays in "the way and",
+        // and a real next word such as "and" or "is" is not a slipped letter.
+        if (leftKnown || rightKnown) return null
         var best: String? = null
         var bestRaw = INF
         // Only letters that sit beside the space bar. A wider set was joining real words.
@@ -948,27 +999,24 @@ object ProximityAutocorrect {
         return best
     }
 
+    private fun plainVocabularyHit(word: String, letters: String): Boolean {
+        if (word.equals(letters, ignoreCase = true)) return true
+        // "don't" is stored under "dont". That is a missing apostrophe, not a known spelling.
+        return word.none { it == '\'' || it == '’' }
+            && AutocorrectPolicy.lettersOf(word) == letters
+            && word.length == letters.length
+    }
+
     private fun isExactVocabularyWord(typed: String, words: WordSource, distance: (Char, Char) -> Float): Boolean {
         val letters = AutocorrectPolicy.lettersOf(typed)
         if (letters.isEmpty()) return false
         val hit = words.exact(letters)
-        if (hit != null) {
-            val word = hit.first
-            if (word.equals(letters, ignoreCase = true)) return true
-            // "don't" is stored under "dont". That is a missing apostrophe, not a known spelling.
-            if (word.none { it == '\'' || it == '’' } && AutocorrectPolicy.lettersOf(word) == letters && word.length == letters.length) {
-                return true
-            }
-            return false
-        }
-        val folded = typed.lowercase(Locale.ROOT)
+        if (hit != null && plainVocabularyHit(hit.first, letters)) return true
+        // "To'" can share the letters of "to". That hit is not the word, so keep looking.
         val indexes = words.indexesNear(letters[0], distance)
         for (index in indexes) {
             val word = words.word(index)
-            if (word.equals(folded, ignoreCase = true)) return true
-            if (word.none { it == '\'' || it == '’' } && AutocorrectPolicy.lettersOf(word) == letters && word.length == letters.length) {
-                return true
-            }
+            if (plainVocabularyHit(word, letters)) return true
         }
         return false
     }

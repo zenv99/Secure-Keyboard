@@ -38,6 +38,7 @@ class PushToTalkController @JvmOverloads constructor(
     private var releasedAt = 0L
     private var awaiting = false // a dictation session is open: only then is incoming text accepted
     private var committedAny = false // this hold already inserted text; the Done state is shown once, at the end
+    private var rebinds = 0
     /** New holds of the mic. A second press must increment this; a stuck hold must not. */
     var pressesForTest: Int = 0
         private set
@@ -96,11 +97,17 @@ class PushToTalkController @JvmOverloads constructor(
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
-            // the :asr process died (e.g. out of memory); the next press rebinds
+            // the :asr process died (e.g. out of memory). A hold that is still down
+            // starts again, so the words are not lost with the process.
             DictationLog.add(context, "voice service stopped unexpectedly (held=$held)")
             service = null
             bound = false
+            val resume = held
             sessionStarted = false
+            if (resume && rebinds < 2) {
+                rebinds++
+                bind()
+            }
         }
     }
 
@@ -115,6 +122,7 @@ class PushToTalkController @JvmOverloads constructor(
         }
         if (held) return true // repeated down events must not start a second session
         // A previous hold that never delivered its last message must not block this one.
+        rebinds = 0
         awaiting = false
         committedAny = false
         sessionStarted = false

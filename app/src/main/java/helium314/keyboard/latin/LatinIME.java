@@ -1530,8 +1530,10 @@ public class LatinIME extends InputMethodService implements
             return;
         }
         final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
-        if (keyboard == null || mKeyboardSwitcher.getMainKeyboardView() == null) {
-            if (attempt < 25) {
+        final helium314.keyboard.keyboard.MainKeyboardView probeView = mKeyboardSwitcher.getMainKeyboardView();
+        // The field is restarted for each script. Typing before it is focused leaves the field empty.
+        if (keyboard == null || probeView == null || probeView.getWidth() <= 0 || getCurrentInputConnection() == null) {
+            if (attempt < 200) {
                 mHandler.postDelayed(() -> runProbeScript(script, attempt + 1), 200);
             } else {
                 android.util.Log.i("SecureKeyboard.Autocorrect", "probe keyboard not ready word=" + script);

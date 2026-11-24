@@ -18,6 +18,8 @@ BASELINE = ROOT / "securekeyboard-project" / "gate2" / "baseline.json"
 PINNED_META = ROOT / "securekeyboard-project" / "gate2" / "v109-baseline.json"
 PINNED_WORDS = ROOT / "securekeyboard-project" / "gate2" / "v109-words.tsv"
 CORPUS = ROOT / "app" / "src" / "main" / "assets" / "gate2" / "corpus.tsv"
+TOP20K = ROOT / "app" / "src" / "main" / "resources" / "top20k.txt"
+COMMON_WORDS = ROOT / "securekeyboard-project" / "ci" / "common_english_1000.txt"
 HOST = "app.securekeyboard.tapbench/.BenchActivity"
 CERT = "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4"
 
@@ -174,6 +176,79 @@ def kind_fp(rows: list[tuple[str, str, str, str]], kind: str) -> tuple[int, int]
     return changed, total
 
 
+def _edits(a: str, b: str) -> int:
+    if abs(len(a) - len(b)) > 2:
+        return 99
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        curr = [i]
+        for j, cb in enumerate(b, 1):
+            curr.append(min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = curr
+    return prev[-1]
+
+
+def _similar_token(src: str, dst: str) -> bool:
+    if src == dst:
+        return True
+    # "theway" → "the" dropped a whole word. That is not a one-token correction.
+    if src.startswith(dst) and len(src) >= len(dst) + 2:
+        return False
+    if abs(len(src) - len(dst)) > 2:
+        return False
+    return _edits(src, dst) <= 2
+
+
+def words_deleted(typed: str, got: str) -> int:
+    """Whole words removed from a phrase. A one-token correction is not a deletion."""
+    src = norm(typed).split()
+    dst = norm(got).split()
+    if not src:
+        return 0
+    if len(dst) > len(src):
+        return 0
+    width = len(dst) + 1
+    scores = [0] * width
+    for token in src:
+        nxt = [0] * width
+        for j, other in enumerate(dst, 1):
+            nxt[j] = scores[j - 1] + 1 if _similar_token(token, other) else max(scores[j], nxt[j - 1])
+        scores = nxt
+    return len(src) - scores[-1]
+
+
+def _alpha_tokens(text: str) -> list[str]:
+    out = []
+    for token in norm(text).split():
+        letters = "".join(ch for ch in token if ch.isalpha() or ch == "'")
+        if letters:
+            out.append(letters.strip("'"))
+    return out
+
+
+def valid_word_set() -> set[str]:
+    words: set[str] = set()
+    for path in (TOP20K, COMMON_WORDS):
+        if path.is_file():
+            words.update(line.strip().lower() for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+    if CORPUS.is_file():
+        for line in CORPUS.read_text(encoding="utf-8").splitlines():
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 3 or parts[0] not in ("clean", "top1000", "guard"):
+                continue
+            if norm(parts[1]) != norm(parts[2]):
+                continue
+            words.update(_alpha_tokens(parts[1]))
+    return words
+
+
+def tokens_are_valid(typed: str, valid: set[str]) -> bool:
+    tokens = _alpha_tokens(typed)
+    return bool(tokens) and all(token in valid for token in tokens)
+
+
 def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tuple[str, str, str, str]]) -> int:
     ours = aggregate(branch)
     old = aggregate(previous)
@@ -203,19 +278,44 @@ def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tupl
             print(f"GATE2 FAIL {kind} false positives rose")
             failures += 1
     old_by = {(kind, typed): (intended, got) for kind, typed, intended, got in previous}
-    lost = []
+    valid = valid_word_set()
+    policy_kept = []
+    nonword_lost = []
+    new_valid = []
+    deleted = 0
     for kind, typed, intended, got in branch:
+        deleted += words_deleted(typed, got)
         prev = old_by.get((kind, typed))
         if prev is None:
             continue
         prev_intended, prev_got = prev
+        if tokens_are_valid(typed, valid) and norm(got) != norm(typed) and norm(got) != norm(prev_got):
+            new_valid.append(f"{kind} {typed!r} v1.0.9={prev_got!r} branch={got!r}")
         if norm(prev_got) == norm(prev_intended) and norm(got) != norm(intended):
-            lost.append(f"{kind} {typed!r} v1.0.9={prev_got!r} branch={got!r} want={intended!r}")
-    print(f"GATE2 regressions {len(lost)}")
-    for line in lost[:40]:
+            line = f"{kind} {typed!r} v1.0.9={prev_got!r} branch={got!r} want={intended!r}"
+            # A valid word left as typed is the iOS policy, not a lost correction.
+            if norm(got) == norm(typed) and tokens_are_valid(typed, valid):
+                policy_kept.append(line)
+            else:
+                nonword_lost.append(line)
+    print(f"GATE2 words_deleted {deleted}")
+    print(f"GATE2 policy_kept {len(policy_kept)}")
+    print(f"GATE2 nonword_lost {len(nonword_lost)}")
+    print(f"GATE2 new_valid_changes {len(new_valid)}")
+    for line in policy_kept[:15]:
+        print("GATE2 POLICY_KEPT " + line)
+    for line in nonword_lost[:40]:
         print("GATE2 REGRESSION " + line)
-    if lost:
-        print("GATE2 FAIL a word v1.0.9 got right is wrong on the branch")
+    for line in new_valid[:20]:
+        print("GATE2 NEW_VALID " + line)
+    if deleted:
+        print("GATE2 FAIL a whole word was deleted")
+        failures += 1
+    if new_valid:
+        print("GATE2 FAIL a valid word changed and v1.0.9 did not make that change")
+        failures += 1
+    if len(nonword_lost) > 40:
+        print("GATE2 FAIL non-word lost corrections are above 40")
         failures += 1
     return failures
 

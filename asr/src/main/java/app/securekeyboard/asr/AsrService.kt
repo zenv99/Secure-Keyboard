@@ -361,6 +361,9 @@ class AsrService : Service() {
                         android.util.Log.i("SecureKeyboard.Dictate", "stage failed last=$last ${e.javaClass.simpleName} ${e.message}")
                         // A mid-hold failure must not cancel the rest of the recording.
                         if (last) reply(client, MSG_ERROR, code = ERR_AUDIO)
+                    } catch (e: Throwable) {
+                        android.util.Log.i("SecureKeyboard.Dictate", "stage failed last=$last ${e.javaClass.simpleName} ${e.message}")
+                        if (last) reply(client, MSG_ERROR, code = ERR_AUDIO)
                     }
                 }
                 audio.fill(0)

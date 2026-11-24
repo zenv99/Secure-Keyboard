@@ -168,7 +168,12 @@ object GlideTyping {
             val key = helium314.keyboard.latin.autocorrect.AutocorrectPolicy.lettersOf(words[n])
             if (key.isEmpty()) continue
             val old = byLetters[key]
-            if (old == null || probs[n] > probs[old]) byLetters[key] = n
+            val exactSurface = words[n].equals(key, ignoreCase = true)
+            val oldExact = old != null && words[old].equals(key, ignoreCase = true)
+            // The plain word wins over an apostrophe form that uses the same letters.
+            if (old == null || (exactSurface && !oldExact) || (old != null && !oldExact && probs[n] > probs[old])) {
+                byLetters[key] = n
+            }
         }
         return Vocab(
             words, seqs, probs,

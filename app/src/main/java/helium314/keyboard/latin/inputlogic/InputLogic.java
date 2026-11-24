@@ -2453,6 +2453,11 @@ public final class InputLogic {
         while (start >= 0 && !Character.isWhitespace(upToSpace.charAt(start))) start--;
         final String previous = upToSpace.substring(start + 1, upToSpace.length() - 1);
         if (previous.length() < 2) return;
+        // Deleting a whole word is never a correction. "the way and" must not become "the and".
+        if (mDictionaryFacilitator.isValidSpellingWord(previous)
+                || mDictionaryFacilitator.mustKeepTypedWord(previous)) return;
+        if (fragment.length() >= 2 && (mDictionaryFacilitator.isValidSpellingWord(fragment)
+                || mDictionaryFacilitator.mustKeepTypedWord(fragment))) return;
         final String merged = mDictionaryFacilitator.spaceSlipCorrection(previous, fragment);
         if (merged == null || merged.equalsIgnoreCase(fragment)) return;
         // Drop the fragment, then the previous token and its space, and compose the joined word.
@@ -2602,6 +2607,17 @@ public final class InputLogic {
                 && !helium314.keyboard.latin.autocorrect.ProximityAutocorrect.firstLetterNear(
                     helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(typedWord),
                     helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(stringToCommit))) {
+            stringToCommit = typedWord;
+            autoCorrectionOrNull = null;
+        }
+        // "apr" is a real abbreviation. Swapping two adjacent letters must not make it "par".
+        if (!learnedChoice && typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
+                && !userShortcut
+                && helium314.keyboard.latin.autocorrect.ProximityAutocorrect.isSingleTransposition(typedWord, stringToCommit)
+                && (helium314.keyboard.latin.autocorrect.Abbreviations.isAbbreviation(typedWord)
+                    || helium314.keyboard.latin.autocorrect.FrequentWords.contains(typedWord)
+                    || mDictionaryFacilitator.isValidSpellingWord(typedWord)
+                    || mDictionaryFacilitator.mustKeepTypedWord(typedWord))) {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
@@ -2777,9 +2793,10 @@ public final class InputLogic {
             startTimeMillis = SystemClock.elapsedRealtime();
         }
 
-        if (chosenWordInfo != null && chosenWordInfo.getWordToReplace() != null) {
-            // we want to replace more than just the composing span
-            mConnection.replaceTextAtCursor(chosenWordInfo.getWordToReplace(), chosenWordWithSuggestions, 1);
+        final String replacing = chosenWordInfo == null ? null : chosenWordInfo.getWordToReplace();
+        // A span that contains a space is a previous word. Committing over it deletes that word.
+        if (replacing != null && replacing.indexOf(' ') < 0 && replacing.indexOf('\n') < 0) {
+            mConnection.replaceTextAtCursor(replacing, chosenWordWithSuggestions, 1);
         } else
             mConnection.commitText(chosenWordWithSuggestions, 1);
 

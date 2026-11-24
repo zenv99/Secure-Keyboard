@@ -348,6 +348,58 @@ class ProximityAutocorrectTest {
         assertNull(ProximityAutocorrect.missingSpace("today", words))
     }
 
+    @Test fun phrasesDoNotDropAWholeWord() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("the", 250), w("way", 200), w("and", 240), w("story", 160),
+            w("you", 230), w("is", 240), w("old", 150), w("this", 240),
+            w("to", 250), w("long", 150), w("waynand", 220), w("youcis", 220),
+            w("tonis", 220), w("going", 210),
+        ))
+        fun commit(phrase: String): String {
+            val out = ArrayList<String>()
+            for (token in phrase.split(' ')) {
+                if (out.isNotEmpty()) {
+                    val merged = ProximityAutocorrect.spaceSlip(out.last(), token, words)
+                    if (merged != null) {
+                        out[out.lastIndex] = merged
+                        continue
+                    }
+                }
+                out.add(ProximityAutocorrect.correct(token, words) ?: token)
+            }
+            return out.joinToString(" ")
+        }
+        assertEquals("the way and the story", commit("the way and the story"))
+        assertEquals("the you is old", commit("the you is old"))
+        assertEquals("this to is long", commit("this to is long"))
+        assertNull(ProximityAutocorrect.spaceSlip("way", "and", words))
+        assertNull(ProximityAutocorrect.spaceSlip("you", "is", words))
+        assertNull(ProximityAutocorrect.spaceSlip("to", "is", words))
+        // The next word is real even when the previous token is not in the vocabulary.
+        val hungry = ProximityAutocorrect.ListWords(listOf(
+            w("and", 240), w("is", 240), w("waynand", 220), w("youcis", 220), w("tonis", 220),
+        ))
+        assertNull(ProximityAutocorrect.spaceSlip("way", "and", hungry))
+        assertNull(ProximityAutocorrect.spaceSlip("you", "is", hungry))
+        assertNull(ProximityAutocorrect.spaceSlip("to", "is", hungry))
+        assertEquals("going", ProximityAutocorrect.spaceSlip("gobi", "g", words))
+    }
+
+    @Test fun nonWordOneEditKeepsRealWords() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("person", 220), w("parson", 60), w("architect", 200),
+            w("par", 180), w("japan", 230), w("alan", 70), w("tome", 140),
+            w("buoyancy", 160),
+        ))
+        assertEquals("person", ProximityAutocorrect.commonOneEdit("prrson", words))
+        assertEquals("architect", ProximityAutocorrect.commonOneEdit("archictect", words))
+        assertEquals("buoyancy", ProximityAutocorrect.commonOneEdit("bouyancy", words))
+        assertNull(ProximityAutocorrect.commonOneEdit("apr", words))
+        assertNull(ProximityAutocorrect.commonOneEdit("tome", words))
+        assertNull(ProximityAutocorrect.commonOneEdit("jalan", words))
+        assertNull(ProximityAutocorrect.commonOneEdit("usa", words))
+    }
+
     @Test fun fatFingersAndRunOns() {
         val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
             w("hello", 220), w("good", 200), w("thanks", 180), w("going", 210),

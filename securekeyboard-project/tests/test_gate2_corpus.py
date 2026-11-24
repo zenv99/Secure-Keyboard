@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
+import sys
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+from gate2_run import words_deleted  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / "app" / "src" / "main" / "assets" / "gate2" / "corpus.tsv"
@@ -38,3 +42,12 @@ class Gate2CorpusTest(unittest.TestCase):
             self.assertEqual(rows[("guard", token)][0], token)
         self.assertEqual(rows[("watch", "you are ill")][0], "you are ill")
         self.assertEqual(rows[("watch", "put it over their")][0], "put it over there")
+
+    def test_words_deleted_counts_a_missing_word_only(self):
+        self.assertEqual(words_deleted("the way and the story", "the and the story"), 1)
+        self.assertEqual(words_deleted("the you is old", "the is old"), 1)
+        self.assertEqual(words_deleted("this to is long", "this is long"), 1)
+        self.assertEqual(words_deleted("theway and the water", "the and the water"), 1)
+        self.assertEqual(words_deleted("prrson", "person"), 0)
+        self.assertEqual(words_deleted("iamgoing", "i am going"), 0)
+        self.assertEqual(words_deleted("the way and the story", "the way and the story"), 0)
