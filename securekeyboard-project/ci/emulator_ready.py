@@ -106,11 +106,21 @@ def dismiss_anr(xml: str | None = None) -> bool:
     return True
 
 
+def focus_lines() -> list[str]:
+    """Every mCurrentFocus and mFocusedApp line. The first one is not always display 0."""
+    text = sh("dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp'")
+    return [line.strip() for line in text.splitlines() if "mCurrentFocus" in line or "mFocusedApp" in line]
+
+
 def current_focus() -> str:
-    for line in sh("dumpsys window").splitlines():
+    lines = focus_lines()
+    for line in lines:
+        if "mCurrentFocus" in line and "app.securekeyboard.tapbench" in line:
+            return line
+    for line in lines:
         if "mCurrentFocus" in line:
-            return line.strip()
-    return ""
+            return line
+    return lines[0] if lines else ""
 
 
 def focus_is(package: str) -> bool:
@@ -209,42 +219,47 @@ def dump_keyboard_failure() -> None:
 
 
 def wait_for_keyboard(host_package: str, seconds: float = 40, relaunch: str | None = None) -> bool:
-    """Wait until the test host has focus and the IME layout is on screen.
+    """Wait until the IME layout is on screen and an ANR dialog does not have focus.
 
-    mCurrentFocus is the host activity, never the keyboard package. An ANR
-    dialog in that field is dismissed with Close app. If the keyboard is not
-    shown, the EditText is tapped again.
+    A launcher line in the first mCurrentFocus dump is not a failure once
+    dumpsys input_method shows the host field and a real key layout. Relaunching
+    on that line restarts input every second and the layout never settles.
     """
     point: tuple[int, int] | None = None
+    last_launch = time.time()
     deadline = time.time() + seconds
     while time.time() < deadline:
-        focus = current_focus()
-        print(f"FOCUS {focus}")
-        if host_package not in focus or _anr_focus(focus):
-            closed = dismiss_anr()
+        lines = focus_lines()
+        blob = " ".join(lines)
+        print("FOCUS " + " || ".join(lines[:6]))
+        if _anr_focus(blob):
+            dismiss_anr()
             point = None
-            if relaunch and (closed or "launcher" in focus.lower()):
-                sh(relaunch)
-                print("RELAUNCH host")
             time.sleep(1)
             continue
         report = input_method_report()
-        if input_method_ready(report):
-            return True
-        print(f"IME_WAIT {input_method_status(report)}")
-        if point is None:
-            point = field_center()
-        if point is None:
-            point = (540, 420)
-            print("TAP field fallback")
-        sh(f"input tap {point[0]} {point[1]}")
-        print(f"TAP field {point[0]} {point[1]}")
-        time.sleep(1.5)
-        report = input_method_report()
-        if input_method_ready(report):
-            return True
-        print(f"IME_WAIT {input_method_status(report)}")
-        time.sleep(1)
+        if input_method_ready(report) and not _anr_focus(blob):
+            if host_package in blob or host_package in report or "EditText" in report:
+                return True
+        if "mInputShown=true" not in report:
+            print(f"IME_WAIT {input_method_status(report)}")
+            if relaunch and host_package not in blob and time.time() - last_launch > 6:
+                if "launcher" in blob.lower():
+                    dismiss_anr()
+                sh(relaunch)
+                last_launch = time.time()
+                print("RELAUNCH host")
+                point = None
+                time.sleep(1)
+                continue
+            if point is None:
+                point = field_center() or (540, 420)
+            sh(f"input tap {point[0]} {point[1]}")
+            print(f"TAP field {point[0]} {point[1]}")
+            time.sleep(1.5)
+        else:
+            print(f"IME_WAIT {input_method_status(report)}")
+            time.sleep(1)
     dump_keyboard_failure()
     return False
 
