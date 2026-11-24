@@ -107,6 +107,15 @@ HOST = r'''
                 }
                 return out.toString();
             }
+            @Override public String readWords() {
+                try {
+                    final java.io.File file = new java.io.File(getFilesDir(), "gate2-words.tsv");
+                    if (!file.isFile()) return "";
+                    return new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (final java.io.IOException ignored) {
+                    return "";
+                }
+            }
             @Override public void writeWords(String tsv) {
                 writeGateFile("gate2-words.tsv", tsv);
             }

@@ -34,6 +34,7 @@ object Gate2Session {
         fun dropVocab()
         fun writeResult(json: String)
         fun writeWords(tsv: String)
+        fun readWords(): String
         fun setIncognito(on: Boolean)
         fun plantLearnedChoice(typed: String, chosen: String)
         fun clearLearnedChoice()
@@ -85,6 +86,22 @@ object Gate2Session {
         val phrasePredictions = JSONObject()
 
         fun kick() {
+            if (centerOnly) {
+                val prior = try {
+                    host.readWords()
+                } catch (_: Throwable) {
+                    ""
+                }
+                val kept = prior.lineSequence().filter { it.isNotBlank() }.toList()
+                if (kept.isNotEmpty()) {
+                    words.append(kept.joinToString("\n")).append('\n')
+                    phase = 3
+                    index = kept.size.coerceAtMost(rows.size)
+                    Log.i(TAG, "progress phase=resume n=$index")
+                    if (index >= rows.size) finish() else host.post(Runnable { step() })
+                    return
+                }
+            }
             var typos = 0
             var cleans = 0
             for (row in rows) {
@@ -166,6 +183,9 @@ object Gate2Session {
             index++
             if (index % 20 == 0) {
                 Log.i(TAG, "progress phase=$phase n=$index")
+            }
+            if (tally === tallyCenter && index % 200 == 0) {
+                host.writeWords(words.toString())
             }
             host.post(Runnable { step() })
         }
