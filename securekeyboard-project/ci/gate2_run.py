@@ -196,7 +196,7 @@ def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tupl
 
 
 def run_gate(pkg: str, timeout: float, word: str) -> dict:
-    from emulator_ready import dismiss_anr, focus_is, settle_after_boot, wait_for_keyboard
+    from emulator_ready import dismiss_anr, settle_after_boot, wait_for_keyboard
     subprocess.run(["adb", "root"], capture_output=True, text=True)
     time.sleep(1)
     settle_after_boot()
@@ -211,15 +211,16 @@ def run_gate(pkg: str, timeout: float, word: str) -> dict:
         f"/data/data/{pkg}/files/gate2-words.tsv /data/user/0/{pkg}/files/gate2-words.tsv"
     )
     sh("logcat -c")
+    # The corpus probe gives up if it starts before the keyboard has a width.
+    # Open the field first, wait until the layout is on screen, then arm the probe.
+    plain = f"am start -n {HOST} --es mode plain --ez clear true"
+    sh(plain)
+    print("GATE2 field opened", flush=True)
+    if not wait_for_keyboard("app.securekeyboard.tapbench", 50, relaunch=plain):
+        raise SystemExit("keyboard window did not appear")
+    sh("logcat -c")
     sh(f"am start -n {HOST} --es mode probe --es word {word}")
     print(f"GATE2 started word={word}", flush=True)
-    launch = f"am start -n {HOST} --es mode probe --es word {word}"
-    if not focus_is("app.securekeyboard.tapbench"):
-        dismiss_anr()
-        sh(launch)
-    # mCurrentFocus names the test host, not the keyboard package.
-    if not wait_for_keyboard("app.securekeyboard.tapbench", 45, relaunch=launch):
-        raise SystemExit("keyboard window did not appear")
     deadline = time.time() + timeout
     last_progress = time.time()
     last_line = ""
