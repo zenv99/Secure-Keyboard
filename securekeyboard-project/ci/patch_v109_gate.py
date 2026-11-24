@@ -11,6 +11,7 @@ from pathlib import Path
 
 HOST = r'''
     public static volatile boolean sGateMeasure;
+    private boolean mGate2Armed;
 
     private void scheduleGate2(final android.view.inputmethod.EditorInfo editorInfo) {
         if (editorInfo == null || editorInfo.privateImeOptions == null) return;
@@ -20,6 +21,10 @@ HOST = r'''
         if (at < 0) return;
         final String script = options.substring(at + marker.length());
         if (!script.startsWith("gate2")) return;
+        // onStartInput runs again while the corpus is typing. Starting over
+        // threw away an hour of rows and the job timed out.
+        if (mGate2Armed) return;
+        mGate2Armed = true;
         startGate2(0, script.contains("center"));
     }
 
