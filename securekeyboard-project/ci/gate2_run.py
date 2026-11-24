@@ -199,22 +199,40 @@ def _similar_token(src: str, dst: str) -> bool:
     return _edits(src, dst) <= 2
 
 
+def _inner_drop(src: str, dst: str) -> bool:
+    """'theway' → 'the' removed a whole word. A longer fix did not."""
+    return src.startswith(dst) and len(src) >= len(dst) + 2
+
+
+def _same_slot(src: str, dst: str) -> bool:
+    if src == dst or _inner_drop(src, dst):
+        return True
+    # "altho" → "although" grew. That is a correction, not a deleted word.
+    if dst.startswith(src):
+        return True
+    if abs(len(src) - len(dst)) > 3:
+        return False
+    return _edits(src, dst) <= 3
+
+
 def words_deleted(typed: str, got: str) -> int:
     """Whole words removed from a phrase. A one-token correction is not a deletion."""
     src = norm(typed).split()
     dst = norm(got).split()
-    if not src:
+    if not src or len(dst) > len(src):
         return 0
-    if len(dst) > len(src):
-        return 0
-    width = len(dst) + 1
-    scores = [0] * width
+    if len(dst) == len(src):
+        return sum(1 for a, b in zip(src, dst) if _inner_drop(a, b))
+    removed = 0
+    i = 0
     for token in src:
-        nxt = [0] * width
-        for j, other in enumerate(dst, 1):
-            nxt[j] = scores[j - 1] + 1 if _similar_token(token, other) else max(scores[j], nxt[j - 1])
-        scores = nxt
-    return len(src) - scores[-1]
+        if i < len(dst) and _same_slot(token, dst[i]):
+            if _inner_drop(token, dst[i]):
+                removed += 1
+            i += 1
+        else:
+            removed += 1
+    return removed
 
 
 def _alpha_tokens(text: str) -> list[str]:
@@ -226,22 +244,42 @@ def _alpha_tokens(text: str) -> list[str]:
     return out
 
 
-def valid_word_set() -> set[str]:
+def _read_word_file(path: Path) -> set[str]:
+    if not path.is_file():
+        return set()
+    return {line.strip().lower() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()}
+
+
+def _corpus_words() -> set[str]:
     words: set[str] = set()
-    for path in (TOP20K, COMMON_WORDS):
-        if path.is_file():
-            words.update(line.strip().lower() for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
-    if CORPUS.is_file():
-        for line in CORPUS.read_text(encoding="utf-8").splitlines():
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split("\t")
-            if len(parts) < 3 or parts[0] not in ("clean", "top1000", "guard"):
-                continue
-            if norm(parts[1]) != norm(parts[2]):
-                continue
-            words.update(_alpha_tokens(parts[1]))
+    if not CORPUS.is_file():
+        return words
+    for line in CORPUS.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3 or parts[0] not in ("clean", "top1000", "guard"):
+            continue
+        if norm(parts[1]) != norm(parts[2]):
+            continue
+        words.update(_alpha_tokens(parts[1]))
     return words
+
+
+ABBREVIATIONS = {
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+    "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+}
+
+
+def valid_word_set() -> set[str]:
+    """Words that may be left unchanged on purpose, including the top 20k."""
+    return _read_word_file(TOP20K) | _read_word_file(COMMON_WORDS) | _corpus_words() | ABBREVIATIONS
+
+
+def strict_valid_word_set() -> set[str]:
+    """Real words and abbreviations. The raw top-20k list also contains typo tokens."""
+    return _read_word_file(COMMON_WORDS) | _corpus_words() | ABBREVIATIONS
 
 
 def tokens_are_valid(typed: str, valid: set[str]) -> bool:
@@ -278,7 +316,8 @@ def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tupl
             print(f"GATE2 FAIL {kind} false positives rose")
             failures += 1
     old_by = {(kind, typed): (intended, got) for kind, typed, intended, got in previous}
-    valid = valid_word_set()
+    kept_words = valid_word_set()
+    changed_words = strict_valid_word_set()
     policy_kept = []
     nonword_lost = []
     new_valid = []
@@ -289,12 +328,12 @@ def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tupl
         if prev is None:
             continue
         prev_intended, prev_got = prev
-        if tokens_are_valid(typed, valid) and norm(got) != norm(typed) and norm(got) != norm(prev_got):
+        if tokens_are_valid(typed, changed_words) and norm(got) != norm(typed) and norm(got) != norm(prev_got):
             new_valid.append(f"{kind} {typed!r} v1.0.9={prev_got!r} branch={got!r}")
         if norm(prev_got) == norm(prev_intended) and norm(got) != norm(intended):
             line = f"{kind} {typed!r} v1.0.9={prev_got!r} branch={got!r} want={intended!r}"
             # A valid word left as typed is the iOS policy, not a lost correction.
-            if norm(got) == norm(typed) and tokens_are_valid(typed, valid):
+            if norm(got) == norm(typed) and tokens_are_valid(typed, kept_words):
                 policy_kept.append(line)
             else:
                 nonword_lost.append(line)

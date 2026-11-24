@@ -389,14 +389,16 @@ class ProximityAutocorrectTest {
         val words = ProximityAutocorrect.ListWords(listOf(
             w("person", 220), w("parson", 60), w("architect", 200),
             w("par", 180), w("japan", 230), w("alan", 70), w("tome", 140),
-            w("buoyancy", 160),
+            w("buoyancy", 160), w("these", 210), w("week", 200), w("we", 240),
         ))
         assertEquals("person", ProximityAutocorrect.commonOneEdit("prrson", words))
         assertEquals("architect", ProximityAutocorrect.commonOneEdit("archictect", words))
         assertEquals("buoyancy", ProximityAutocorrect.commonOneEdit("bouyancy", words))
         assertNull(ProximityAutocorrect.commonOneEdit("apr", words))
         assertNull(ProximityAutocorrect.commonOneEdit("tome", words))
-        assertNull(ProximityAutocorrect.commonOneEdit("jalan", words))
+        assertEquals("japan", ProximityAutocorrect.commonOneEdit("jalan", words))
+        assertEquals("these", ProximityAutocorrect.commonOneEdit("yhese", words))
+        assertEquals("week", ProximityAutocorrect.commonOneEdit("wek", words))
         assertNull(ProximityAutocorrect.commonOneEdit("usa", words))
     }
 

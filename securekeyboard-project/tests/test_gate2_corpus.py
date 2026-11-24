@@ -51,3 +51,5 @@ class Gate2CorpusTest(unittest.TestCase):
         self.assertEqual(words_deleted("prrson", "person"), 0)
         self.assertEqual(words_deleted("iamgoing", "i am going"), 0)
         self.assertEqual(words_deleted("the way and the story", "the way and the story"), 0)
+        self.assertEqual(words_deleted("altho", "although"), 0)
+        self.assertEqual(words_deleted("definit", "definitely"), 0)

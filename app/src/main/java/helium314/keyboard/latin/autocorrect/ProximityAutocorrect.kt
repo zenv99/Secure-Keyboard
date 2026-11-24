@@ -466,11 +466,12 @@ object ProximityAutocorrect {
     fun commonOneEdit(letters: String, words: WordSource): String? {
         if (letters.length !in 2..18) return null
         if (SlangWords.isSlang(letters) || EnglishVariants.isVariant(letters)) return null
-        // A real word, a common word, or an abbreviation is not a typo.
-        // "apr" stays "apr". "id" is left to the apostrophe path.
-        if (Abbreviations.isAbbreviation(letters) || FrequentWords.contains(letters)) return null
+        // An abbreviation is not a typo. "apr" stays "apr".
+        if (Abbreviations.isAbbreviation(letters)) return null
         val self = words.exact(letters)
         if (self != null && self.first.equals(letters, ignoreCase = true)) return null
+        // A common word is not rearranged. Other one-letter edits still apply.
+        val skipTranspose = FrequentWords.contains(letters)
         var bestWord: String? = null
         var bestProb = 0
         fun consider(candidate: String, minimum: Int) {
@@ -480,14 +481,16 @@ object ProximityAutocorrect {
             bestProb = hit.second
             bestWord = hit.first
         }
-        val chars = letters.toCharArray()
-        for (i in 0 until chars.size - 1) {
-            val saved = chars[i]
-            chars[i] = chars[i + 1]
-            chars[i + 1] = saved
-            consider(String(chars), 80)
-            chars[i + 1] = chars[i]
-            chars[i] = saved
+        if (!skipTranspose) {
+            val chars = letters.toCharArray()
+            for (i in 0 until chars.size - 1) {
+                val saved = chars[i]
+                chars[i] = chars[i + 1]
+                chars[i + 1] = saved
+                consider(String(chars), 80)
+                chars[i + 1] = chars[i]
+                chars[i] = saved
+            }
         }
         for (i in letters.indices) {
             // Only a doubled letter is removed. Dropping any letter turns "usa" into "us".
@@ -504,35 +507,37 @@ object ProximityAutocorrect {
                 consider(letters.substring(0, i) + ch + letters.substring(i), if (doubling) 80 else 170)
             }
         }
-        // A non-word may lose any one letter, or change any one letter, when that
-        // word is frequent and clearly ahead of the other one-edit words.
-        // A longer token still is not rewritten onto a neighbouring key unless the
-        // typed form itself has a doubled letter ("prrson" → "person").
-        val doubled = letters.zipWithNext().any { it.first == it.second }
+        // A non-word may lose one letter or change one letter when that word is
+        // common and ahead of the other one-edit words. A two-letter stub ("we"
+        // from "wek") is not a correction. A same-length word beats a shorter one.
         val alts = ArrayList<Pair<String, Int>>()
         fun alt(candidate: String, minimum: Int) {
-            if (candidate == letters || candidate.length !in 2..18) return
+            if (candidate == letters || candidate.length !in 3..18) return
+            if (candidate.length + 1 < letters.length) return
             val hit = words.exact(candidate) ?: return
             if (hit.second < minimum) return
             if (hit.first.equals(letters, ignoreCase = true)) return
             alts.add(hit.first to hit.second)
         }
         for (i in letters.indices) {
-            alt(letters.removeRange(i, i + 1), 160)
+            alt(letters.removeRange(i, i + 1), 80)
         }
         for (i in letters.indices) {
             for (ch in 'a'..'z') {
                 if (ch == letters[i]) continue
-                val adjacent = KeyGeometry.qwertyDistance(letters[i], ch) <= KeyGeometry.ADJACENT
-                if (letters.length >= 5 && adjacent && !doubled) continue
-                alt(letters.substring(0, i) + ch + letters.substring(i + 1), 160)
+                alt(letters.substring(0, i) + ch + letters.substring(i + 1), 80)
             }
         }
         if (alts.isNotEmpty()) {
             alts.sortByDescending { it.second }
             val top = alts[0]
             val second = alts.firstOrNull { !it.first.equals(top.first, ignoreCase = true) }?.second ?: 0
-            if (top.second >= second + 40 && top.second > bestProb) {
+            val shorterThanTyped = AutocorrectPolicy.lettersOf(top.first).length < letters.length
+            val keptLonger = bestWord != null &&
+                AutocorrectPolicy.lettersOf(bestWord!!).length >= letters.length &&
+                shorterThanTyped &&
+                top.second < bestProb + 80
+            if (!keptLonger && top.second >= second + 15 && top.second > bestProb) {
                 bestWord = top.first
                 bestProb = top.second
             }
