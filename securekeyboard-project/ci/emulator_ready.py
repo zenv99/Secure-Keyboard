@@ -133,17 +133,26 @@ def focus_is(package: str) -> bool:
 
 
 def select_ime(package: str) -> str:
-    listing = sh("ime list -s")
+    # A just-installed keyboard is not enabled, so `ime list -s` hides it.
+    # `-a` includes it. The package manager can take a moment to register the service.
+    chosen = ""
+    listing = ""
+    for _ in range(20):
+        listing = sh("ime list -a -s")
+        for line in listing.splitlines():
+            line = line.strip()
+            if line.startswith(package + "/"):
+                chosen = line
+                break
+        if chosen:
+            break
+        time.sleep(1)
     print("IME_LIST")
     print(listing.strip())
-    chosen = ""
-    for line in listing.splitlines():
-        line = line.strip()
-        if line.startswith(package + "/"):
-            chosen = line
-            break
     if not chosen:
-        raise SystemExit(f"IME id for {package} is not in ime list -s")
+        print(sh(f"pm path {package}"))
+        print(sh(f"dumpsys package {package} | grep -E 'LatinIME|enabled=' | head -30"))
+        raise SystemExit(f"IME id for {package} is not in ime list -a -s")
     sh("ime disable com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME || true")
     sh(
         "ime disable com.google.android.tts/com.google.android.apps.speech.tts.googletts.settings.asr.voiceime.VoiceInputMethodService || true"
