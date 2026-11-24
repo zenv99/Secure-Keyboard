@@ -488,20 +488,6 @@ object ProximityAutocorrect {
                 consider(letters.substring(0, i) + ch + letters.substring(i), if (doubling) 80 else 170)
             }
         }
-        // A longer token that differs by one neighbouring key is often a name
-        // ("jalan" sits next to "japan"). Only short slips are rewritten.
-        if (letters.length <= 4) {
-            for (i in letters.indices) {
-                val orig = chars[i]
-                for (ch in 'a'..'z') {
-                    if (ch == orig) continue
-                    if (KeyGeometry.qwertyDistance(orig, ch) > KeyGeometry.ADJACENT) continue
-                    chars[i] = ch
-                    consider(String(chars), 100)
-                    chars[i] = orig
-                }
-            }
-        }
         return bestWord
     }
 
