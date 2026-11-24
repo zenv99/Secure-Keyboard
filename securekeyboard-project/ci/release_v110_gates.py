@@ -630,8 +630,24 @@ def wait_for_word_count(count: int, timeout: float) -> str:
     return last
 
 
+def clear_user_history() -> None:
+    """Drop words the thinking probe just taught, then put the keyboard back.
+
+    Two hundred commits of "thinking" otherwise become the suggestion for "tv".
+    """
+    sh(f"am force-stop {PKG}")
+    for base in (
+        f"/data/data/{PKG}/files",
+        f"/data/user/0/{PKG}/files",
+        f"/data/user_de/0/{PKG}/files",
+    ):
+        sh(f"rm -f {base}/UserHistoryDictionary* {base}/UserHistoryDictionary.*")
+    bind_keyboard()
+
+
 def common_words_stay(failures: list[str], label: str) -> None:
     """Words typed on their own key centers. The keyboard counts the commits itself."""
+    clear_user_history()
     words = common_word_list()
     changed: list[str] = []
     trials = 0
@@ -665,6 +681,15 @@ def _noise_line(log: str, label: str) -> tuple[int, int, str] | None:
 
 
 def _run_noise(script: str, label: str, timeout: float) -> tuple[int, int, str] | None:
+    result = _run_noise_once(script, label, timeout)
+    if result is None:
+        print(f"NOISE retry label={label}")
+        bind_keyboard()
+        result = _run_noise_once(script, label, timeout)
+    return result
+
+
+def _run_noise_once(script: str, label: str, timeout: float) -> tuple[int, int, str] | None:
     # Killing the host on every chunk eventually leaves the keyboard unbound.
     # The activity is singleTask, so a new start updates the probe word in place.
     sh("logcat -c")
@@ -713,6 +738,7 @@ def noisy_words_stay(failures: list[str], label: str) -> tuple[int, int, int]:
         thinking_replaced = thinking[1]
         if thinking[1] != 0:
             failures.append(f"noisy thinking changed at {label}: {thinking[1]}/{thinking[0]} {thinking[2]}")
+    clear_user_history()
     words = common_word_list()
     trials = 0
     replaced = 0

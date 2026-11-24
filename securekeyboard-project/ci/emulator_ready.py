@@ -227,6 +227,7 @@ def wait_for_keyboard(host_package: str, seconds: float = 40, relaunch: str | No
     """
     point: tuple[int, int] | None = None
     last_launch = time.time()
+    shown_since = 0.0
     deadline = time.time() + seconds
     while time.time() < deadline:
         lines = focus_lines()
@@ -241,6 +242,21 @@ def wait_for_keyboard(host_package: str, seconds: float = 40, relaunch: str | No
         if input_method_ready(report) and not _anr_focus(blob):
             if host_package in blob or host_package in report or "EditText" in report:
                 return True
+        # The v1.0.9 measurement build does not dump key rectangles. Once the
+        # host is focused and the IME has stayed shown, the probe can start.
+        if (
+            "mInputShown=true" in report
+            and host_package in blob
+            and not _anr_focus(blob)
+            and ("EditText" in report or "mServedView" in report)
+        ):
+            if shown_since == 0.0:
+                shown_since = time.time()
+            elif time.time() - shown_since >= 3:
+                print("LAYOUT shown=true no-key-dump accepting host")
+                return True
+        else:
+            shown_since = 0.0
         if "mInputShown=true" not in report:
             print(f"IME_WAIT {input_method_status(report)}")
             if relaunch and host_package not in blob and time.time() - last_launch > 6:
