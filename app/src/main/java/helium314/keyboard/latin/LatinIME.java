@@ -1557,13 +1557,16 @@ public class LatinIME extends InputMethodService implements
     private void startGate2(final int attempt, final boolean centerOnly) {
         final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
         final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
-        if (keyboard == null || view == null || view.getWidth() <= 0 || keyboard.getKey('a') == null) {
+        // An empty sentence field opens shifted, so the letter keys are 'A' rather than 'a'.
+        final boolean letters = keyboard != null && (keyboard.getKey('a') != null || keyboard.getKey('A') != null);
+        if (keyboard == null || view == null || view.getWidth() <= 0 || !letters) {
             if (attempt == 0 || attempt % 10 == 0) {
                 android.util.Log.i("SecureKeyboard.Gate2", "keyboard wait attempt=" + attempt
                         + " keyboard=" + (keyboard != null)
                         + " view=" + (view != null)
                         + " width=" + (view == null ? -1 : view.getWidth())
-                        + " keyA=" + (keyboard != null && keyboard.getKey('a') != null));
+                        + " keyA=" + (keyboard != null && keyboard.getKey('a') != null)
+                        + " keyShiftA=" + (keyboard != null && keyboard.getKey('A') != null));
             }
             // 200ms * 200 = 40s. The view is often still at width 0 when the probe is armed.
             if (attempt < 200) {
