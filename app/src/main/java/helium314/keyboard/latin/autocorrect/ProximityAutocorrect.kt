@@ -503,17 +503,12 @@ object ProximityAutocorrect {
         return bestWord
     }
 
-    /** A single capital in the middle of a sentence is a name, not a typo to rewrite. */
-    private fun midSentenceName(typed: String): Boolean {
-        val letters = typed.filter { it.isLetter() }
-        if (letters.length < 2 || !letters[0].isUpperCase() || letters.all { it.isUpperCase() }) return false
-        return true
-    }
-
     /**
      * A native suggestion that must not replace what was typed: a short run-on,
-     * a personal name gaining a last letter, or a substitution on a distant key.
-     * [typed] is only treated as a mid-sentence name when [previous] is a word.
+     * a personal name gaining a last letter, or a neighbouring-key change of a
+     * longer token. A distant letter ("hullo" → "hello") still stands.
+     * A capital in the middle of a sentence is handled by the caller when the
+     * previous word is known; a capitalized typo such as "Hullo" still corrects.
      */
     @JvmStatic
     @JvmOverloads
@@ -532,15 +527,20 @@ object ProximityAutocorrect {
         if (typedLetters.length >= 8 && commitLetters.length == typedLetters.length + 1
             && commitLetters.startsWith(typedLetters)
         ) return true
-        val preceded = previous != null && previous.any { it.isLetter() }
-        if (preceded && midSentenceName(typed) && typedLetters != commitLetters) return true
+        if (previous != null && previous.any { it.isLetter() }) {
+            val letters = typed.filter { it.isLetter() }
+            val capitalized = letters.length >= 2 && letters[0].isUpperCase() && !letters.all { it.isUpperCase() }
+            // A capital token after another word is not split and does not grow a letter.
+            // A one-letter typo such as "Hullo" still becomes "hello".
+            if (capitalized && (commit.any { it == ' ' } || commitLetters.length != typedLetters.length)) return true
+        }
         if (typedLetters.length == commitLetters.length) {
             val diffs = typedLetters.indices.filter { typedLetters[it] != commitLetters[it] }
-            if (diffs.size == 1) {
+            if (diffs.size == 1 && typedLetters.length >= 5) {
                 val distance = KeyGeometry.qwertyDistance(typedLetters[diffs[0]], commitLetters[diffs[0]])
-                // A far key is never a one-letter slip. A longer word next to a common
-                // word ("jalan" / "japan") is left alone as well.
-                if (distance > KeyGeometry.ADJACENT || typedLetters.length >= 5) return true
+                // A neighbouring key on a longer token is how a name becomes a common word.
+                // A distant letter ("hullo" → "hello") is still the native suggestion.
+                if (distance <= KeyGeometry.ADJACENT) return true
             }
         }
         return false
