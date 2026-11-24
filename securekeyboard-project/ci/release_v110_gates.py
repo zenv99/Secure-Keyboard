@@ -277,13 +277,28 @@ def record_anr(dialog_text: str = "") -> None:
         raise SystemExit(f"ANR in Secure Keyboard ({process or 'see trace'}). Not dismissing it.")
 
 
+_ANR_NOTED = False
+
+
 def dismiss_blockers() -> None:
-    """Close an ANR dialog. Wait leaves Pixel Launcher hung and holding focus."""
-    xml = sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml 2>/dev/null")
-    if "isn't responding" not in xml and "Close app" not in xml:
+    """Close an ANR dialog. Wait leaves Pixel Launcher hung and holding focus.
+
+    The focus line can stay on the launcher while the dialog is showing, so the
+    dialog is detected from the UI dump. The trace is recorded once; repeating
+    it restarts adb and fills the log while the dialog stays up.
+    """
+    global _ANR_NOTED
+    from emulator_ready import _anr_focus, current_focus, dismiss_anr
+    focus = current_focus()
+    if "app.securekeyboard.tapbench" in focus and not _anr_focus(focus):
         return
-    record_anr(xml)
-    from emulator_ready import dismiss_anr
+    if not _ANR_NOTED and (_anr_focus(focus) or "launcher" in focus.lower()):
+        xml = sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml 2>/dev/null")
+        if "isn't responding" in xml or "Close app" in xml:
+            record_anr(xml)
+            _ANR_NOTED = True
+            dismiss_anr(xml)
+            return
     dismiss_anr()
 
 
@@ -303,6 +318,7 @@ def load_layout() -> bool:
         focus_field()
         if not focus_is("app.securekeyboard.tapbench"):
             dismiss_blockers()
+            launch("plain", "")
             focus_field()
         deadline = time.time() + 12
         report = ""

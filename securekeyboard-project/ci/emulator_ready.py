@@ -48,28 +48,61 @@ def _anr_focus(focus: str | None = None) -> bool:
     return "isn't responding" in text or "application not responding" in text
 
 
-def dismiss_anr() -> bool:
-    """Tap Close app. Wait is never used: it leaves the hung app in front.
+def focused_package(focus: str) -> str:
+    match = re.search(r"\bu\d+\s+(\S+)", focus)
+    if not match:
+        return ""
+    return match.group(1).split("/")[0]
 
-    The UI dump runs only when that dialog already has window focus. Dumping
-    on every poll hides the keyboard the test is trying to open.
+
+def _close_bounds(xml: str) -> tuple[int, int, int, int] | None:
+    patterns = (
+        r'text="Close app"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="Close app"',
+        r'content-desc="Close app"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*content-desc="Close app"',
+    )
+    for pattern in patterns:
+        match = re.search(pattern, xml)
+        if match:
+            return tuple(int(match.group(i)) for i in range(1, 5))  # type: ignore[return-value]
+    return None
+
+
+def dismiss_anr(xml: str | None = None) -> bool:
+    """Tap Close app, then stop a launcher that is still holding the screen.
+
+    The dialog does not always become mCurrentFocus. On this emulator the focus
+    line stays on NexusLauncherActivity while the dialog is up, and Wait leaves
+    that process hung in front of the test. A dump runs only when focus is the
+    launcher or the dialog, so a visible keyboard is left alone.
     """
-    if not _anr_focus():
-        return False
-    xml = _dump_ui()
-    if "isn't responding" not in xml and "Close app" not in xml:
+    focus = current_focus()
+    if xml is None:
+        if "app.securekeyboard.tapbench" in focus and not _anr_focus(focus):
+            return False
+        if not _anr_focus(focus) and "launcher" not in focus.lower():
+            return False
+        xml = _dump_ui()
+    bounds = _close_bounds(xml)
+    package = focused_package(focus)
+    if bounds is None:
+        if "isn't responding" in xml and "launcher" in package:
+            print("ANR dialog has no Close app button")
+            print(f"FORCE_STOP {package}")
+            sh(f"am force-stop {package}")
+            time.sleep(0.8)
+            return True
         return False
     print("ANR dialog is showing")
-    match = re.search(r'text="Close app"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
-    if not match:
-        match = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="Close app"', xml)
-    if not match:
-        print("ANR dialog has no Close app button")
-        return False
-    left, top, right, bottom = (int(match.group(i)) for i in range(1, 5))
+    left, top, right, bottom = bounds
     sh(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
-    time.sleep(1.0)
+    time.sleep(0.8)
     print("DISMISS Close app")
+    if "launcher" in package:
+        print(f"FORCE_STOP {package}")
+        sh(f"am force-stop {package}")
+        time.sleep(0.8)
     return True
 
 
@@ -175,7 +208,7 @@ def dump_keyboard_failure() -> None:
     print("\n".join(rows[-80:]))
 
 
-def wait_for_keyboard(host_package: str, seconds: float = 40) -> bool:
+def wait_for_keyboard(host_package: str, seconds: float = 40, relaunch: str | None = None) -> bool:
     """Wait until the test host has focus and the IME layout is on screen.
 
     mCurrentFocus is the host activity, never the keyboard package. An ANR
@@ -187,12 +220,12 @@ def wait_for_keyboard(host_package: str, seconds: float = 40) -> bool:
     while time.time() < deadline:
         focus = current_focus()
         print(f"FOCUS {focus}")
-        if _anr_focus(focus):
-            dismiss_anr()
+        if host_package not in focus or _anr_focus(focus):
+            closed = dismiss_anr()
             point = None
-            time.sleep(1)
-            continue
-        if host_package not in focus:
+            if relaunch and (closed or "launcher" in focus.lower()):
+                sh(relaunch)
+                print("RELAUNCH host")
             time.sleep(1)
             continue
         report = input_method_report()
