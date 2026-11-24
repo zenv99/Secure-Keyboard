@@ -55,6 +55,15 @@ object ProximityAutocorrect {
         fun pairScore(left: String, right: String): Int = 0
     }
 
+    /** Dictionary lookups for a one-edit repair. The scan itself is not used. */
+    class ExactWords(private val lookup: (String) -> Pair<String, Int>?) : WordSource {
+        override val size: Int = 0
+        override fun word(index: Int): String = ""
+        override fun probability(index: Int): Int = 0
+        override fun indexesNear(first: Char, distance: (Char, Char) -> Float): IntArray = IntArray(0)
+        override fun exact(letters: String): Pair<String, Int>? = lookup(letters)
+    }
+
     class ListWords(private val items: List<VocabWord>) : WordSource {
         private val exactMap: Map<String, Pair<String, Int>> = buildMap {
             for (item in items) {
@@ -195,6 +204,7 @@ object ProximityAutocorrect {
         centreOf: ((Char) -> FloatArray?)? = null,
     ): String? {
         if (kept || SlangWords.isSlang(typed) || AutocorrectPolicy.isLiteralToken(typed) || isMixedCase(typed)) return null
+        if (EnglishVariants.isVariant(typed)) return null
         if (AutocorrectPolicy.lettersOf(typed) in DO_NOT_SPLIT) return null
         val typedLetters = AutocorrectPolicy.lettersOf(typed)
         // A lone "i" is the pronoun. Mixed forms such as "iPhone" already returned above.
@@ -275,8 +285,9 @@ object ProximityAutocorrect {
             if (traced.size < 5) traced.add("$candidateLetters:e$edits:p$probability:r${"%.2f".format(raw)}")
             var score = rankEdits * 1000f - probability + raw * 40f
             // Keeping the typed first letter beats a neighbour-key change of that letter ("on" over "I'm").
-            if (candidateLetters[0] != typedLetters[0]) score += 500f
-            if (isTransposition(typedLetters, candidateLetters)) score -= 400f
+            val transposed = isTransposition(typedLetters, candidateLetters)
+            if (candidateLetters[0] != typedLetters[0] && !transposed) score += 500f
+            if (transposed) score -= 400f
             // A letter far from the key that was tapped cannot outrank a neighbour of that key.
             // "sejd" is next to "send". "used" starts on a distant key.
             if (typedLetters.isNotEmpty() && candidateLetters.isNotEmpty()
@@ -346,6 +357,9 @@ object ProximityAutocorrect {
     fun firstLetterNear(typedLetters: String, candidateLetters: String): Boolean {
         if (typedLetters.isEmpty() || candidateLetters.isEmpty()) return false
         if (typedLetters[0] == candidateLetters[0]) return true
+        // "htis" → "this", "omre" → "more". One adjacent swap is one edit even
+        // when the first letter is the one that moved.
+        if (isTransposition(typedLetters, candidateLetters)) return true
         return KeyGeometry.qwertyDistance(typedLetters[0], candidateLetters[0]) <= KeyGeometry.ADJACENT
     }
 
@@ -431,6 +445,107 @@ object ProximityAutocorrect {
         return swaps == 1
     }
 
+    /**
+     * One dictionary edit that should be committed when the native suggestion left the
+     * typo unchanged: an adjacent transposition (including a swapped first letter),
+     * a doubled letter, a single missing letter, or one neighbouring-key substitution.
+     * Far substitutions are not candidates, so a personal name is not rewritten.
+     */
+    @JvmStatic
+    fun commonOneEdit(letters: String, words: WordSource): String? {
+        if (letters.length !in 2..18) return null
+        if (EnglishVariants.isVariant(letters)) return null
+        var bestWord: String? = null
+        var bestProb = 0
+        fun consider(candidate: String, minimum: Int) {
+            if (candidate == letters || candidate.length !in 2..18) return
+            val hit = words.exact(candidate) ?: return
+            if (hit.second < minimum || hit.second <= bestProb) return
+            bestProb = hit.second
+            bestWord = hit.first
+        }
+        val chars = letters.toCharArray()
+        for (i in 0 until chars.size - 1) {
+            val saved = chars[i]
+            chars[i] = chars[i + 1]
+            chars[i + 1] = saved
+            consider(String(chars), 80)
+            chars[i + 1] = chars[i]
+            chars[i] = saved
+        }
+        for (i in letters.indices) {
+            val repeated = (i > 0 && letters[i] == letters[i - 1]) || (i + 1 < letters.length && letters[i] == letters[i + 1])
+            consider(letters.removeRange(i, i + 1), if (repeated) 80 else 140)
+        }
+        for (i in 0..letters.length) {
+            for (ch in 'a'..'z') {
+                val doubling = (i > 0 && letters[i - 1] == ch) || (i < letters.length && letters[i] == ch)
+                // A long token does not grow a new last letter. That is how a name becomes a
+                // different dictionary word. Doubling a letter ("bok" → "book") still counts.
+                if (!doubling && (letters.length > 6 || (letters.length >= 8 && i == letters.length))) continue
+                consider(letters.substring(0, i) + ch + letters.substring(i), if (doubling) 80 else 170)
+            }
+        }
+        // A longer token that differs by one neighbouring key is often a name
+        // ("jalan" sits next to "japan"). Only short slips are rewritten.
+        if (letters.length <= 4) {
+            for (i in letters.indices) {
+                val orig = chars[i]
+                for (ch in 'a'..'z') {
+                    if (ch == orig) continue
+                    if (KeyGeometry.qwertyDistance(orig, ch) > KeyGeometry.ADJACENT) continue
+                    chars[i] = ch
+                    consider(String(chars), 100)
+                    chars[i] = orig
+                }
+            }
+        }
+        return bestWord
+    }
+
+    /** A single capital in the middle of a sentence is a name, not a typo to rewrite. */
+    private fun midSentenceName(typed: String): Boolean {
+        val letters = typed.filter { it.isLetter() }
+        if (letters.length < 2 || !letters[0].isUpperCase() || letters.all { it.isUpperCase() }) return false
+        return true
+    }
+
+    /**
+     * A native suggestion that must not replace what was typed: a short run-on,
+     * a personal name gaining a last letter, or a substitution on a distant key.
+     * [typed] is only treated as a mid-sentence name when [previous] is a word.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun blocksCommit(typed: String, commit: String, previous: String? = null): Boolean {
+        if (typed.equals(commit, ignoreCase = true)) return false
+        val typedLetters = AutocorrectPolicy.lettersOf(typed)
+        val commitLetters = AutocorrectPolicy.lettersOf(commit)
+        if (typedLetters.isEmpty() || commitLetters.isEmpty()) return false
+        if (commit.any { it == ' ' }) {
+            if (typedLetters.length < 6) return true
+            val first = commit.substringBefore(' ')
+            if (first.length == 1 && typedLetters.length >= 2 && typedLetters[0] == typedLetters[1]
+                && first.equals(typedLetters[0].toString(), ignoreCase = true)
+            ) return true
+        }
+        if (typedLetters.length >= 8 && commitLetters.length == typedLetters.length + 1
+            && commitLetters.startsWith(typedLetters)
+        ) return true
+        val preceded = previous != null && previous.any { it.isLetter() }
+        if (preceded && midSentenceName(typed) && typedLetters != commitLetters) return true
+        if (typedLetters.length == commitLetters.length) {
+            val diffs = typedLetters.indices.filter { typedLetters[it] != commitLetters[it] }
+            if (diffs.size == 1) {
+                val distance = KeyGeometry.qwertyDistance(typedLetters[diffs[0]], commitLetters[diffs[0]])
+                // A far key is never a one-letter slip. A longer word next to a common
+                // word ("jalan" / "japan") is left alone as well.
+                if (distance > KeyGeometry.ADJACENT || typedLetters.length >= 5) return true
+            }
+        }
+        return false
+    }
+
     private fun oneKey(a: Char, b: Char, distance: (Char, Char) -> Float): Boolean {
         val d = distance(a, b)
         if (d <= KeyGeometry.ADJACENT) return true
@@ -477,8 +592,8 @@ object ProximityAutocorrect {
         if (left.length !in 2..16 || right.length !in 1..4) return null
         if (AutocorrectPolicy.isLiteralToken(previous) || AutocorrectPolicy.isLiteralToken(fragment)) return null
         val leftKnown = isExactVocabularyWord(previous, words, distance)
-        val rightKnown = right.length >= 2 && isExactVocabularyWord(fragment, words, distance)
-        if (leftKnown && rightKnown) return null
+        // A real word is not eaten to build a longer one. "way" stays in "the way and".
+        if (leftKnown) return null
         var best: String? = null
         var bestRaw = INF
         // Only letters that sit beside the space bar. A wider set was joining real words.
@@ -524,7 +639,14 @@ object ProximityAutocorrect {
         if (letters.length !in 4..24) return null
         if (AutocorrectPolicy.isLiteralToken(typed)) return null
         if (isExactVocabularyWord(typed, words, distance)) return null
+        if (EnglishVariants.isVariant(typed)) return null
         if (letters in DO_NOT_SPLIT) return null
+        // "aaccessories" is a doubled first letter, not the word "a" plus a noun.
+        if (letters.length >= 2 && letters[0] == letters[1]) {
+            val shorter = letters.substring(1)
+            val hit = words.exact(shorter)
+            if (hit != null && hit.second >= 100) return null
+        }
         exactThree(letters, words)?.let { return it }
         var best = bestSplit(letters, words)
         val fuzzyBoth = fuzzyBothSides(letters, words, distance)
@@ -754,7 +876,8 @@ object ProximityAutocorrect {
                     "a" -> "a" to 180
                     else -> words.exact(slice) ?: continue
                 }
-                if (slice != "i" && slice != "a" && entry.second < 40) continue
+                // Each piece of a run-on has to be common. A rare fragment is not a word boundary.
+                if (slice != "i" && slice != "a" && entry.second < 120) continue
                 val wordsSoFar = if (i == 0) 1 else count[i] + 1
                 if (wordsSoFar > 4) continue
                 val bonus = if (leftWord == null) 0 else words.pairScore(leftWord, entry.first)
@@ -769,6 +892,9 @@ object ProximityAutocorrect {
         }
         if (prev[n] < 0 || count[n] < 2) return null
         if (score[n] / count[n] < 70) return null
+        // A token shorter than six letters is one word. "wayan" must not become "way an".
+        // Longer run-ons still need a dictionary bigram, enforced below.
+        if (n < 6) return null
         val parts = ArrayList<String>(count[n])
         var k = n
         while (k > 0) {

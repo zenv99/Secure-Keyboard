@@ -106,6 +106,27 @@ class ProximityAutocorrectTest {
         assertNull(ProximityAutocorrect.correct("the", words))
     }
 
+    @Test fun transpositionAndNames() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("this", 220), w("more", 210), w("united", 160), w("item", 170), w("book", 180),
+            w("way", 200), w("an", 190), w("japan", 180), w("center", 170),
+        ))
+        assertTrue(ProximityAutocorrect.firstLetterNear("htis", "this"))
+        assertEquals("this", ProximityAutocorrect.commonOneEdit("htis", words))
+        assertEquals("more", ProximityAutocorrect.commonOneEdit("omre", words))
+        assertEquals("united", ProximityAutocorrect.commonOneEdit("nuited", words))
+        assertEquals("item", ProximityAutocorrect.commonOneEdit("ietm", words))
+        assertEquals("book", ProximityAutocorrect.commonOneEdit("bok", words))
+        assertNull(ProximityAutocorrect.missingSpace("wayan", words))
+        assertTrue(ProximityAutocorrect.blocksCommit("wayan", "way an"))
+        assertTrue(ProximityAutocorrect.blocksCommit("jalan", "japan"))
+        assertTrue(ProximityAutocorrect.blocksCommit("siddharth", "siddhartha"))
+        assertFalse(ProximityAutocorrect.blocksCommit("htis", "this"))
+        assertTrue(EnglishVariants.isVariant("centre"))
+        assertTrue(EnglishVariants.isVariant("colour"))
+        assertTrue(EnglishVariants.isVariant("realise"))
+    }
+
     @Test fun zenTyposAndSlang() {
         val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
             w("morning", 200), w("babe", 180), w("types", 180), w("like", 200),

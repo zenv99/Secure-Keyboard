@@ -736,14 +736,30 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
     override fun autocorrectTypedWord(typed: String): String? {
         if (typed == "i") return "I"
-        // The exact-word probe types hundreds of dictionary words on the UI thread.
-        // The candidate scan is what makes that probe miss its deadline. A word that
-        // is already spelled correctly never reaches this scan.
-        if (helium314.keyboard.latin.LatinIME.sFastProbe) return null
         val illContraction = typed.equals("ill", ignoreCase = true)
         if (typed.length < 2 || (!illContraction && (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase())))
             || mustKeepTypedWord(typed) || AutocorrectPolicy.isLiteralToken(typed)) return null
-        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
+        // The exact-word probe types hundreds of dictionary words on the UI thread.
+        // The full candidate scan is what makes that probe miss its deadline. A single
+        // transposition or one-letter edit is a few dictionary lookups, so it still runs.
+        val letters = helium314.keyboard.latin.autocorrect.AutocorrectPolicy.lettersOf(typed)
+        val quick = if (letters.length >= 2) {
+            val mainDict = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN)
+            if (mainDict == null) null
+            else helium314.keyboard.latin.autocorrect.ProximityAutocorrect.commonOneEdit(
+                letters,
+                helium314.keyboard.latin.autocorrect.ProximityAutocorrect.ExactWords { probe ->
+                    if (!mainDict.isValidWord(probe)) {
+                        null
+                    } else {
+                        val freq = mainDict.getFrequency(probe)
+                        if (freq < 0) null else probe to freq
+                    }
+                },
+            )
+        } else null
+        if (helium314.keyboard.latin.LatinIME.sFastProbe) return quick
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return quick
         val keyboard = try {
             helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
         } catch (_: Exception) {
@@ -762,7 +778,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                     "result=${fixed ?: "-"} ${helium314.keyboard.latin.autocorrect.ProximityAutocorrect.lastDebug}",
             )
         }
-        return fixed
+        return fixed ?: quick
     }
 
     override fun spaceSlipCorrection(previous: String, fragment: String): String? {
@@ -784,6 +800,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     override fun isValidSpellingWord(word: String): Boolean {
         if (word.isEmpty()) return false
         if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+        if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
         // A word the user taught the keyboard is not a dictionary word in incognito,
         // a password field, or a no-learning field.
         if (!personalizationBlocked()
@@ -838,6 +855,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     override fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false
         if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+        if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
         if (word.lowercase() in BRANDS_KEPT_AS_TYPED) return true
         if (TextReplacements.expand(word) != null) return true
         if (dictionaryContains(Dictionary.TYPE_USER, word)) return true

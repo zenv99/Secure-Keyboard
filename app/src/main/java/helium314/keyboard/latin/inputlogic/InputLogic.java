@@ -2605,6 +2605,26 @@ public final class InputLogic {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
+        // A short run-on, a name that only gained a last letter, or a far-key
+        // substitution is not a correction. An adjacent transposition still stands.
+        if (!learnedChoice && typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)) {
+            String nameContext = null;
+            final CharSequence beforeName = mConnection.getTextBeforeCursor(64, 0);
+            if (beforeName != null) {
+                String prior = beforeName.toString();
+                if (prior.endsWith(typedWord)) prior = prior.substring(0, prior.length() - typedWord.length());
+                int cut = prior.length() - 1;
+                while (cut >= 0 && Character.isWhitespace(prior.charAt(cut))) cut--;
+                final int end = cut + 1;
+                while (cut >= 0 && !Character.isWhitespace(prior.charAt(cut))) cut--;
+                if (end > cut + 1) nameContext = prior.substring(cut + 1, end);
+            }
+            if (helium314.keyboard.latin.autocorrect.ProximityAutocorrect.blocksCommit(
+                    typedWord, stringToCommit, nameContext)) {
+                stringToCommit = typedWord;
+                autoCorrectionOrNull = null;
+            }
+        }
         // The on-device guess runs when native left a non-word unchanged, and a missed
         // space ("iamgoing") replaces a one-word native guess of that non-word.
         // A learned replacement is already the word the user picked. Leave it.
