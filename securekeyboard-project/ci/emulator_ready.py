@@ -148,15 +148,17 @@ def select_ime(package: str) -> str:
     sh(
         "ime disable com.google.android.tts/com.google.android.apps.speech.tts.googletts.settings.asr.voiceime.VoiceInputMethodService || true"
     )
-    sh(f"ime enable '{chosen}'")
-    sh(f"ime set '{chosen}'")
-    sh(f"settings put secure default_input_method '{chosen}'")
-    sh("settings put secure show_ime_with_hard_keyboard 1")
-    current = sh("settings get secure default_input_method").strip()
-    print(f"IME_DEFAULT {current}")
-    if package not in current:
-        raise SystemExit(f"keyboard was not selected: {current}")
-    return chosen
+    for _ in range(3):
+        sh(f"ime enable '{chosen}'")
+        sh(f"ime set '{chosen}'")
+        sh(f"settings put secure default_input_method '{chosen}'")
+        sh("settings put secure show_ime_with_hard_keyboard 1")
+        current = sh("settings get secure default_input_method").strip()
+        print(f"IME_DEFAULT {current}")
+        if package in current:
+            return chosen
+        time.sleep(1)
+    raise SystemExit(f"keyboard was not selected: {current}")
 
 
 def input_method_report() -> str:

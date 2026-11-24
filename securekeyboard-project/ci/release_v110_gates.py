@@ -1707,7 +1707,10 @@ def heli_side_by_side(our_thinking: int, failures: list[str], our_apk: str) -> N
         sh("pm uninstall helium314.keyboard || true")
         restored = subprocess.run(["adb", "install", "-r", our_apk], capture_output=True, text=True)
         print("HELI restore", (restored.stdout or "").strip(), (restored.stderr or "").strip())
-        bind_keyboard()
+        try:
+            bind_keyboard()
+        except SystemExit as exc:
+            print(f"HELI restore keyboard {exc}")
 
 
 def fast_autocorrect(apk: str) -> int:
