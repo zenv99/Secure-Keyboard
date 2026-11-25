@@ -212,14 +212,25 @@ def labels(xml: str) -> str:
     return " | ".join(parts)
 
 
-def wait_for_label(needle: str, seconds: float = 20) -> str:
+def wait_for_label(needle: str, seconds: float = 40) -> str:
+    from emulator_ready import dismiss_anr
     deadline = time.time() + seconds
     last = ""
+    relaunched = 0
     while time.time() < deadline:
+        if dismiss_anr():
+            print("dismissed an ANR that was covering the screen")
+            time.sleep(1)
         last = labels(dump_xml())
         if needle.casefold() in last.casefold():
             print(f"found {needle!r}")
             return last
+        if "isn't responding" in last.casefold() or "Pixel Launcher" in last:
+            dismiss_anr(dump_xml())
+            if relaunched < 3:
+                adb("shell", "am", "start", "-n", HOST)
+                relaunched += 1
+                print(f"reopened the field after an ANR ({relaunched})")
         time.sleep(1)
     raise RuntimeError(f"did not find {needle!r} in {last[:500]}")
 

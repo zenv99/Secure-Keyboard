@@ -252,6 +252,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         voiceLp?.marginEnd = inset
         setPaddingRelative(inset, paddingTop, 0, paddingBottom)
         applyingStripInset = false
+        // Margins changed after this pass. Lay out once more so the icons actually move.
+        post { if (!applyingStripInset) requestLayout() }
     }
 
     /** A connection back to the input method. */
