@@ -17,9 +17,11 @@ import helium314.keyboard.latin.settings.createPrefKeyForBooleanSettings
 object IosKeyboardGeometry {
     const val APPLIED = "ios_keyboard_geometry_applied"
     const val PREVIOUS_PORTRAIT_HEIGHT_DP = 205.6f
-    const val PORTRAIT_HEIGHT_DP = 304.6f
+    const val PORTRAIT_HEIGHT_DP = 223.0f
     const val MAX_HEIGHT_FRACTION = 0.46f
-    const val MIN_HEIGHT_OF_WIDTH = 0.618f
+    /** The floor that used to lift 205.6dp up to 61.8% of the width. */
+    const val PREVIOUS_MIN_HEIGHT_OF_WIDTH = 0.618f
+    const val MIN_HEIGHT_OF_WIDTH = 0.50f
     const val NUMBER_ROW_FACTOR = 1.33f
 
     fun clampedHeightPx(
@@ -28,10 +30,11 @@ object IosKeyboardGeometry {
         widthPx: Int,
         heightPx: Int,
         showsNumberRow: Boolean,
+        minOfWidth: Float,
     ): Float {
         val raw = dimenDp * density * (if (showsNumberRow) NUMBER_ROW_FACTOR else 1f)
         val maxH = MAX_HEIGHT_FRACTION * heightPx
-        val minH = MIN_HEIGHT_OF_WIDTH * widthPx
+        val minH = minOfWidth * widthPx
         return raw.coerceIn(minH, maxH)
     }
 
@@ -42,8 +45,12 @@ object IosKeyboardGeometry {
         heightPx: Int,
         showsNumberRow: Boolean,
     ): Float {
-        val oldH = clampedHeightPx(PREVIOUS_PORTRAIT_HEIGHT_DP, density, widthPx, heightPx, showsNumberRow)
-        val newH = clampedHeightPx(PORTRAIT_HEIGHT_DP, density, widthPx, heightPx, showsNumberRow)
+        val oldH = clampedHeightPx(
+            PREVIOUS_PORTRAIT_HEIGHT_DP, density, widthPx, heightPx, showsNumberRow, PREVIOUS_MIN_HEIGHT_OF_WIDTH,
+        )
+        val newH = clampedHeightPx(
+            PORTRAIT_HEIGHT_DP, density, widthPx, heightPx, showsNumberRow, MIN_HEIGHT_OF_WIDTH,
+        )
         if (newH <= 0f) return storedScale
         return storedScale * oldH / newH
     }

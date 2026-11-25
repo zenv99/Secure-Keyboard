@@ -403,7 +403,8 @@ public class KeyboardView extends View {
                 && !key.hasCustomActionLabel()) {
             bgWidth = (int) (background.getIntrinsicWidth() * mIconScaleFactor);
             bgHeight = (int) (background.getIntrinsicHeight() * mIconScaleFactor);
-            bgX = (keyWidth - bgWidth) / 2;
+            // The enter mark sits on the left of its wide key, beside the period.
+            bgX = key.getCode() == Constants.CODE_ENTER ? 0 : (keyWidth - bgWidth) / 2;
             bgY = (keyHeight - bgHeight) / 2;
         } else {
             final Rect padding = mKeyBackgroundPadding;
@@ -442,8 +443,11 @@ public class KeyboardView extends View {
             // Vertical label text alignment.
             labelBaseline = centerY + labelCharHeight / 2.0f;
 
-            // Horizontal label text alignment
-            if (key.isAlignLabelOffCenter() && mShowsHints) {
+            // The narrow period key keeps its dot against the check, not in the middle of the key.
+            if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
+                paint.setTextAlign(Align.RIGHT);
+                labelX = keyWidth - labelCharWidth * 0.2f;
+            } else if (key.isAlignLabelOffCenter() && mShowsHints) {
                 // The label is placed off center of the key. Currently used only on "phone number" layout
                 // to have letter hints shown nicely. We don't want to align it off center if hints are off.
                 // use a non-negative number to avoid label starting left of the letter for high keyboard scale on holo phone layout
@@ -585,7 +589,8 @@ public class KeyboardView extends View {
             int iconY = key.isAlignIconToBottom()
                 ? keyHeight - iconHeight
                 : (keyHeight - iconHeight) / 2; // Align vertically center.
-            int iconX = (keyWidth - iconWidth) / 2; // Align horizontally center.
+            // Same left edge as the enter background, so the mark stays beside the period.
+            int iconX = key.getCode() == Constants.CODE_ENTER ? 0 : (keyWidth - iconWidth) / 2;
             setKeyIconColor(key, icon, keyboard);
             drawIcon(canvas, icon, iconX, iconY, iconWidth, iconHeight);
         }

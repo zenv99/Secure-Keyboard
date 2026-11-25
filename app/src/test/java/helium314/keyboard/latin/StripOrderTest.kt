@@ -9,6 +9,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.StripStartKey
 import helium314.keyboard.latin.utils.migrateKnownPlusMenu
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.latin.utils.letterRowEdgeInsetPx
 import helium314.keyboard.latin.utils.suggestionStripStartOrder
 import helium314.keyboard.latin.utils.upgradeToolbarPrefs
 import org.junit.runner.RunWith
@@ -20,6 +21,10 @@ import kotlin.test.assertEquals
 class StripOrderTest {
     @Test fun stripStartsWithPlusThenEmoji() {
         assertEquals(listOf(StripStartKey.PLUS, StripStartKey.EMOJI), suggestionStripStartOrder())
+    }
+
+    @Test fun stripInsetMatchesHalfTheLetterGap() {
+        assertEquals(8, letterRowEdgeInsetPx(1080, 0.015267f))
     }
 
     @Test fun aCustomPinnedOrderIsNotReplaced() {

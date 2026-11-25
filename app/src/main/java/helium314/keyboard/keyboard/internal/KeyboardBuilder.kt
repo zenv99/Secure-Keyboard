@@ -271,6 +271,16 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         }
     }
 
+    /** The narrow period's tap target reaches back across the gap to the space bar. */
+    private fun extendPeriodHitBoxIntoTheGap() {
+        val bottomY = mParams.mSortedKeys.maxOfOrNull { it.y } ?: return
+        val row = mParams.mSortedKeys.filter { it.y == bottomY }
+        val period = row.lastOrNull { it.code == Constants.CODE_PERIOD } ?: return
+        val space = row.filter { it.code == Constants.CODE_SPACE && it.x < period.x }.maxByOrNull { it.x } ?: return
+        val gapLeft = space.x + space.width
+        if (period.hitBox.left > gapLeft) period.hitBox.left = gapLeft
+    }
+
     private fun addKeysToParams() {
         seatPeriodAgainstEnter()
         // need to reset it, we need to sum it up to get the height nicely
@@ -284,6 +294,7 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
             }
             endRow()
         }
+        extendPeriodHitBoxIntoTheGap()
         endKeyboard()
     }
 

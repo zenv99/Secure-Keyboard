@@ -35,6 +35,10 @@ enum class StripStartKey { PLUS, EMOJI }
  */
 fun suggestionStripStartOrder(): List<StripStartKey> = listOf(StripStartKey.PLUS, StripStartKey.EMOJI)
 
+/** Same inset as a letter key: half the horizontal gap, so plus lines up with q and the mic with p. */
+fun letterRowEdgeInsetPx(widthPx: Int, horizontalGapFraction: Float): Int =
+    (widthPx * horizontalGapFraction / 2f).toInt()
+
 fun createToolbarKey(context: Context, key: ToolbarKey): ImageButton {
     val button = ImageButton(context, null, R.attr.suggestionWordStyle)
     button.scaleType = ImageView.ScaleType.CENTER

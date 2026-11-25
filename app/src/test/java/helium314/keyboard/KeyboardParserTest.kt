@@ -550,6 +550,12 @@ f""", // no newline at the end
         val period = bottom[bottom.lastIndex - 1]
         assertEquals(".", period.label)
         assertTrue(kotlin.math.abs((period.x + period.width) - enter.x) <= 1)
+        val letter = keyboard.sortedKeys.first { it.label == "q" }
+        val periodSlot = period.width + period.horizontalGap
+        val letterSlot = letter.width + letter.horizontalGap
+        assertTrue(kotlin.math.abs(periodSlot - 0.7f * letterSlot) <= 2f)
+        val spaceKey = bottom.first { it.code == Constants.CODE_SPACE }
+        assertTrue(period.hitBox.left <= spaceKey.x + spaceKey.width + 1)
         val gap = enter.horizontalGap
         val space = bottom.first { it.code == Constants.CODE_SPACE }
         val next = bottom[bottom.indexOf(space) + 1]

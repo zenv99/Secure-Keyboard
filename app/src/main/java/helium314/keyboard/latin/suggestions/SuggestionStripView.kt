@@ -58,6 +58,7 @@ import helium314.keyboard.latin.utils.removeFirst
 import helium314.keyboard.latin.utils.removePinnedKey
 import helium314.keyboard.latin.utils.setToolbarButtonsActivatedStateOnPrefChange
 import helium314.keyboard.latin.utils.suggestionStripStartOrder
+import helium314.keyboard.latin.utils.letterRowEdgeInsetPx
 import helium314.keyboard.latin.utils.StripStartKey
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -229,6 +230,23 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     // public stuff
 
     val isShowingMoreSuggestionPanel get() = moreSuggestionsView.isShowingInParent
+
+    private var applyingStripInset = false
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (applyingStripInset || width <= 0) return
+        val inset = letterRowEdgeInsetPx(
+            width,
+            resources.getFraction(R.fraction.config_key_horizontal_gap_holo, 1, 1),
+        )
+        val voiceLp = voiceKeyView?.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        if (paddingStart == inset && paddingEnd == inset && (voiceLp?.marginEnd ?: 0) == 0) return
+        applyingStripInset = true
+        voiceLp?.marginEnd = 0
+        setPaddingRelative(inset, paddingTop, inset, paddingBottom)
+        applyingStripInset = false
+    }
 
     /** A connection back to the input method. */
     fun setListener(newListener: Listener, inputView: View) {
