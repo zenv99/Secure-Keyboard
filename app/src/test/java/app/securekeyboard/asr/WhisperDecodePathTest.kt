@@ -19,8 +19,8 @@ class WhisperDecodePathTest {
         val windows = DictationPipeline.whisperWindows(pcm, split = false)
         assertTrue(windows.isNotEmpty())
         val peak = windows.maxOf { window -> window.samples.maxOf { abs(it) } }
-        // 16000 * (20000/16000) / 32768 = 20000/32768.
-        assertEquals(20_000f / 32_768f, peak, 0.02f)
+        // 16000 is raised to the -3 dBFS target, then divided by 32768.
+        assertEquals(DictationPipeline.GAIN_TARGET_PEAK.toFloat() / 32_768f, peak, 0.02f)
         assertTrue(peak <= 1f)
     }
 
