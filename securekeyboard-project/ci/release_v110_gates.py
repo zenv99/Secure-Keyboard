@@ -351,40 +351,55 @@ def load_layout() -> bool:
 
 
 def type_letters(text: str, cancel_cap: bool, auto_cap: bool = False, assume_shifted: bool = True) -> None:
-    """Tap keys whose centers came from the keyboard's own layout."""
+    """Tap keys whose centers came from the keyboard's own layout.
+
+    One shell command for the whole sentence overruns the input dispatcher:
+    the up of one tap and the down of the next merge, and the letter is lost.
+    Send a few taps at a time, and let a space finish committing before the
+    next word.
+    """
     global SHIFTED
     SHIFTED = assume_shifted
-    cmds = []
+    cmds: list[str] = []
+
+    def flush() -> None:
+        if not cmds:
+            return
+        sh("; ".join(cmds), timeout=30)
+        cmds.clear()
+
     if cancel_cap:
         cmds.append(KEYS.tap("shift"))
-        cmds.append("sleep 0.06")
+        cmds.append("sleep 0.08")
         SHIFTED = False
     first = True
     for ch in text:
         if ch == " ":
             cmds.append(KEYS.tap("space"))
-            cmds.append("sleep 0.08")
+            cmds.append("sleep 0.35")
             SHIFTED = False
             first = False
+            flush()
             continue
         if auto_cap and first:
             cmds.append(KEYS.tap(ch.lower()))
-            cmds.append("sleep 0.06")
+            cmds.append("sleep 0.1")
             SHIFTED = False
             first = False
             continue
         want = ch.isupper()
         if SHIFTED != want:
             cmds.append(KEYS.tap("shift"))
-            cmds.append("sleep 0.05")
+            cmds.append("sleep 0.08")
             SHIFTED = want
         cmds.append(KEYS.tap(ch.lower()))
-        cmds.append("sleep 0.06")
+        cmds.append("sleep 0.1")
         SHIFTED = False
         first = False
-    # Space commits on the keyboard thread. Give that commit time to reach the field.
+        if len(cmds) >= 8:
+            flush()
     cmds.append("sleep 0.45")
-    sh("; ".join(cmds), timeout=90)
+    flush()
 
 
 def calibration_passes() -> bool:

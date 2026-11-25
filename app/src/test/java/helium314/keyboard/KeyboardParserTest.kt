@@ -524,6 +524,43 @@ f""", // no newline at the end
         assertTrue(spaceWidth > row * 0.45f)
     }
 
+    @Test fun letterCentersWinAtPhoneSize() {
+        val editorInfo = EditorInfo()
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val layoutParams = KeyboardLayoutSet.Params()
+        KeyboardLayoutSet.Params::class.java.getDeclaredField("editorInfo").apply { isAccessible = true }.set(layoutParams, editorInfo)
+        KeyboardLayoutSet.Params::class.java.getDeclaredField("subtype").apply { isAccessible = true }.set(layoutParams, RichInputMethodSubtype.get(subtype))
+        KeyboardLayoutSet.Params::class.java.getDeclaredField("keyboardWidth").apply { isAccessible = true }.setInt(layoutParams, 1080)
+        KeyboardLayoutSet.Params::class.java.getDeclaredField("keyboardHeight").apply { isAccessible = true }.setInt(layoutParams, 585)
+        layoutParams.mode = KeyboardMode.TEXT
+        val id = KeyboardId(KeyboardElement.ALPHABET, layoutParams)
+        val builder = KeyboardBuilder(latinIME, KeyboardParams(UniqueKeysCache.NO_CACHE))
+        builder.load(id)
+        val keyboard = builder.build()
+        fun winner(x: Int, y: Int): helium314.keyboard.keyboard.Key? {
+            var best: helium314.keyboard.keyboard.Key? = null
+            var bestDist = Int.MAX_VALUE
+            for (key in keyboard.sortedKeys) {
+                if (key.isSpacer || !key.hitBox.contains(x, y)) continue
+                val distance = key.squaredDistanceToEdge(x, y)
+                if (best == null || distance < bestDist || (distance == bestDist && key.code > best.code)) {
+                    best = key
+                    bestDist = distance
+                }
+            }
+            return best
+        }
+        for (ch in 'a'..'z') {
+            val key = keyboard.sortedKeys.first { it.label == ch.toString() }
+            val cx = key.x + key.width / 2
+            val cy = key.y + key.height / 2
+            val hit = winner(cx, cy)
+            assertEquals(ch.toString(), hit?.label, "$ch center hit ${hit?.label} box=${key.hitBox}")
+            val nearest = keyboard.getNearestKeys(cx, cy)
+            assertTrue(nearest.any { it.label == ch.toString() }, "$ch missing from ${nearest.map { it.label }}")
+        }
+    }
+
     @Test fun letterTapsAreNotSwallowedByTheBottomRow() {
         val editorInfo = EditorInfo()
         val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
