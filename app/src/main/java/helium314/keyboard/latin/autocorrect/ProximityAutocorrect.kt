@@ -529,19 +529,34 @@ object ProximityAutocorrect {
                 alt(letters.substring(0, i) + ch + letters.substring(i + 1), 80)
             }
         }
-        if (alts.isNotEmpty()) {
-            alts.sortByDescending { it.second }
-            val top = alts[0]
-            val second = alts.firstOrNull { !it.first.equals(top.first, ignoreCase = true) }?.second ?: 0
-            val shorterThanTyped = AutocorrectPolicy.lettersOf(top.first).length < letters.length
-            val keptLonger = bestWord != null &&
-                AutocorrectPolicy.lettersOf(bestWord!!).length >= letters.length &&
-                shorterThanTyped &&
-                top.second < bestProb + 80
-            if (!keptLonger && top.second >= second + 15 && top.second > bestProb) {
-                bestWord = top.first
-                bestProb = top.second
+        // A shorter word ("bore" from "bfore") has to be far more common than the
+        // longer one ("before"). Same-length candidates are ranked by frequency.
+        fun score(word: String, probability: Int): Int {
+            val len = AutocorrectPolicy.lettersOf(word).length
+            return when {
+                len < letters.length -> probability - 120
+                len > letters.length -> probability + 80
+                else -> probability
             }
+        }
+        var choice = bestWord
+        var choiceScore = if (bestWord == null) Int.MIN_VALUE else score(bestWord!!, bestProb)
+        val seen = HashMap<String, Pair<String, Int>>()
+        for ((word, probability) in alts) {
+            val key = word.lowercase()
+            val prev = seen[key]
+            if (prev == null || probability > prev.second) seen[key] = word to probability
+        }
+        for ((_, pair) in seen) {
+            val (word, probability) = pair
+            val value = score(word, probability)
+            if (value > choiceScore) {
+                choiceScore = value
+                choice = word
+            }
+        }
+        if (choice != null) {
+            bestWord = choice
         }
         return bestWord
     }
