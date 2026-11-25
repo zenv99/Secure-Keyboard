@@ -349,8 +349,12 @@ def report_navigation() -> None:
 
 
 def main() -> int:
+    global OUT, FULL
     apk = Path(sys.argv[1])
-    fallback = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    fallback = Path(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] not in ("", "-") else None
+    if len(sys.argv) > 3:
+        OUT = Path(sys.argv[3])
+        FULL = OUT.with_name(OUT.stem + "-full.png")
     if not apk.is_file():
         raise SystemExit(f"missing apk {apk}")
     print("APK", apk)

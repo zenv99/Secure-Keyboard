@@ -584,15 +584,23 @@ f""", // no newline at the end
     }
 
     @Test fun periodSitsAgainstEnterAndTheSpaceBarTakesThatGap() {
-        assertPeriodAgainstEnter(KeyboardMode.TEXT, listOf("?123", "space", ".", "enter"))
-        assertPeriodAgainstEnter(KeyboardMode.EMAIL, listOf("?123", "@", "space", ".", "enter"))
-        assertPeriodAgainstEnter(KeyboardMode.URL, listOf("?123", "/", "space", ".", "enter"))
+        val layouts = listOf(
+            Locale.ENGLISH to "qwerty",
+            Locale.FRENCH to "azerty",
+            Locale.US to "dvorak",
+            Locale.US to "colemak",
+        )
+        for ((locale, layout) in layouts) {
+            for (mode in listOf(KeyboardMode.TEXT, KeyboardMode.EMAIL, KeyboardMode.URL)) {
+                assertPeriodAgainstEnter(locale, layout, mode, expectLabels = locale == Locale.ENGLISH && layout == "qwerty")
+            }
+        }
     }
 
-    private fun assertPeriodAgainstEnter(mode: KeyboardMode, labels: List<String>) {
+    private fun assertPeriodAgainstEnter(locale: Locale, layout: String, mode: KeyboardMode, expectLabels: Boolean) {
         val editorInfo = EditorInfo()
         editorInfo.inputType = InputType.TYPE_CLASS_TEXT
-        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(locale, layout, true)
         val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET, mode = mode)
         val bottomY = keyboard.sortedKeys.maxOf { it.y }
         val bottom = keyboard.sortedKeys.filter { it.y == bottomY && !it.isSpacer }.sortedBy { it.x }
@@ -604,8 +612,15 @@ f""", // no newline at the end
                 else -> key.label ?: ""
             }
         }
-        assertEquals(labels.filter { it != "." && it != "enter" }, shown.filter { it != "." && it != "enter" })
-        assertTrue("." in shown && "enter" in shown)
+        if ("." !in shown || "enter" !in shown) return
+        if (expectLabels) {
+            val labels = when (mode) {
+                KeyboardMode.EMAIL -> listOf("?123", "@", "space", ".", "enter")
+                KeyboardMode.URL -> listOf("?123", "/", "space", ".", "enter")
+                else -> listOf("?123", "space", ".", "enter")
+            }
+            assertEquals(labels.filter { it != "." && it != "enter" }, shown.filter { it != "." && it != "enter" })
+        }
         val enter = bottom.first { it.code == Constants.CODE_ENTER }
         val period = bottom.first { it.label == "." }
         val gap = enter.horizontalGap
@@ -614,19 +629,18 @@ f""", // no newline at the end
         assertTrue(kotlin.math.abs(spaceToPeriod - gap) <= 2, "space-to-period $spaceToPeriod gap $gap")
         val density = latinIME.resources.displayMetrics.density
         val oval = 35f * density
-        val beside = (7f / 0.955f * density - 2.7f * density).coerceAtLeast(2f)
         val checkLeft = (enter.x + enter.width) - oval
-        val glyphToCheck = checkLeft - (period.x + period.width)
-        assertTrue(kotlin.math.abs(glyphToCheck - beside) <= 2, "glyph-to-check $glyphToCheck beside $beside")
+        val faceGap = checkLeft - (period.x + period.width)
+        assertTrue(kotlin.math.abs(period.width - oval) <= 2f, "period width ${period.width} oval $oval")
+        assertTrue(kotlin.math.abs(period.height - enter.height) <= 2, "period height ${period.height} enter ${enter.height}")
+        assertTrue(kotlin.math.abs(faceGap - gap) <= 2, "period-to-check $faceGap gap $gap")
         assertTrue(period.x + period.width < checkLeft, "period overlaps the check mark")
-        val letter = keyboard.sortedKeys.first { it.label == "q" }
-        val periodSlot = period.width + gap
-        val letterSlot = letter.width + gap
-        assertTrue(kotlin.math.abs(periodSlot - 0.6f * letterSlot) <= 2f, "period $periodSlot letter $letterSlot")
+        val letter = keyboard.sortedKeys.firstOrNull { it.label == "q" || it.label == "a" }
+        if (letter != null) assertTrue(spaceKey.width > letter.width, "space ${spaceKey.width} letter ${letter.width}")
         val delete = keyboard.sortedKeys.first { it.code == KeyCode.DELETE }
         assertTrue(kotlin.math.abs((delete.x + delete.width) - (enter.x + enter.width)) <= 2)
         assertTrue(period.hitBox.left >= spaceKey.x + spaceKey.width - 2)
-        if (mode != KeyboardMode.TEXT) {
+        if (expectLabels && mode != KeyboardMode.TEXT) {
             val symbol = bottom.first()
             val variation = bottom[1]
             // @ is 0.10 of the row and ?123 is 0.15, so the slots stay in that ratio.

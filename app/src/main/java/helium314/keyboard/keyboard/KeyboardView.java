@@ -398,7 +398,15 @@ public class KeyboardView extends View {
         final int keyWidth = key.getDrawWidth();
         final int keyHeight = key.getHeight();
         final int bgWidth, bgHeight, bgX, bgY;
-        if (key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)
+        final int periodOval = key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()
+                ? Math.round(35f * getResources().getDisplayMetrics().density) : 0;
+        if (periodOval > 0) {
+            // Same face as the check oval, filling this key. The key is seated one gap left of the check.
+            bgWidth = periodOval;
+            bgHeight = periodOval;
+            bgX = Math.max(0, keyWidth - bgWidth);
+            bgY = bottomRowFaceTop(keyHeight, bgHeight);
+        } else if (key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)
                 // HACK: To disable expanding normal/functional key background.
                 && !key.hasCustomActionLabel()) {
             bgWidth = (int) (background.getIntrinsicWidth() * mIconScaleFactor);
@@ -453,11 +461,11 @@ public class KeyboardView extends View {
             // Vertical label text alignment.
             labelBaseline = centerY + labelCharHeight / 2.0f;
 
-            // The dot sits on the right of its key, level with the check mark.
+            // The dot is centered in the 35dp face, level with the check mark.
             if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
-                paint.setTextAlign(Align.RIGHT);
-                labelX = keyWidth;
+                paint.setTextAlign(Align.CENTER);
                 final int oval = Math.round(35f * getResources().getDisplayMetrics().density);
+                labelX = Math.max(0, keyWidth - oval) + oval / 2f;
                 labelBaseline = bottomRowFaceTop(keyHeight, oval) + oval / 2f + labelCharHeight / 2f;
             } else if (key.isAlignLabelOffCenter() && mShowsHints) {
                 // The label is placed off center of the key. Currently used only on "phone number" layout
