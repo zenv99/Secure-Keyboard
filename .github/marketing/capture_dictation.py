@@ -77,6 +77,33 @@ def install_best(primary: Path, fallback: Path | None) -> Path:
         return fallback
 
 
+def set_light_keyboard() -> None:
+    """The product defaults to a dark keyboard. The marketing frame uses the light colors."""
+    prefs = """<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="theme_colors">light</string>
+    <boolean name="theme_auto_day_night" value="false" />
+</map>
+"""
+    local = Path("/tmp/kb-light-prefs.xml")
+    local.write_text(prefs)
+    adb("root")
+    time.sleep(1)
+    pushed = adb("push", str(local), "/data/local/tmp/kb-light-prefs.xml")
+    print((pushed.stdout or "") + (pushed.stderr or ""))
+    name = f"{PKG}_preferences.xml"
+    for root in (f"/data/user_de/0/{PKG}", f"/data/user/0/{PKG}"):
+        sh(
+            f"if [ -d {root} ]; then mkdir -p {root}/shared_prefs; "
+            f"cp /data/local/tmp/kb-light-prefs.xml {root}/shared_prefs/{name}; "
+            f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
+            f"chown $uid:$gid {root}/shared_prefs {root}/shared_prefs/{name}; "
+            f"chmod 660 {root}/shared_prefs/{name}; fi"
+        )
+    sh(f"am force-stop {PKG}")
+    time.sleep(1)
+
+
 def enable_keyboard() -> None:
     select_ime(PKG)
     sh("settings put secure show_ime_with_hard_keyboard 1")
@@ -183,6 +210,9 @@ def main() -> int:
     print("PACKAGE", sh(f"dumpsys package {PKG} | grep -E 'versionCode|versionName' | head -4"))
     print("USING", chosen)
     enable_keyboard()
+    # Open once so the app creates its data directory, then apply the light keyboard.
+    open_empty_field()
+    set_light_keyboard()
     used = open_empty_field()
     focus_empty_editor(used)
     if not wait_for_keyboard(PKG, 25):
