@@ -15,6 +15,7 @@ from emulator_ready import dismiss_anr, select_ime, settle_after_boot, wait_for_
 CERT = "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4"
 PKG = "app.securekeyboard.keyboard"
 OUT = Path("secure-keyboard-real-dictation.png")
+FULL = Path("secure-keyboard-full-height.png")
 
 
 def sh(cmd: str, timeout: int = 60) -> str:
@@ -173,15 +174,23 @@ def keyboard_shown() -> bool:
     return "mInputShown=true" in report and PKG in report
 
 
-def capture() -> None:
+def screencap() -> bytes:
     # Do not dump the UI here. A dump hides the keyboard.
-    light_theme_and_demo_bar()
-    time.sleep(0.8)
     raw = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=30)
     if raw.returncode != 0 or not raw.stdout.startswith(b"\x89PNG"):
         raise SystemExit(f"screencap failed {raw.returncode} bytes={len(raw.stdout)}")
-    OUT.write_bytes(raw.stdout)
+    return raw.stdout
+
+
+def capture() -> None:
+    light_theme_and_demo_bar()
+    time.sleep(0.8)
+    OUT.write_bytes(screencap())
     print(f"WROTE {OUT.resolve()} bytes={OUT.stat().st_size}")
+    # Same portrait frame, saved again so the full keyboard height is in the artifact.
+    time.sleep(0.5)
+    FULL.write_bytes(screencap())
+    print(f"WROTE {FULL.resolve()} bytes={FULL.stat().st_size}")
 
 
 def version_of(apk: Path) -> str:
