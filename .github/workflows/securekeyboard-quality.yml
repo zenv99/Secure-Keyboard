@@ -332,14 +332,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
-          script: |
-            set -o pipefail
-            bash securekeyboard-project/ci/build_tapbench.sh
-            set +e
-            PYTHONUNBUFFERED=1 PYTHONPATH=securekeyboard-project/ci python3 -u securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk --center | tee gate2.log
-            code=${PIPESTATUS[0]}
-            set -e
-            exit "$code"
+          script: bash -lc "set -o pipefail; bash securekeyboard-project/ci/build_tapbench.sh && adb wait-for-device && PYTHONUNBUFFERED=1 PYTHONPATH=securekeyboard-project/ci python3 -u securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk --center | tee gate2.log"
       - name: Upload Gate 2 result
         if: always()
         uses: actions/upload-artifact@v4
@@ -486,9 +479,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
-          script: |
-            set -o pipefail
-            python3 -u securekeyboard-project/ci/upgrade_v109.py release-apks | tee upgrade-v109.log
+          script: bash -lc "set -o pipefail; adb wait-for-device; python3 -u securekeyboard-project/ci/upgrade_v109.py release-apks | tee upgrade-v109.log"
       - name: Upload upgrade log
         if: always()
         uses: actions/upload-artifact@v4

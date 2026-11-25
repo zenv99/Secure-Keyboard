@@ -4,12 +4,12 @@ package helium314.keyboard.latin
 import kotlin.test.Test
 import helium314.keyboard.latin.makedict.DictIO
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class) // necessary because there is logging in writeBinaryDictionary
+@RunWith(StallGuardRunner::class) // necessary because there is logging in writeBinaryDictionary
 class DictionaryTest {
     // this is mostly for checking internals
     @Test fun readCombined() {

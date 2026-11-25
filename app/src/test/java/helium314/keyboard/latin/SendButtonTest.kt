@@ -11,7 +11,7 @@ import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import kotlin.test.BeforeTest
@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
  * After typing, the big button sends. Dictation's send uses the same action.
  * Neither path asks the keyboard to hide.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(shadows = [
     ShadowLocaleManagerCompat::class,
     ShadowInputMethodManager2::class,

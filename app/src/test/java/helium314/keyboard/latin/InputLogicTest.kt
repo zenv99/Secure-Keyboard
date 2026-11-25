@@ -36,7 +36,7 @@ import org.junit.runner.RunWith
 import org.robolectric.shadows.ShadowSystemClock
 import org.mockito.Mockito
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -49,7 +49,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(shadows = [
     ShadowLocaleManagerCompat::class,
     ShadowInputMethodManager2::class,

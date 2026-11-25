@@ -121,41 +121,39 @@ def tap_bounds(xml: str, pattern: str) -> bool:
 
 
 def open_empty_field() -> str:
-    """Prefer a stock compose box. Fall back to a new contact name, which is empty."""
-    messaging = (
-        "com.google.android.apps.messaging",
-        "com.android.messaging",
+    """A plain textarea. The Messages To-field is a phone/email keyboard, not the alphabet."""
+    page = (
+        "data:text/html,"
+        "<html><body style=margin:40px;background:white;font-family:sans-serif>"
+        "<p>Note</p>"
+        "<textarea autofocus rows=8 style=width:100%;font-size:20px></textarea>"
+        "</body></html>"
     )
-    for package in messaging:
-        if installed(package):
-            sh("input keyevent 3")
-            time.sleep(1)
-            dismiss_anr()
-            started = sh(
-                "am start -a android.intent.action.SENDTO -d 'sms:' "
-                f"--activity-clear-task -p {package}"
-            )
-            print("OPEN", package, started.strip().replace("\n", " ")[:200])
-            time.sleep(2)
-            dismiss_anr()
-            return package
-    print("OPEN no messaging app; using a new contact")
     sh("input keyevent 3")
-    time.sleep(1)
+    time.sleep(0.5)
     dismiss_anr()
-    print(sh("am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact"))
-    time.sleep(2)
+    started = sh(
+        "am start -a android.intent.action.VIEW "
+        f"-d '{page}' -p com.android.chrome"
+    )
+    print("OPEN chrome", started.strip().replace("\n", " ")[:240])
+    time.sleep(2.5)
     dismiss_anr()
-    return "com.android.contacts"
+    # First-run Chrome chrome sits above the page. A tap in the textarea focuses it.
+    sh("input tap 540 900")
+    time.sleep(1.0)
+    return "com.android.chrome"
 
 
 def focus_empty_editor(package: str) -> None:
     xml = dump_ui()
-    # Message body first, then any empty text field.
+    if "phone number" in xml or "New conversation" in xml:
+        print("FOCUS still on the recipient screen; opening the plain page again")
+        open_empty_field()
+        return
     patterns = (
         r'text="Text message"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
         r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="Text message"',
-        r'text="Message"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
         r'class="android.widget.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
         r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*class="android.widget.EditText"',
     )
@@ -164,8 +162,8 @@ def focus_empty_editor(package: str) -> None:
             print(f"FOCUS tapped an editor in {package}")
             time.sleep(1.2)
             return
-    print(f"FOCUS no editor node in {package}; tapping the lower half")
-    sh("input tap 540 1500")
+    print(f"FOCUS tapping the textarea in {package}")
+    sh("input tap 540 900")
     time.sleep(1.2)
 
 

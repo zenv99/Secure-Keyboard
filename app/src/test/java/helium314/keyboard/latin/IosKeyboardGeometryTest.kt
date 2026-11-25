@@ -11,14 +11,14 @@ import helium314.keyboard.latin.settings.createPrefKeyForBooleanSettings
 import helium314.keyboard.latin.utils.IosKeyboardGeometry
 import helium314.keyboard.latin.utils.prefs
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(qualifiers = "w411dp-h914dp-port")
 class IosKeyboardGeometryTest {
     private val widthNorm = 393.0 / (1080.0 / (420.0 / 160.0))

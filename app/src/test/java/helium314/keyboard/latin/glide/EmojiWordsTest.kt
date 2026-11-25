@@ -6,7 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
  * (Unicode License), via emoji_words.tsv. A tap inserts the emoji.
  * Space must not commit it: the suggestion is not an autocorrection.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(application = Application::class)
 class EmojiWordsTest {
     @Test fun commonWordsOfferTheIosEmojiAndDoNotAutocorrect() {

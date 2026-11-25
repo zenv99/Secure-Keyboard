@@ -9,14 +9,13 @@ import helium314.keyboard.latin.common.lastGraphemeLength
 import helium314.keyboard.latin.common.stepsToCharCount
 import helium314.keyboard.latin.settings.SpacingAndPunctuations
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 class CharacterIteratorTest {
     // not really a test, but helps finding what we want
     @Test fun compareIterators() {

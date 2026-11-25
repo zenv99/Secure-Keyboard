@@ -10,7 +10,7 @@ import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import java.io.PrintWriter
@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
 /**
  * dumpsys input_method calls [LatinIME.dump]. That text is key geometry only.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(shadows = [ShadowInputMethodService::class])
 class LayoutDumpTest {
     private val allowed = Regex(

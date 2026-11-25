@@ -24,9 +24,35 @@ HOST = "app.securekeyboard.tapbench/.BenchActivity"
 CERT = "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4"
 
 
+def adb_ready() -> None:
+    """The emulator reports offline for a moment after boot. Reconnect until it stays up."""
+    for attempt in range(1, 9):
+        subprocess.run(["adb", "wait-for-device"], timeout=40)
+        state = subprocess.run(["adb", "get-state"], capture_output=True, text=True)
+        text = ((state.stdout or "") + (state.stderr or "")).strip()
+        if text == "device":
+            boot = subprocess.run(
+                ["adb", "shell", "getprop", "sys.boot_completed"],
+                capture_output=True, text=True,
+            )
+            if (boot.stdout or "").strip() == "1":
+                print(f"GATE2 adb ready attempt={attempt}", flush=True)
+                return
+        print(f"GATE2 adb state={text!r} attempt={attempt}", flush=True)
+        subprocess.run(["adb", "reconnect"], timeout=20)
+        time.sleep(3)
+    raise SystemExit("adb stayed offline")
+
+
 def sh(cmd: str) -> str:
     proc = subprocess.run(["adb", "shell", cmd], capture_output=True, text=True)
-    return ((proc.stdout or "") + (proc.stderr or "")).strip()
+    text = ((proc.stdout or "") + (proc.stderr or "")).strip()
+    if "device offline" in text or "device '" in text and "not found" in text:
+        print("GATE2 adb dropped; reconnecting", flush=True)
+        adb_ready()
+        proc = subprocess.run(["adb", "shell", cmd], capture_output=True, text=True)
+        text = ((proc.stdout or "") + (proc.stderr or "")).strip()
+    return text
 
 
 def package_of(apk: str) -> str:
@@ -558,6 +584,7 @@ def compare(measured: dict, label: str) -> int:
 def score_one(apk: str, flags: list[str], dest: Path) -> tuple[dict, list[tuple[str, str, str, str]]]:
     if "--allow-unsigned" not in flags:
         cert_sha256(apk)
+    adb_ready()
     pkg = install(apk)
     word = "gate2+center" if "--center" in flags else "gate2"
     measured = None

@@ -4,7 +4,7 @@ package helium314.keyboard.latin.autocorrect
 import helium314.keyboard.latin.CapsMode
 import helium314.keyboard.latin.LastComposedWord
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import java.util.ArrayList
 import kotlin.test.Test
@@ -12,7 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** AOSP LastComposedWord: backspace reverts only a commit that changed the typed word. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(application = android.app.Application::class)
 class RevertCommitTest {
     @Test fun backspaceAfterAnAutocorrectCanRevertTheCommit() {

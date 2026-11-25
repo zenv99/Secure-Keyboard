@@ -15,11 +15,11 @@ import helium314.keyboard.latin.utils.packedStripKeyLayout
 import helium314.keyboard.latin.utils.suggestionStripStartOrder
 import helium314.keyboard.latin.utils.upgradeToolbarPrefs
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 class StripOrderTest {
     @Test fun stripStartsWithPlusThenEmoji() {
         assertEquals(listOf(StripStartKey.PLUS, StripStartKey.EMOJI), suggestionStripStartOrder())
