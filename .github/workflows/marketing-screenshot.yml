@@ -1,0 +1,107 @@
+name: Marketing dictation screenshot
+
+# Separate from the release gates. Dispatch or a push of this file only.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['cursor/v110-send-autocorrect-7421']
+    paths:
+      - '.github/workflows/marketing-screenshot.yml'
+      - '.github/marketing/**'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: marketing-screenshot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-34' 'build-tools;37.0.0'
+      - name: Download the signed v1.0.10 test APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-apks
+          gh run download 45570876686 -n securekeyboard-1.0.10-test -D release-apks
+          apk="$(find release-apks -name '*.apk' -print -quit)"
+          test -n "${apk}"
+          echo "APK=${apk}" >> "$GITHUB_ENV"
+          sha256sum "${apk}"
+      - name: Keep the v1.0.10 APK only when its certificate matches
+        id: choose
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKSIGNER="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
+          CERT=33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4
+          blob="$("${APKSIGNER}" verify --print-certs "${APK}" | tr -d ':' | tr 'A-F' 'a-f')"
+          if [[ "${blob}" == *"${CERT}"* ]]; then
+            echo "use=${APK}" >> "$GITHUB_ENV"
+            echo "build=v1.0.10-test" >> "$GITHUB_ENV"
+            echo "certificate matches"
+          else
+            echo "v1.0.10 certificate did not match" >&2
+            exit 1
+          fi
+          gh release download v1.0.9 --repo zenv99/Secure-Keyboard --pattern 'SecureKeyboard-v1.0.9.apk' --dir release-apks --clobber
+          old=release-apks/SecureKeyboard-v1.0.9.apk
+          echo "2dce3d8ff518ba2c5b67637b4a0e2332970a2ae4ac7acde4e5e5170588f0f1ba  ${old}" | sha256sum -c -
+          blob="$("${APKSIGNER}" verify --print-certs "${old}" | tr -d ':' | tr 'A-F' 'a-f')"
+          [[ "${blob}" == *"${CERT}"* ]]
+          echo "fallback=${old}" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
+      - name: Capture the empty-field microphone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          avd-name: marketing-pixel
+          force-avd-creation: true
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: python3 .github/marketing/capture_dictation.py "${{ env.use }}" "${{ env.fallback }}"
+      - name: Upload the marketing screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketing-dictation-screenshot
+          path: secure-keyboard-real-dictation.png
+          if-no-files-found: error
