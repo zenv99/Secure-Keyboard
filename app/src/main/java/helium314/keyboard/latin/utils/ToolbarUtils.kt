@@ -38,13 +38,14 @@ fun letterRowEdgeInsetPx(widthPx: Int, horizontalGapFraction: Float): Int =
     (widthPx * horizontalGapFraction / 2f).toInt()
 
 /**
- * Margin between the plus and emoji buttons. Their drawn icons sit inside the buttons,
- * so this is 7pt minus that inset, and the icons land 6 to 8pt apart.
+ * Margin between the plus and emoji buttons. The plus circle and the emoji glyph
+ * do not fill those buttons (about 9.9dp of leftover at the drawn edges), so the
+ * margin is negative and the icons land about 7pt apart without overlapping.
  */
 fun stripIconGapPx(density: Float): Int {
     val sevenPt = 7f / 0.955f * density
-    val iconInset = 5.7f * density
-    return (sevenPt - iconInset).toInt().coerceAtLeast(0)
+    val buttonChrome = 9.9f * density
+    return kotlin.math.round(sevenPt - buttonChrome).toInt()
 }
 
 /** Emoji beside the plus: fixed size, no share of the spare strip width. */

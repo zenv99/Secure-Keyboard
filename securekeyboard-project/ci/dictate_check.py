@@ -52,8 +52,9 @@ def one_hold(label: str) -> dict:
     hold_on_send_appends(failures)
     log = ""
     match = None
-    # The final timing line is written when the last chunk is sent, just after the text lands.
-    for _ in range(8):
+    # The field can already show a partial chunk while the final window is still
+    # decoding. On the emulator that last window is several seconds of CPU.
+    for _ in range(40):
         log = sh("logcat -d -s SecureKeyboard.Dictate:I")
         match = re.search(r"release-to-text ms=(\d+)", log)
         if match:

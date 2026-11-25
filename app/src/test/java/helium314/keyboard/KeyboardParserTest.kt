@@ -614,7 +614,7 @@ f""", // no newline at the end
         assertTrue(kotlin.math.abs(spaceToPeriod - gap) <= 2, "space-to-period $spaceToPeriod gap $gap")
         val density = latinIME.resources.displayMetrics.density
         val oval = 35f * density
-        val beside = (7f / 0.955f * density - 5f * density).coerceAtLeast(2f)
+        val beside = (7f / 0.955f * density - 2.7f * density).coerceAtLeast(2f)
         val checkLeft = (enter.x + enter.width) - oval
         val glyphToCheck = checkLeft - (period.x + period.width)
         assertTrue(kotlin.math.abs(glyphToCheck - beside) <= 2, "glyph-to-check $glyphToCheck beside $beside")

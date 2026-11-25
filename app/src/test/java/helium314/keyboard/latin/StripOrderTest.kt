@@ -27,7 +27,7 @@ class StripOrderTest {
 
     @Test fun stripInsetMatchesHalfTheLetterGap() {
         assertEquals(8, letterRowEdgeInsetPx(1080, 0.015267f))
-        assertEquals(4, stripIconGapPx(2.625f))
+        assertEquals(-7, stripIconGapPx(2.625f))
     }
 
     @Test fun emojiIsPackedAgainstThePlus() {

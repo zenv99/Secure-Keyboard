@@ -10,6 +10,7 @@ import static helium314.keyboard.latin.common.SuggestionSpanUtilsKt.getTextWithS
 
 import android.graphics.Color;
 import android.os.Build;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.text.SpannableString;
@@ -1821,23 +1822,32 @@ public final class InputLogic {
         AsyncResultHolder<SuggestedWords> holder = new AsyncResultHolder<>("Suggest");
         TextAtCursor textAtCursor = mConnection.getTextAtCursor(); // get it now, because in callback we time out (thread issue with InputConnection?)
         String typedWordString = mWordComposer.getTypedWord(); // get it now, because in edge cases it might have changed by the time we execute the callback
-        mInputLogicHandler.getSuggestedWords(() -> getSuggestedWords(
-            inputStyle, textAtCursor, SuggestedWords.NOT_A_SEQUENCE_NUMBER,
-            suggestedWords -> {
-                SuggestedWordInfo typedWordInfo = new SuggestedWordInfo(
-                    typedWordString, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_TYPED,
-                    Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null
-                );
-                // Show new suggestions if we have at least one. Otherwise keep the old
-                // suggestions with the new typed word. Exception: if the length of the
-                // typed word is <= 1 (after a deletion typically) we clear old suggestions.
-                if (suggestedWords.size() > 1 || typedWordString.length() <= 1) {
-                    holder.set(suggestedWords);
-                } else {
-                    holder.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords));
-                }
+        final OnGetSuggestedWordsCallback deliver = suggestedWords -> {
+            SuggestedWordInfo typedWordInfo = new SuggestedWordInfo(
+                typedWordString, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_TYPED,
+                Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null
+            );
+            // Show new suggestions if we have at least one. Otherwise keep the old
+            // suggestions with the new typed word. Exception: if the length of the
+            // typed word is <= 1 (after a deletion typically) we clear old suggestions.
+            if (suggestedWords.size() > 1 || typedWordString.length() <= 1) {
+                holder.set(suggestedWords);
+            } else {
+                holder.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords));
             }
-        ));
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            // This call blocks until the words arrive. Posting the lookup to the
+            // background handler and then parking deadlocks Robolectric's paused
+            // looper: that handler cannot run while this thread is parked, and the
+            // park timeout never elapses because the clock is paused. An NPE on
+            // that handler also kills the thread, so every later keystroke waits
+            // forever. The UI thread is blocked for the lookup either way.
+            getSuggestedWords(inputStyle, textAtCursor, SuggestedWords.NOT_A_SEQUENCE_NUMBER, deliver);
+        } else {
+            mInputLogicHandler.getSuggestedWords(() -> getSuggestedWords(
+                inputStyle, textAtCursor, SuggestedWords.NOT_A_SEQUENCE_NUMBER, deliver));
+        }
         // This line may cause the current thread to wait.
         final long waitMs = LatinIME.sGate2 ? 400L : LatinIME.sFastProbe ? 120L : 1000L;
         final SuggestedWords suggestedWords = holder.get(null, waitMs);

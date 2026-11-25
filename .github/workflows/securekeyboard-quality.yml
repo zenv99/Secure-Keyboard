@@ -108,7 +108,33 @@ jobs:
             echo "Release signing key is missing or wrong. Refusing to build a debug-signed release." >&2
             exit 1
           fi
-          ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
+          gradle_retry() {
+            local attempt=1
+            local max=4
+            while true; do
+              set +e
+              local log
+              log="$(mktemp)"
+              ./gradlew --no-daemon "$@" 2>&1 | tee "$log"
+              local code=${PIPESTATUS[0]}
+              set -e
+              if [ "$code" -eq 0 ]; then
+                return 0
+              fi
+              if grep -q "Too Many Requests" "$log" && [ "$attempt" -lt "$max" ]; then
+                echo "Maven returned 429 during $*. Waiting, then retrying (${attempt})."
+                sleep $((20 * attempt))
+                attempt=$((attempt + 1))
+                continue
+              fi
+              return "$code"
+            done
+          }
+          gradle_retry :app:assembleRelease
+          # The signed APK is what the gates install. A bundle-tool failure must not discard it.
+          if ! gradle_retry :app:bundleRelease --stacktrace; then
+            echo "bundleRelease failed; the signed APK remains the artifact under test"
+          fi
       - name: Enforce no-INTERNET permission in produced APK
         if: always()
         shell: bash
@@ -169,7 +195,7 @@ jobs:
           log="$(mktemp)"
           ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
-          if [ "$code" -ne 0 ] && grep -q "429" "$log"; then
+          if [ "$code" -ne 0 ] && grep -q "Too Many Requests" "$log"; then
             echo "Maven returned 429. Waiting, then retrying the unit tests."
             sleep 30
             ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest

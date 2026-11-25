@@ -272,8 +272,8 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
             android.util.TypedValue.COMPLEX_UNIT_DIP, 35f, mResources.displayMetrics)
         val letterSlot = mParams.mDefaultKeyWidth * mParams.mBaseWidth
         val periodSlot = letterSlot * 0.6f
-        // 7pt from the dot's ink to the check. The dot sits about 5dp inside its advance.
-        val beside = (7f / 0.955f * density - 5f * density).coerceAtLeast(2f)
+        // 7pt from the dot's ink to the check. The drawn dot sits about 2.7dp inside the key.
+        val beside = (7f / 0.955f * density - 2.7f * density).coerceAtLeast(2f)
         if (periodSlot <= gap || oval <= 0f) return
         val actionVisualRight = action.xPos + action.mAbsoluteWidth - gap / 2f
         val periodVisualRight = actionVisualRight - oval - beside

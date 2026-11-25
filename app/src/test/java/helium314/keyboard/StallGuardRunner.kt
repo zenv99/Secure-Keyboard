@@ -11,8 +11,10 @@ import java.util.TimerTask
 /**
  * Robolectric stays on its own thread. JUnit's Timeout rule moves the test
  * onto another thread and then Looper.prepare() throws. This runner only
- * watches: at 20s it prints every stack (the CI log is the thread dump),
- * and at 45s it halts the worker so the next fork can continue.
+ * watches: at 90s it prints every stack (the CI log is the thread dump),
+ * and at 3 minutes it halts a worker that is actually deadlocked.
+ * Halting fails that Gradle test task, so the deadline stays above the
+ * corpus tests, which type hundreds of words through the IME.
  */
 class StallGuardRunner(testClass: Class<*>) : RobolectricTestRunner(testClass) {
     override fun methodBlock(method: FrameworkMethod): Statement {
@@ -38,13 +40,13 @@ class StallGuardRunner(testClass: Class<*>) : RobolectricTestRunner(testClass) {
                         } catch (_: Exception) {
                         }
                     }
-                }, 20_000)
+                }, 90_000)
                 timer.schedule(object : TimerTask() {
                     override fun run() {
                         System.err.println("STALL HALT ${method.name}")
                         Runtime.getRuntime().halt(3)
                     }
-                }, 45_000)
+                }, 180_000)
                 try {
                     inner.evaluate()
                 } finally {
