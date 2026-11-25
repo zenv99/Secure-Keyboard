@@ -206,6 +206,12 @@ def version_of(apk: Path) -> str:
     return line
 
 
+def report_navigation() -> None:
+    """Log the real system inset. 0 is 3-button, 2 is gesture."""
+    print("NAV_MODE", sh("settings get secure navigation_mode").strip())
+    print(sh("dumpsys window windows | grep -E 'mSystemGesturesInsets|mNavigationBarInsets|nav=' | head -20").strip())
+
+
 def main() -> int:
     apk = Path(sys.argv[1])
     fallback = Path(sys.argv[2]) if len(sys.argv) > 2 else None
@@ -214,6 +220,7 @@ def main() -> int:
     print("APK", apk)
     version_of(apk)
     settle_after_boot()
+    report_navigation()
     light_theme_and_demo_bar()
     chosen = install_best(apk, fallback)
     print("PACKAGE", sh(f"dumpsys package {PKG} | grep -E 'versionCode|versionName' | head -4"))
