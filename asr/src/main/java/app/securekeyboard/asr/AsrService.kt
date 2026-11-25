@@ -8,7 +8,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AutomaticGainControl
-import android.media.audiofx.NoiseSuppressor
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -132,14 +131,12 @@ class AsrService : Service() {
                     opened.release()
                     throw IllegalStateException()
                 }
-                // VOICE_RECOGNITION is the speech source. AGC and the noise suppressor
-                // are used only when this device actually has them. A test clip has no mic.
+                // VOICE_RECOGNITION is the speech source. AGC lifts a quiet voice before
+                // we see the samples. The noise suppressor is left off: on this path it
+                // was cutting the same soft speech the normalizer is meant to keep.
                 val session = opened.audioSessionId
                 if (AutomaticGainControl.isAvailable()) {
                     AutomaticGainControl.create(session)?.let { it.enabled = true; effects.add(it) }
-                }
-                if (NoiseSuppressor.isAvailable()) {
-                    NoiseSuppressor.create(session)?.let { it.enabled = true; effects.add(it) }
                 }
                 record = opened
             }
@@ -322,7 +319,7 @@ class AsrService : Service() {
                         if (speech == null && last && full != null && full.size > audio.size) {
                             speech = DictationPipeline.trimSilence(full)
                         }
-                        if (speech == null && level > 300) {
+                        if (speech == null && level > 80) {
                             android.util.Log.i("SecureKeyboard.Dictate", "vad dropped audible audio rms=$level, using the buffer")
                             speech = audio
                         }

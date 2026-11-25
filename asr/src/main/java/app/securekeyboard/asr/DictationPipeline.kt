@@ -31,10 +31,15 @@ object DictationPipeline {
     const val VAD_WINDOW = SAMPLE_RATE / 50
     /** Old fixed bar. A quiet voice sits under this, so it is now only a ceiling. */
     const val VAD_MEAN_ABS = 300
-    /** Do not multiply a segment by more than this. Stops a noise floor becoming a voice. */
-    const val GAIN_CAP = 16f
-    /** Peak we aim for, on the 16-bit scale, before the samples become floats. */
-    const val GAIN_TARGET_PEAK = 20_000
+    /**
+     * Do not multiply a segment by more than this. 24 reaches a -30 dBFS phrase
+     * (peak about 1036) up to [GAIN_TARGET_PEAK] without turning room hiss into speech.
+     */
+    const val GAIN_CAP = 24f
+    /** -3 dBFS on the 16-bit scale: 32768 * 10^(-3/20). Clipped at full scale. */
+    const val GAIN_TARGET_PEAK = 23_198
+    /** Below this peak the buffer is silence and is not amplified. */
+    const val SILENCE_PEAK = 40
     /** Shorter than this is a click, not a word. */
     private const val MIN_LOUD_WINDOWS = 4
     const val TRIM_LEAD_SAMPLES = SAMPLE_RATE / 2
@@ -235,7 +240,7 @@ object DictationPipeline {
             val a = kotlin.math.abs(v.toInt())
             if (a > peak) peak = a
         }
-        if (peak < 40) return FloatArray(pcm.size)
+        if (peak < SILENCE_PEAK) return FloatArray(pcm.size)
         val gain = if (peak < GAIN_TARGET_PEAK) min(GAIN_CAP, GAIN_TARGET_PEAK.toFloat() / peak) else 1f
         return FloatArray(pcm.size) { (pcm[it] * gain).coerceIn(-32767f, 32767f) / 32768f }
     }

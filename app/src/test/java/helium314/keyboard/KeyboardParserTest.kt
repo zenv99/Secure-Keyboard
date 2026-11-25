@@ -549,21 +549,15 @@ f""", // no newline at the end
         val enter = bottom.last()
         val period = bottom[bottom.lastIndex - 1]
         assertEquals(".", period.label)
-        assertTrue(kotlin.math.abs((period.x + period.width) - enter.x) <= 1)
-        val letter = keyboard.sortedKeys.first { it.label == "q" }
-        val periodSlot = period.width + period.horizontalGap
-        val letterSlot = letter.width + letter.horizontalGap
-        assertTrue(kotlin.math.abs(periodSlot - 0.7f * letterSlot) <= 2f)
+        val periodToCheck = (period.x + period.width) - enter.x
+        assertTrue(kotlin.math.abs(periodToCheck) <= 2, "period-to-check $periodToCheck")
         val spaceKey = bottom.first { it.code == Constants.CODE_SPACE }
+        val spaceToPeriod = period.x - (spaceKey.x + spaceKey.width)
+        assertTrue(kotlin.math.abs(spaceToPeriod) <= 2, "space-to-period $spaceToPeriod")
         assertTrue(period.hitBox.left <= spaceKey.x + spaceKey.width + 1)
+        val letter = keyboard.sortedKeys.first { it.label == "q" }
+        assertTrue(period.width < letter.width)
         val gap = enter.horizontalGap
-        val space = bottom.first { it.code == Constants.CODE_SPACE }
-        val next = bottom[bottom.indexOf(space) + 1]
-        val spaceToNext = next.x - (space.x + space.width)
-        // The space bar grew by the gap that used to sit between period and enter.
-        // The remaining gap, from the space bar to the next key, is the normal key gap.
-        assertTrue(spaceToNext >= gap - 1)
-        assertTrue(spaceToNext <= gap + 1)
         if (mode != KeyboardMode.TEXT) {
             val symbol = bottom.first()
             val variation = bottom[1]

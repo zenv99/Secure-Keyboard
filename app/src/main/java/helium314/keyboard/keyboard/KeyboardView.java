@@ -446,7 +446,7 @@ public class KeyboardView extends View {
             // The narrow period key keeps its dot against the check, not in the middle of the key.
             if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
                 paint.setTextAlign(Align.RIGHT);
-                labelX = keyWidth - labelCharWidth * 0.2f;
+                labelX = keyWidth;
             } else if (key.isAlignLabelOffCenter() && mShowsHints) {
                 // The label is placed off center of the key. Currently used only on "phone number" layout
                 // to have letter hints shown nicely. We don't want to align it off center if hints are off.

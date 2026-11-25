@@ -248,8 +248,8 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
     }
 
     /**
-     * The period key sits against the enter key. The horizontal gap that was between them
-     * is added to the space bar, so ?123, @ / and enter keep their widths.
+     * The period glyph sits against the check, and the space bar's drawn edge meets that glyph.
+     * ?123, @ / and the check keep their widths. The period's tap target can still reach left.
      */
     private fun seatPeriodAgainstEnter() {
         if (!mParams.mId.element.isAlphabet || mParams.mId.isSplitLayout) return
@@ -264,11 +264,16 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         val spaceIndex = row.indexOfLast { it.mCode == Constants.CODE_SPACE && it.xPos < period.xPos }
         if (spaceIndex < 0) return
         val gap = mParams.mRelativeHorizontalGap * mParams.mOccupiedWidth
-        if (gap <= 0.5f) return
-        row[spaceIndex].mAbsoluteWidth += gap
-        for (i in (spaceIndex + 1) until actionIndex) {
-            row[i].xPos += gap
-        }
+        val action = row[actionIndex]
+        val space = row[spaceIndex]
+        // Just wide enough for the dot. The check mark is drawn at the action key's left edge.
+        val glyph = (mParams.mOccupiedWidth * 0.030f).coerceAtLeast(gap + 4f)
+        val actionVisualLeft = action.xPos + gap / 2f
+        period.mAbsoluteWidth = glyph + gap
+        period.xPos = actionVisualLeft - glyph - gap / 2f
+        val periodVisualLeft = period.xPos + gap / 2f
+        if (periodVisualLeft <= space.xPos) return
+        space.mAbsoluteWidth = periodVisualLeft - space.xPos + gap / 2f
     }
 
     /** The narrow period's tap target reaches back across the gap to the space bar. */

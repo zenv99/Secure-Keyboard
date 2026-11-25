@@ -57,6 +57,37 @@ class DictationPipelineTest {
         assertEquals(pcm.size, kept.size)
     }
 
+    @Test fun quietSpeechAtMinus30dBFSIsRaisedAndSilenceStaysSilent() {
+        val words = 5
+        val quiet = speechBursts(peak = dbfsPeak(-30.0), count = words)
+        val beforeFloats = legacyNormalize(quiet)
+        val beforePeak = beforeFloats.maxOf { kotlin.math.abs(it) }
+        val afterSpeech = DictationPipeline.trimSilence(quiet)
+        assertNotNull(afterSpeech)
+        val afterFloats = DictationPipeline.normalizeForDecode(afterSpeech)
+        val afterPeak = afterFloats.maxOf { kotlin.math.abs(it) }
+        val ready = 0.55f // about -5.2 dBFS, loud enough for the decoder
+        val beforeReady = burstsAtLeast(beforeFloats, ready)
+        val afterReady = burstsAtLeast(afterFloats, ready)
+        val silenceClips = 20
+        var beforeFalse = 0
+        var afterFalse = 0
+        for (n in 0 until silenceClips) {
+            val hiss = ShortArray(DictationPipeline.SAMPLE_RATE) { ((it + n) % 5 - 2).toShort() }
+            if (legacyNormalize(hiss).any { it != 0f }) beforeFalse++
+            if (DictationPipeline.trimSilence(hiss) != null) afterFalse++
+        }
+        println(
+            "QUIET_SPEECH words=$words before_ready=$beforeReady after_ready=$afterReady " +
+                "before_peak=${"%.3f".format(beforePeak)} after_peak=${"%.3f".format(afterPeak)} " +
+                "silence_false_before=$beforeFalse/$silenceClips silence_false_after=$afterFalse/$silenceClips"
+        )
+        assertTrue(afterReady > beforeReady, "quiet words did not become usable")
+        assertEquals(words, afterReady)
+        assertEquals(0, afterFalse)
+        assertTrue(afterPeak > 0.65f && afterPeak <= 1f)
+    }
+
     @Test fun silenceIsNotSentToTheModel() {
         val noise = ShortArray(DictationPipeline.SAMPLE_RATE) { 20 }
         assertEquals(null, DictationPipeline.trimSilence(noise))
@@ -315,14 +346,45 @@ class DictationPipelineTest {
 
     private fun fmt(ms: Double) = String.format(java.util.Locale.US, "%.2f", ms)
 
+    private fun dbfsPeak(dbfs: Double) =
+        (32767.0 * Math.pow(10.0, dbfs / 20.0)).toInt().coerceIn(1, 32767)
+
+    /** Previous normalizer: aim at 20000 and never multiply by more than 16. */
+    private fun legacyNormalize(pcm: ShortArray): FloatArray {
+        var peak = 0
+        for (v in pcm) {
+            val a = kotlin.math.abs(v.toInt())
+            if (a > peak) peak = a
+        }
+        if (peak < 40) return FloatArray(pcm.size)
+        val gain = if (peak < 20_000) min(16f, 20_000f / peak) else 1f
+        return FloatArray(pcm.size) { (pcm[it] * gain).coerceIn(-32767f, 32767f) / 32768f }
+    }
+
+    private fun burstsAtLeast(samples: FloatArray, floor: Float): Int {
+        val window = DictationPipeline.VAD_WINDOW
+        var count = 0
+        var inside = false
+        var i = 0
+        while (i + window <= samples.size) {
+            var peak = 0f
+            for (s in i until i + window) peak = maxOf(peak, kotlin.math.abs(samples[s]))
+            val loud = peak >= floor
+            if (loud && !inside) count++
+            inside = loud
+            i += window
+        }
+        return count
+    }
+
     /** A few voiced bursts with real gaps, so the noise floor is the gap and not the voice. */
-    private fun speechBursts(peak: Int): ShortArray {
+    private fun speechBursts(peak: Int, count: Int = 6): ShortArray {
         val rate = DictationPipeline.SAMPLE_RATE
         val burst = rate * 2 / 10
         val gap = rate * 2 / 10
-        val pcm = ShortArray(6 * burst + 5 * gap)
+        val pcm = ShortArray(count * burst + (count - 1) * gap)
         var at = 0
-        for (n in 0 until 6) {
+        for (n in 0 until count) {
             for (i in 0 until burst) {
                 val wave = kotlin.math.sin(i * 0.35)
                 pcm[at + i] = (wave * peak).toInt().coerceIn(-32767, 32767).toShort()

@@ -59,6 +59,7 @@ import helium314.keyboard.latin.utils.removePinnedKey
 import helium314.keyboard.latin.utils.setToolbarButtonsActivatedStateOnPrefChange
 import helium314.keyboard.latin.utils.suggestionStripStartOrder
 import helium314.keyboard.latin.utils.letterRowEdgeInsetPx
+import helium314.keyboard.latin.utils.packedStripKeyLayout
 import helium314.keyboard.latin.utils.StripStartKey
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -177,10 +178,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 pinnedKeyInToolbar.background = enabledToolKeyBackground
         }
         // Emoji opens the same panel the old bottom-row key opened (KeyCode.EMOJI).
-        // Plus stays the first child (the start edge). Emoji is the next child.
+        // Plus stays the first child. Emoji is the same size and the next child, with no
+        // extra weight, so the two icons sit against each other. Suggestions start after that.
         val emoji = createToolbarKey(context, ToolbarKey.EMOJI)
-        emoji.layoutParams = toolbarKeyLayoutParams
-        setupKey(emoji, colors)
+        emoji.layoutParams = packedStripKeyLayout(toolbarExpandKey.layoutParams.width)
+        setupKey(emoji, colors, expand = false)
         stripEmojiKey = emoji
         val wrapper = findViewById<ViewGroup>(R.id.suggestions_strip_wrapper)
         val emojiIndex = suggestionStripStartOrder().indexOf(StripStartKey.EMOJI)
@@ -634,10 +636,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         pinnedKeys.addView(copy)
     }
 
-    private fun setupKey(view: ImageButton, colors: Colors) {
+    private fun setupKey(view: ImageButton, colors: Colors, expand: Boolean = true) {
         view.setOnClickListener(this)
         view.setOnLongClickListener(this)
-        (view.layoutParams as LinearLayout.LayoutParams).weight = 1f
+        (view.layoutParams as LinearLayout.LayoutParams).weight = if (expand) 1f else 0f
         colors.setColor(view, ColorType.TOOL_BAR_KEY)
         colors.setBackground(view, ColorType.STRIP_BACKGROUND)
         if (view.tag == ToolbarKey.VOICE) setupPushToTalkKey(view)

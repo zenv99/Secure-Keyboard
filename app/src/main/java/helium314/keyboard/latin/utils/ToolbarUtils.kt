@@ -8,6 +8,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
 import androidx.core.content.edit
 import androidx.core.view.forEach
 import helium314.keyboard.event.HapticEvent
@@ -38,6 +39,13 @@ fun suggestionStripStartOrder(): List<StripStartKey> = listOf(StripStartKey.PLUS
 /** Same inset as a letter key: half the horizontal gap, so plus lines up with q and the mic with p. */
 fun letterRowEdgeInsetPx(widthPx: Int, horizontalGapFraction: Float): Int =
     (widthPx * horizontalGapFraction / 2f).toInt()
+
+/** Emoji beside the plus: fixed size, no share of the spare strip width. */
+fun packedStripKeyLayout(sizePx: Int) = LinearLayout.LayoutParams(sizePx, LinearLayout.LayoutParams.MATCH_PARENT).apply {
+    weight = 0f
+    marginStart = 0
+    marginEnd = 0
+}
 
 fun createToolbarKey(context: Context, key: ToolbarKey): ImageButton {
     val button = ImageButton(context, null, R.attr.suggestionWordStyle)
