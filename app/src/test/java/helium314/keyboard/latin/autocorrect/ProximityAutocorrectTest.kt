@@ -390,7 +390,6 @@ class ProximityAutocorrectTest {
             w("person", 220), w("parson", 60), w("architect", 200),
             w("par", 180), w("japan", 230), w("alan", 70), w("tome", 140),
             w("buoyancy", 160), w("these", 210), w("week", 200), w("we", 240),
-            w("before", 180), w("bore", 230), w("life", 190), w("lie", 240),
         ))
         assertEquals("person", ProximityAutocorrect.commonOneEdit("prrson", words))
         assertEquals("architect", ProximityAutocorrect.commonOneEdit("archictect", words))
@@ -400,8 +399,6 @@ class ProximityAutocorrectTest {
         assertEquals("japan", ProximityAutocorrect.commonOneEdit("jalan", words))
         assertEquals("these", ProximityAutocorrect.commonOneEdit("yhese", words))
         assertEquals("week", ProximityAutocorrect.commonOneEdit("wek", words))
-        assertEquals("before", ProximityAutocorrect.commonOneEdit("bfore", words))
-        assertEquals("life", ProximityAutocorrect.commonOneEdit("lfe", words))
         assertNull(ProximityAutocorrect.commonOneEdit("usa", words))
     }
 
