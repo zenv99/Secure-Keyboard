@@ -404,8 +404,12 @@ public class KeyboardView extends View {
             bgWidth = (int) (background.getIntrinsicWidth() * mIconScaleFactor);
             bgHeight = (int) (background.getIntrinsicHeight() * mIconScaleFactor);
             // The check mark's right edge is the key's right edge, in line with backspace.
+            // Its bottom matches the space bar, which is inset 9.5dp, so every bottom-row
+            // face has the same padding above the nav inset.
             bgX = key.getCode() == Constants.CODE_ENTER ? keyWidth - bgWidth : (keyWidth - bgWidth) / 2;
-            bgY = (keyHeight - bgHeight) / 2;
+            bgY = key.getCode() == Constants.CODE_ENTER
+                    ? bottomRowFaceTop(keyHeight, bgHeight)
+                    : (keyHeight - bgHeight) / 2;
         } else {
             final Rect padding = mKeyBackgroundPadding;
             bgWidth = keyWidth + padding.left + padding.right;
@@ -417,6 +421,12 @@ public class KeyboardView extends View {
         canvas.translate(bgX, bgY);
         background.draw(canvas);
         canvas.translate(-bgX, -bgY);
+    }
+
+    /** Top of a bottom-row face that ends 9.5dp above the key, like the space bar. */
+    private int bottomRowFaceTop(final int keyHeight, final int faceHeight) {
+        final int inset = Math.round(9.5f * getResources().getDisplayMetrics().density);
+        return Math.max(0, keyHeight - faceHeight - inset);
     }
 
     // Draw key top visuals.
@@ -443,10 +453,12 @@ public class KeyboardView extends View {
             // Vertical label text alignment.
             labelBaseline = centerY + labelCharHeight / 2.0f;
 
-            // The dot sits on the right of its key, so the gap to the check is the row gap.
+            // The dot sits on the right of its key, level with the check mark.
             if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
                 paint.setTextAlign(Align.RIGHT);
-                labelX = keyWidth - labelCharWidth * 0.15f;
+                labelX = keyWidth;
+                final int oval = Math.round(35f * getResources().getDisplayMetrics().density);
+                labelBaseline = bottomRowFaceTop(keyHeight, oval) + oval / 2f + labelCharHeight / 2f;
             } else if (key.isAlignLabelOffCenter() && mShowsHints) {
                 // The label is placed off center of the key. Currently used only on "phone number" layout
                 // to have letter hints shown nicely. We don't want to align it off center if hints are off.
@@ -586,11 +598,16 @@ public class KeyboardView extends View {
                 ? (int) (keyWidth * mSpacebarIconWidthRatio * mIconScaleFactor)
                 : (int) (Math.min(icon.getIntrinsicWidth(), keyWidth) * mIconScaleFactor);
             int iconHeight = (int) (icon.getIntrinsicHeight() * mIconScaleFactor);
+            final boolean enter = key.getCode() == Constants.CODE_ENTER;
             int iconY = key.isAlignIconToBottom()
                 ? keyHeight - iconHeight
-                : (keyHeight - iconHeight) / 2; // Align vertically center.
-            int iconX = key.getCode() == Constants.CODE_ENTER
-                    ? keyWidth - iconWidth
+                : enter
+                    ? bottomRowFaceTop(keyHeight, Math.round(35f * getResources().getDisplayMetrics().density))
+                        + (Math.round(35f * getResources().getDisplayMetrics().density) - iconHeight) / 2
+                    : (keyHeight - iconHeight) / 2; // Align vertically center.
+            int iconX = enter
+                    ? keyWidth - Math.round(35f * getResources().getDisplayMetrics().density)
+                        + (Math.round(35f * getResources().getDisplayMetrics().density) - iconWidth) / 2
                     : (keyWidth - iconWidth) / 2;
             setKeyIconColor(key, icon, keyboard);
             drawIcon(canvas, icon, iconX, iconY, iconWidth, iconHeight);

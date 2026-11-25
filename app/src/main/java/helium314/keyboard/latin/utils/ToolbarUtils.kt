@@ -40,9 +40,15 @@ fun suggestionStripStartOrder(): List<StripStartKey> = listOf(StripStartKey.PLUS
 fun letterRowEdgeInsetPx(widthPx: Int, horizontalGapFraction: Float): Int =
     (widthPx * horizontalGapFraction / 2f).toInt()
 
-/** The full key gap, used between the plus and the emoji as well as between keys. */
-fun stripIconGapPx(widthPx: Int, horizontalGapFraction: Float): Int =
-    (widthPx * horizontalGapFraction).toInt()
+/**
+ * Margin between the plus and emoji buttons. Their drawn icons sit inside the buttons,
+ * so this is 7pt minus that inset, and the icons land 6 to 8pt apart.
+ */
+fun stripIconGapPx(density: Float): Int {
+    val sevenPt = 7f / 0.955f * density
+    val iconInset = 5.7f * density
+    return (sevenPt - iconInset).toInt().coerceAtLeast(0)
+}
 
 /** Emoji beside the plus: fixed size, no share of the spare strip width. */
 fun packedStripKeyLayout(sizePx: Int) = LinearLayout.LayoutParams(sizePx, LinearLayout.LayoutParams.MATCH_PARENT).apply {

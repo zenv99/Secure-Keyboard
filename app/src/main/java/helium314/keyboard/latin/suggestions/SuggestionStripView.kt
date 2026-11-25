@@ -240,7 +240,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         super.onLayout(changed, left, top, right, bottom)
         if (applyingStripInset || width <= 0) return
         val fraction = resources.getFraction(R.fraction.config_key_horizontal_gap_holo, 1, 1)
-        val gap = stripIconGapPx(width, fraction)
+        val gap = stripIconGapPx(resources.displayMetrics.density)
         val inset = letterRowEdgeInsetPx(width, fraction)
         val plusLp = toolbarExpandKey.layoutParams as android.view.ViewGroup.MarginLayoutParams
         val emojiLp = stripEmojiKey?.layoutParams as? android.view.ViewGroup.MarginLayoutParams

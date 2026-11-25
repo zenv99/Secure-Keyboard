@@ -613,10 +613,12 @@ f""", // no newline at the end
         val spaceKey = bottom.first { it.code == Constants.CODE_SPACE }
         val spaceToPeriod = period.x - (spaceKey.x + spaceKey.width)
         assertTrue(kotlin.math.abs(spaceToPeriod - gap) <= 2, "space-to-period $spaceToPeriod gap $gap")
-        val oval = 35f * latinIME.resources.displayMetrics.density
+        val density = latinIME.resources.displayMetrics.density
+        val oval = 35f * density
+        val beside = (7f / 0.955f * density - 5f * density).coerceAtLeast(2f)
         val checkLeft = (enter.x + enter.width) - oval
         val glyphToCheck = checkLeft - (period.x + period.width)
-        assertTrue(kotlin.math.abs(glyphToCheck - gap) <= 2, "glyph-to-check $glyphToCheck gap $gap")
+        assertTrue(kotlin.math.abs(glyphToCheck - beside) <= 2, "glyph-to-check $glyphToCheck beside $beside")
         assertTrue(period.x + period.width < checkLeft, "period overlaps the check mark")
         val letter = keyboard.sortedKeys.first { it.label == "q" }
         val periodSlot = period.width + gap
