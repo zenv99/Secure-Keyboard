@@ -246,6 +246,11 @@ public class KeyboardParams {
                     R.styleable.Keyboard_verticalGap, 1, 1, 0) * sv.mKeyGapScale;
             mHorizontalGap = (int) (mRelativeHorizontalGap * width);
             mVerticalGap = (int) (mRelativeVerticalGap * height);
+            // A scaled-up bottom inset must still leave a positive key face on a 4-row keyboard.
+            final int maxBottomPadding = mOccupiedHeight - mTopPadding - 4 * (mVerticalGap + 1);
+            if (mBottomPadding > maxBottomPadding) {
+                mBottomPadding = Math.max(0, maxBottomPadding);
+            }
 
             mBaseHeight = mOccupiedHeight - mTopPadding - mBottomPadding + mVerticalGap;
             mDefaultRowHeight = ResourceUtils.getDimensionOrFraction(keyboardAttr,

@@ -10,6 +10,7 @@ import helium314.keyboard.keyboard.Key.KeyParams
 import helium314.keyboard.keyboard.Keyboard
 import helium314.keyboard.keyboard.KeyboardElement
 import helium314.keyboard.keyboard.KeyboardId
+import helium314.keyboard.keyboard.KeyboardMode
 import helium314.keyboard.keyboard.KeyboardLayoutSet
 import helium314.keyboard.keyboard.internal.KeySpecParser.KeySpecParserError
 import helium314.keyboard.keyboard.internal.KeyboardBuilder
@@ -523,6 +524,50 @@ f""", // no newline at the end
         assertTrue(spaceWidth > row * 0.45f)
     }
 
+    @Test fun periodSitsAgainstEnterAndTheSpaceBarTakesThatGap() {
+        assertPeriodAgainstEnter(KeyboardMode.TEXT, listOf("?123", "space", ".", "enter"))
+        assertPeriodAgainstEnter(KeyboardMode.EMAIL, listOf("?123", "@", "space", ".", "enter"))
+        assertPeriodAgainstEnter(KeyboardMode.URL, listOf("?123", "/", "space", ".", "enter"))
+    }
+
+    private fun assertPeriodAgainstEnter(mode: KeyboardMode, labels: List<String>) {
+        val editorInfo = EditorInfo()
+        editorInfo.inputType = InputType.TYPE_CLASS_TEXT
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET, mode = mode)
+        val bottomY = keyboard.sortedKeys.maxOf { it.y }
+        val bottom = keyboard.sortedKeys.filter { it.y == bottomY && !it.isSpacer }.sortedBy { it.x }
+        val shown = bottom.map { key ->
+            when {
+                key.code == Constants.CODE_SPACE -> "space"
+                key.code == Constants.CODE_ENTER -> "enter"
+                key.label == "?123" || key.code == KeyCode.SYMBOL_ALPHA -> "?123"
+                else -> key.label ?: ""
+            }
+        }
+        assertEquals(labels, shown)
+        val enter = bottom.last()
+        val period = bottom[bottom.lastIndex - 1]
+        assertEquals(".", period.label)
+        assertTrue(kotlin.math.abs((period.x + period.width) - enter.x) <= 1)
+        val gap = enter.horizontalGap
+        val space = bottom.first { it.code == Constants.CODE_SPACE }
+        val next = bottom[bottom.indexOf(space) + 1]
+        val spaceToNext = next.x - (space.x + space.width)
+        // The space bar grew by the gap that used to sit between period and enter.
+        // The remaining gap, from the space bar to the next key, is the normal key gap.
+        assertTrue(spaceToNext >= gap - 1)
+        assertTrue(spaceToNext <= gap + 1)
+        if (mode != KeyboardMode.TEXT) {
+            val symbol = bottom.first()
+            val variation = bottom[1]
+            // @ is 0.10 of the row and ?123 is 0.15, so the slots stay in that ratio.
+            val symbolSlot = symbol.width + gap
+            val variationSlot = variation.width + gap
+            assertTrue(kotlin.math.abs(variationSlot * 15 - symbolSlot * 10) <= 15)
+        }
+    }
+
     @Test fun simpleWithLabelPopupHasCode() {
         val keys = LayoutParser.parseSimpleString("""
             a symbol_alpha
@@ -603,7 +648,7 @@ f""", // no newline at the end
         }
     }
 
-    private fun buildKeyboard(editorInfo: EditorInfo, subtype: InputMethodSubtype, element: KeyboardElement, emojiKey: Boolean = false): Pair<Keyboard, List<List<KeyParams>>> {
+    private fun buildKeyboard(editorInfo: EditorInfo, subtype: InputMethodSubtype, element: KeyboardElement, emojiKey: Boolean = false, mode: KeyboardMode = KeyboardMode.TEXT): Pair<Keyboard, List<List<KeyParams>>> {
         val layoutParams = KeyboardLayoutSet.Params()
         val editorInfoField = KeyboardLayoutSet.Params::class.java.getDeclaredField("editorInfo").apply { isAccessible = true }
         editorInfoField.set(layoutParams, editorInfo)
@@ -616,6 +661,7 @@ f""", // no newline at the end
 
         val keysInRowsField = KeyboardBuilder::class.java.getDeclaredField("keysInRows").apply { isAccessible = true }
 
+        layoutParams.mode = mode
         val id = KeyboardId(element, layoutParams).let { if (emojiKey) it.copy(emojiKeyEnabled = true) else it }
         val builder = KeyboardBuilder(latinIME, KeyboardParams(UniqueKeysCache.NO_CACHE))
         builder.load(id)

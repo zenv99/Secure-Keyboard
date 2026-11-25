@@ -247,7 +247,32 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         mParams.mOccupiedHeight = mParams.mOccupiedHeight.coerceAtLeast(actualHeight)
     }
 
+    /**
+     * The period key sits against the enter key. The horizontal gap that was between them
+     * is added to the space bar, so ?123, @ / and enter keep their widths.
+     */
+    private fun seatPeriodAgainstEnter() {
+        if (!mParams.mId.element.isAlphabet || mParams.mId.isSplitLayout) return
+        val row = keysInRows.lastOrNull() ?: return
+        val actionIndex = row.indexOfLast {
+            it.mCode == Constants.CODE_ENTER || it.mBackgroundType == Key.BACKGROUND_TYPE_ACTION
+        }
+        if (actionIndex <= 0) return
+        val period = row[actionIndex - 1]
+        if (period.isSpacer || period.mCode == Constants.CODE_SPACE) return
+        if (period.mBackgroundType != Key.BACKGROUND_TYPE_FUNCTIONAL) return
+        val spaceIndex = row.indexOfLast { it.mCode == Constants.CODE_SPACE && it.xPos < period.xPos }
+        if (spaceIndex < 0) return
+        val gap = mParams.mRelativeHorizontalGap * mParams.mOccupiedWidth
+        if (gap <= 0.5f) return
+        row[spaceIndex].mAbsoluteWidth += gap
+        for (i in (spaceIndex + 1) until actionIndex) {
+            row[i].xPos += gap
+        }
+    }
+
     private fun addKeysToParams() {
+        seatPeriodAgainstEnter()
         // need to reset it, we need to sum it up to get the height nicely
         // (though in the end we could just not touch it at all, final used value is the same as the one before resetting)
         mCurrentY = 0

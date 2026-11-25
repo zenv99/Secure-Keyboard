@@ -57,6 +57,8 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.removeFirst
 import helium314.keyboard.latin.utils.removePinnedKey
 import helium314.keyboard.latin.utils.setToolbarButtonsActivatedStateOnPrefChange
+import helium314.keyboard.latin.utils.suggestionStripStartOrder
+import helium314.keyboard.latin.utils.StripStartKey
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.min
@@ -173,15 +175,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             if (pinnedKeyInToolbar != null && Settings.getValues().mQuickPinToolbarKeys)
                 pinnedKeyInToolbar.background = enabledToolKeyBackground
         }
-        // Emoji opens the same panel the old bottom-row key opened (KeyCode.EMOJI). It sits at the top left.
+        // Emoji opens the same panel the old bottom-row key opened (KeyCode.EMOJI).
+        // Plus stays the first child (the start edge). Emoji is the next child.
         val emoji = createToolbarKey(context, ToolbarKey.EMOJI)
         emoji.layoutParams = toolbarKeyLayoutParams
         setupKey(emoji, colors)
         stripEmojiKey = emoji
         val wrapper = findViewById<ViewGroup>(R.id.suggestions_strip_wrapper)
-        wrapper.addView(emoji, 0)
+        val emojiIndex = suggestionStripStartOrder().indexOf(StripStartKey.EMOJI)
+        wrapper.addView(emoji, emojiIndex)
         leftKeys.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
-        wrapper.addView(leftKeys, 2)
+        wrapper.addView(leftKeys, emojiIndex + 1)
         // The big mic is always there, even when restored settings / an old backup say otherwise.
         if (pinnedKeys.findViewWithTag<View>(ToolbarKey.VOICE) == null) {
             val mic = createToolbarKey(context, ToolbarKey.VOICE)

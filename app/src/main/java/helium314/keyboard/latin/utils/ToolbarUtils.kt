@@ -25,6 +25,16 @@ import kotlinx.coroutines.launch
 import java.util.EnumMap
 import java.util.Locale
 
+/** Start edge of the suggestion strip, then the next key. Not stored in preferences. */
+enum class StripStartKey { PLUS, EMOJI }
+
+/**
+ * Plus is the expand key already in the strip layout. Emoji is inserted immediately
+ * after it, so a right-to-left layout keeps plus on the start edge and emoji beside it.
+ * A custom pinned-key list is a different preference and is not rewritten for this order.
+ */
+fun suggestionStripStartOrder(): List<StripStartKey> = listOf(StripStartKey.PLUS, StripStartKey.EMOJI)
+
 fun createToolbarKey(context: Context, key: ToolbarKey): ImageButton {
     val button = ImageButton(context, null, R.attr.suggestionWordStyle)
     button.scaleType = ImageView.ScaleType.CENTER

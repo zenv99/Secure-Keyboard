@@ -14,9 +14,13 @@
     <!-- Amount of width reduction in one-handed mode -->
     <fraction name="config_one_handed_mode_width">86%</fraction>
 
-    <!-- Preferable keyboard height in absolute scale: 1.285in -->
-    <!-- This config_default_keyboard_height value should match with keyboard-heights.xml -->
-    <dimen name="config_default_keyboard_height">205.6dp</dimen>
+    <!-- Portrait phone keyboard, normalized to a 393pt-wide screen (1080px at 420dpi is 411.43dp; 1dp ≈ 0.955pt).
+         iOS 17/18 iPhone 15/16 class (393pt): 291pt without the QuickType bar, 336pt with it
+         (measured frames for this width class; the bar is the 45pt difference).
+         Letter area is 216pt = 4 rows of 54pt (Federica Benacquista, Dec 2020; KeyboardKit 8.8.1 standardPhone rowHeight).
+         Visible key is 42pt, row gap 12pt, horizontal gap 6pt, letter key 33.3pt wide.
+         304.6dp normalizes to 291pt. The strip below is 47.1dp, which normalizes to 45pt. -->
+    <dimen name="config_default_keyboard_height">304.6dp</dimen>
     <fraction name="config_max_keyboard_height">46%p</fraction>
     <fraction name="config_min_keyboard_height">-61.8%p</fraction>
 
@@ -26,10 +30,11 @@
     <dimen name="config_popup_keys_keyboard_slide_allowance">63.36dp</dimen>
     <dimen name="config_popup_keys_keyboard_key_horizontal_padding">8dp</dimen>
 
-    <fraction name="config_keyboard_top_padding_holo">2.335%p</fraction>
-    <fraction name="config_keyboard_bottom_padding_holo">4.669%p</fraction>
-    <fraction name="config_key_vertical_gap_holo">3.527%p</fraction>
-    <fraction name="config_key_horizontal_gap_holo">1.089%p</fraction>
+    <!-- 6/291, 81/291, 12/291 of the 291pt key area; horizontal gap is 6/393 of the width. -->
+    <fraction name="config_keyboard_top_padding_holo">2.0619%p</fraction>
+    <fraction name="config_keyboard_bottom_padding_holo">27.8351%p</fraction>
+    <fraction name="config_key_vertical_gap_holo">4.1237%p</fraction>
+    <fraction name="config_key_horizontal_gap_holo">1.5267%p</fraction>
     <!-- config_popup_keys_keyboard_key_height x -0.5 -->
     <dimen name="config_popup_keys_keyboard_vertical_correction_holo">-26.4dp</dimen>
     <dimen name="config_key_preview_offset_holo">40.0dp</dimen>
@@ -51,7 +56,8 @@
     <dimen name="config_key_hint_letter_padding">1dp</dimen>
     <dimen name="config_key_shifted_letter_hint_padding">2dp</dimen>
 
-    <dimen name="config_suggestions_strip_height">60dp</dimen>
+    <!-- 45pt QuickType bar, normalized from 393pt to this phone's dp width. -->
+    <dimen name="config_suggestions_strip_height">47.1dp</dimen>
     <dimen name="config_suggestions_strip_edge_key_width">36dp</dimen>
     <dimen name="config_more_suggestions_row_height">40dp</dimen>
     <integer name="config_max_more_suggestions_row">6</integer>
