@@ -169,8 +169,8 @@ def serve_note() -> str:
         "<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head>"
         "<body style='margin:0;background:#ffffff;font-family:sans-serif'>"
         "<p style='margin:28px 20px 12px;font-size:22px;color:#111'>Note</p>"
-        "<textarea autofocus style='display:block;box-sizing:border-box;width:90%;margin:0 auto;"
-        "height:200px;font-size:20px;padding:12px'></textarea></body></html>"
+        "<input autofocus enterkeyhint='done' style='display:block;box-sizing:border-box;width:90%;"
+        "margin:0 auto;height:48px;font-size:20px;padding:12px'></body></html>"
     )
     handler = lambda *args, **kwargs: SimpleHTTPRequestHandler(*args, directory=str(root), **kwargs)
     server = ThreadingHTTPServer(("127.0.0.1", 8765), handler)
