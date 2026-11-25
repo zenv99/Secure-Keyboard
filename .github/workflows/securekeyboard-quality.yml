@@ -137,6 +137,12 @@ jobs:
           name: secure-keyboard-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+      - name: Upload the signed 1.0.10 test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: securekeyboard-1.0.10-test
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: secure-keyboard-release-aab
