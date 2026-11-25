@@ -7,10 +7,11 @@ if [ ! -x "${SDKMANAGER}" ]; then
   exit 1
 fi
 yes | "${SDKMANAGER}" --licenses >/dev/null || true
+IMAGE="${1:-system-images;android-34;google_apis;x86_64}"
 attempt=1
 while [ "${attempt}" -le 3 ]; do
-  echo "emulator image install attempt ${attempt}"
-  if "${SDKMANAGER}" --install 'emulator' 'system-images;android-34;google_apis;x86_64'; then
+  echo "emulator image install attempt ${attempt} image=${IMAGE}"
+  if "${SDKMANAGER}" --install 'emulator' "${IMAGE}"; then
     exit 0
   fi
   echo "emulator image install failed attempt ${attempt}" >&2

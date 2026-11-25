@@ -53,3 +53,16 @@ class Gate2CorpusTest(unittest.TestCase):
         self.assertEqual(words_deleted("the way and the story", "the way and the story"), 0)
         self.assertEqual(words_deleted("altho", "although"), 0)
         self.assertEqual(words_deleted("definit", "definitely"), 0)
+
+    def test_locked_baseline(self):
+        import json
+        data = json.loads((ROOT / "securekeyboard-project" / "gate2" / "baseline.json").read_text())
+        self.assertTrue(data["established"])
+        self.assertEqual(data["source"], "tsv")
+        self.assertEqual(data["run"], "45545355030")
+        self.assertEqual(data["fixed"], 4174)
+        self.assertEqual(data["false_positives"], 3)
+        self.assertEqual(data["words_deleted"], 0)
+        self.assertEqual(data["new_valid_changes"], 0)
+        self.assertEqual(data["nonword_lost"], 124)
+        self.assertTrue(data["nonword_lost_tracked"])

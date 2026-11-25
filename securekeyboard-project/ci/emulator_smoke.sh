@@ -30,7 +30,7 @@ device_checks=$?
 # The release-signed build of this commit. Debug and release cannot be installed together.
 python3 securekeyboard-project/ci/release_show_hide.py release-apks/sk-4460.apk
 show_hide=$?
-python3 securekeyboard-project/ci/release_v110_gates.py release-apks/sk-4460.apk
+HOLD_CRASH_IS_EMULATOR=1 python3 securekeyboard-project/ci/release_v110_gates.py release-apks/sk-4460.apk
 v110=$?
 python3 securekeyboard-project/ci/release_dictation_timing.py
 timing=$?

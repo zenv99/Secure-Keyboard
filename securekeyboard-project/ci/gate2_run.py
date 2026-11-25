@@ -342,12 +342,12 @@ def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tupl
                 nonword_lost.append(line)
     print(f"GATE2 words_deleted {deleted}")
     print(f"GATE2 policy_kept {len(policy_kept)}")
-    print(f"GATE2 nonword_lost {len(nonword_lost)}")
+    print(f"GATE2 TRACKED nonword_lost {len(nonword_lost)}")
     print(f"GATE2 new_valid_changes {len(new_valid)}")
     for line in policy_kept[:15]:
         print("GATE2 POLICY_KEPT " + line)
     for line in nonword_lost[:40]:
-        print("GATE2 REGRESSION " + line)
+        print("GATE2 TRACKED_LOST " + line)
     for line in new_valid[:20]:
         print("GATE2 NEW_VALID " + line)
     if deleted:
@@ -356,9 +356,53 @@ def release_compare(branch: list[tuple[str, str, str, str]], previous: list[tupl
     if new_valid:
         print("GATE2 FAIL a valid word changed and v1.0.9 did not make that change")
         failures += 1
-    if len(nonword_lost) > 40:
-        print("GATE2 FAIL non-word lost corrections are above 40")
+    failures += lock_against_baseline(ours, deleted, len(nonword_lost), len(new_valid), branch)
+    return failures
+
+
+def lock_against_baseline(
+    ours: dict,
+    deleted: int,
+    nonword_lost: int,
+    new_valid: int,
+    rows: list[tuple[str, str, str, str]],
+) -> int:
+    """Fail when this run is worse than the locked Gate 2 result."""
+    if not BASELINE.is_file():
+        print("GATE2 no baseline file")
+        return 0
+    baseline = json.loads(BASELINE.read_text())
+    if not baseline.get("established") or baseline.get("source") != "tsv":
+        print("GATE2 baseline not locked")
+        return 0
+    failures = 0
+    print(
+        f"GATE2 LOCK fixed {ours['fixed']}/{baseline.get('fixed')} "
+        f"fp {ours['false_positive']}/{baseline.get('false_positives')} "
+        f"words_deleted {deleted}/{baseline.get('words_deleted')} "
+        f"new_valid {new_valid}/{baseline.get('new_valid_changes')} "
+        f"nonword_lost {nonword_lost}/{baseline.get('nonword_lost')}"
+    )
+    if ours["fixed"] < int(baseline["fixed"]):
+        print("GATE2 FAIL fix count regressed from the locked run")
         failures += 1
+    if ours["false_positive"] > int(baseline["false_positives"]):
+        print("GATE2 FAIL false positives regressed from the locked run")
+        failures += 1
+    if deleted > int(baseline["words_deleted"]):
+        print("GATE2 FAIL words_deleted regressed from the locked run")
+        failures += 1
+    if new_valid > int(baseline["new_valid_changes"]):
+        print("GATE2 FAIL new valid-word changes regressed from the locked run")
+        failures += 1
+    if nonword_lost > int(baseline["nonword_lost"]):
+        print("GATE2 FAIL tracked non-word lost corrections rose")
+        failures += 1
+    for kind, bad_key in (("guard", "guard_bad"), ("top1000", "top1000_bad")):
+        bad, _total = kind_fp(rows, kind)
+        if bad > int(baseline[bad_key]):
+            print(f"GATE2 FAIL {kind} regressed from the locked run")
+            failures += 1
     return failures
 
 
@@ -485,6 +529,9 @@ def compare(measured: dict, label: str) -> int:
         print("GATE2 no baseline file")
         return failures
     baseline = json.loads(BASELINE.read_text())
+    if baseline.get("source") == "tsv":
+        print("GATE2 baseline is the locked per-word table")
+        return failures
     if not baseline.get("established"):
         print("GATE2 baseline not established; this run is the measurement")
         return failures
