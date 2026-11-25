@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-apks
-          gh run download 45624562369 -n securekeyboard-1.0.10-test -D release-apks
+          gh run download 45630759058 -n securekeyboard-1.0.10-test -D release-apks
           apk="$(find release-apks -name '*.apk' -print -quit)"
           test -n "${apk}"
           echo "APK=${apk}" >> "$GITHUB_ENV"
