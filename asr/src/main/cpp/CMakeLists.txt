@@ -13,8 +13,10 @@ endif()
 # AGP defaults to a Debug CMake build; inference in Debug is unusably slow, so always optimize.
 set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 
-# CPU features (armv8.2-a + dotprod + fp16, i.e. Cortex-A75 / Snapdragon 845 and newer) come from
-# -DGGML_CPU_ARM_ARCH in asr/build.gradle.kts so ggml enables its matching kernels.
+# arm64 phones get the Cortex-A75 kernels. x86_64 (the emulator test APK) must not.
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+endif()
 
 # Hardening for the JNI library and the bundled whisper.cpp objects.
 add_compile_options(-fstack-protector-strong -D_FORTIFY_SOURCE=2)

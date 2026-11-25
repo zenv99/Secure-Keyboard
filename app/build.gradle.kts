@@ -18,7 +18,13 @@ android {
         versionName = System.getenv("SK_VERSION_NAME") ?: "1.0"
         ndk {
             abiFilters.clear()
-            abiFilters.add("arm64-v8a") // on-device Whisper (:asr) is built for arm64 only
+            // Shipped builds stay arm64-v8a. The x86 dictation job sets SK_TEST_ABIS=x86_64.
+            val testAbis = System.getenv("SK_TEST_ABIS")
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            (if (testAbis.isEmpty()) listOf("arm64-v8a") else testAbis).forEach { abiFilters.add(it) }
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }

@@ -82,6 +82,12 @@ def compare_v109(old_apk: str, branch_apk: str) -> int:
         f"DICTATE_COMPARE v109_appended={old['appended']} v109_died={old['died']} "
         f"branch_appended={branch['appended']} branch_died={branch['died']}"
     )
+    if not branch["appended"]:
+        print("DICTATE_FAIL this build did not append text")
+        return 1
+    if branch["ms"] is None:
+        print("DICTATE_FAIL release-to-text was not logged")
+        return 1
     if old["appended"] and not branch["appended"]:
         print("DICTATE_REGRESSION v1.0.9 appended and this build did not")
         return 1

@@ -520,9 +520,13 @@ jobs:
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
           if [ "$SK_VERSION_CODE" -le 4484 ]; then export SK_VERSION_CODE=4485; fi
           export SK_VERSION_NAME="1.0.10"
+          # Test APK only. Whisper runs as x86_64 so the emulator is not translating arm64.
+          # The artifact uploaded for install stays arm64-v8a (this env var is not set there).
+          export SK_TEST_ABIS=x86_64
           ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
           mkdir -p release-apks
           cp app/build/outputs/apk/release/*.apk release-apks/sk-dictate.apk
+          unzip -l release-apks/sk-dictate.apk | awk '/lib\// {print}'
       - name: Download published v1.0.9
         env:
           GH_TOKEN: ${{ github.token }}
