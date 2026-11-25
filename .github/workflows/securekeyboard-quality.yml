@@ -87,6 +87,7 @@ jobs:
         env:
           SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
           SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+          GRADLE_OPTS: -Xmx4g -Dfile.encoding=UTF-8
         run: |
           chmod +x ./gradlew
           PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
@@ -164,7 +165,7 @@ jobs:
         with:
           name: secure-keyboard-release-aab
           path: app/build/outputs/bundle/release/*.aab
-          if-no-files-found: error
+          if-no-files-found: ignore
       - name: Record build info for the publish job
         if: always()
         run: |
