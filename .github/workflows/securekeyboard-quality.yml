@@ -575,6 +575,8 @@ jobs:
         run: |
           uname -m
           ls -l /dev/kvm || echo "NO_KVM"
+      - name: Install Android command-line tools when the image has none
+        run: bash securekeyboard-project/ci/setup_android_sdk.sh
       - name: Install Android SDK platform and NDK
         shell: bash
         run: |
@@ -638,7 +640,7 @@ jobs:
           force-avd-creation: false
           disable-animations: true
           emulator-boot-timeout: 1200
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
           script: |
             bash securekeyboard-project/ci/build_tapbench.sh
             PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/dictate_check.py hold release-apks/sk-dictate.apk
