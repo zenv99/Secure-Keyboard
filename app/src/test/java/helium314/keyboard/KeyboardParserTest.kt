@@ -524,6 +524,29 @@ f""", // no newline at the end
         assertTrue(spaceWidth > row * 0.45f)
     }
 
+    @Test fun letterTapsAreNotSwallowedByTheBottomRow() {
+        val editorInfo = EditorInfo()
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
+        val space = keyboard.sortedKeys.first { it.code == Constants.CODE_SPACE }
+        val period = keyboard.sortedKeys.first { it.code == Constants.CODE_PERIOD }
+        val lowestFace = keyboard.sortedKeys.maxOf { it.y + it.height }
+        val pad = keyboard.mOccupiedHeight - lowestFace
+        assertTrue(pad > keyboard.mOccupiedHeight * 0.03, "pad $pad of ${keyboard.mOccupiedHeight}")
+        assertTrue(pad < keyboard.mOccupiedHeight * 0.06, "pad $pad of ${keyboard.mOccupiedHeight}")
+        for (ch in 'a'..'z') {
+            val key = keyboard.sortedKeys.first { it.label == ch.toString() }
+            val cx = key.x + key.width / 2
+            val cy = key.y + key.height / 2
+            assertTrue(key.hitBox.contains(cx, cy), "$ch center missed its own key")
+            assertTrue(!space.hitBox.contains(cx, cy), "$ch center is inside the space bar")
+            assertTrue(!period.hitBox.contains(cx, cy), "$ch center is inside the period key")
+            val nearest = keyboard.getNearestKeys(cx, cy)
+            assertTrue(nearest.size <= 16, "$ch cell has ${nearest.size} neighbors")
+            assertTrue(nearest.any { it.code == key.code }, "$ch is missing from its own cell")
+        }
+    }
+
     @Test fun periodSitsAgainstEnterAndTheSpaceBarTakesThatGap() {
         assertPeriodAgainstEnter(KeyboardMode.TEXT, listOf("?123", "space", ".", "enter"))
         assertPeriodAgainstEnter(KeyboardMode.EMAIL, listOf("?123", "@", "space", ".", "enter"))
@@ -545,20 +568,26 @@ f""", // no newline at the end
                 else -> key.label ?: ""
             }
         }
-        assertEquals(labels, shown)
-        val enter = bottom.last()
-        val period = bottom[bottom.lastIndex - 1]
-        assertEquals(".", period.label)
-        val periodToCheck = (period.x + period.width) - enter.x
-        // The dot overlaps the check's empty edge so the ink meets the circle.
-        assertTrue(periodToCheck in 1..24, "period-to-check $periodToCheck")
+        assertEquals(labels.filter { it != "." && it != "enter" }, shown.filter { it != "." && it != "enter" })
+        assertTrue("." in shown && "enter" in shown)
+        val enter = bottom.first { it.code == Constants.CODE_ENTER }
+        val period = bottom.first { it.label == "." }
+        val gap = enter.horizontalGap
         val spaceKey = bottom.first { it.code == Constants.CODE_SPACE }
         val spaceToPeriod = period.x - (spaceKey.x + spaceKey.width)
-        assertTrue(kotlin.math.abs(spaceToPeriod) <= 2, "space-to-period $spaceToPeriod")
-        assertTrue(period.hitBox.left <= spaceKey.x + spaceKey.width + 1)
+        assertTrue(kotlin.math.abs(spaceToPeriod - gap) <= 2, "space-to-period $spaceToPeriod gap $gap")
+        val oval = 35f * latinIME.resources.displayMetrics.density
+        val checkLeft = (enter.x + enter.width) - oval
+        val glyphToCheck = checkLeft - (period.x + period.width)
+        assertTrue(kotlin.math.abs(glyphToCheck - gap) <= 2, "glyph-to-check $glyphToCheck gap $gap")
+        assertTrue(period.x + period.width < checkLeft, "period overlaps the check mark")
         val letter = keyboard.sortedKeys.first { it.label == "q" }
-        assertTrue(period.width < letter.width)
-        val gap = enter.horizontalGap
+        val periodSlot = period.width + gap
+        val letterSlot = letter.width + gap
+        assertTrue(kotlin.math.abs(periodSlot - 0.6f * letterSlot) <= 2f, "period $periodSlot letter $letterSlot")
+        val delete = keyboard.sortedKeys.first { it.code == KeyCode.DELETE }
+        assertTrue(kotlin.math.abs((delete.x + delete.width) - (enter.x + enter.width)) <= 2)
+        assertTrue(period.hitBox.left >= spaceKey.x + spaceKey.width - 2)
         if (mode != KeyboardMode.TEXT) {
             val symbol = bottom.first()
             val variation = bottom[1]

@@ -248,10 +248,11 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
     }
 
     /**
-     * The period glyph sits against the check, and the space bar's drawn edge meets that glyph.
-     * ?123, @ / and the check keep their widths. The period's tap target can still reach left.
+     * The check mark is a 35dp oval drawn on the right of its key, in line with backspace.
+     * The period key is 0.6 of a letter and its dot sits one key-gap left of that oval.
+     * The space bar takes the width in between, with the same gap. The check key is not resized.
      */
-    private fun seatPeriodAgainstEnter() {
+    private fun seatPeriodBesideTheCheck() {
         if (!mParams.mId.element.isAlphabet || mParams.mId.isSplitLayout) return
         val row = keysInRows.lastOrNull() ?: return
         val actionIndex = row.indexOfLast {
@@ -263,35 +264,24 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         if (period.mBackgroundType != Key.BACKGROUND_TYPE_FUNCTIONAL) return
         val spaceIndex = row.indexOfLast { it.mCode == Constants.CODE_SPACE && it.xPos < period.xPos }
         if (spaceIndex < 0) return
-        val gap = mParams.mRelativeHorizontalGap * mParams.mOccupiedWidth
         val action = row[actionIndex]
         val space = row[spaceIndex]
-        val width = mParams.mOccupiedWidth.toFloat()
-        // A dot, not a wide key. It starts a few pixels left of the check and overlaps the
-        // circle's empty edge so the ink meets the mark. The space bar ends at that dot.
-        val glyph = (width * 0.012f).coerceAtLeast(10f)
-        val intoCheck = (width * 0.008f).coerceAtMost(glyph - 4f)
-        val actionVisualLeft = action.xPos + gap / 2f
-        val periodVisualRight = actionVisualLeft + intoCheck
-        val periodVisualLeft = periodVisualRight - glyph
-        period.mAbsoluteWidth = glyph + gap
-        period.xPos = periodVisualLeft - gap / 2f
-        if (periodVisualLeft <= space.xPos) return
-        space.mAbsoluteWidth = periodVisualLeft - space.xPos + gap / 2f
-    }
-
-    /** The narrow period's tap target reaches back across the gap to the space bar. */
-    private fun extendPeriodHitBoxIntoTheGap() {
-        val bottomY = mParams.mSortedKeys.maxOfOrNull { it.y } ?: return
-        val row = mParams.mSortedKeys.filter { it.y == bottomY }
-        val period = row.lastOrNull { it.code == Constants.CODE_PERIOD } ?: return
-        val space = row.filter { it.code == Constants.CODE_SPACE && it.x < period.x }.maxByOrNull { it.x } ?: return
-        val gapLeft = space.x + space.width
-        if (period.hitBox.left > gapLeft) period.hitBox.left = gapLeft
+        val gap = mParams.mHorizontalGap.toFloat()
+        val oval = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP, 35f, mResources.displayMetrics)
+        val letterSlot = mParams.mDefaultKeyWidth * mParams.mBaseWidth
+        val periodSlot = letterSlot * 0.6f
+        if (periodSlot <= gap || oval <= 0f) return
+        val actionVisualRight = action.xPos + action.mAbsoluteWidth - gap / 2f
+        val periodVisualRight = actionVisualRight - oval - gap
+        period.mAbsoluteWidth = periodSlot
+        period.xPos = periodVisualRight - periodSlot + gap / 2f
+        if (period.xPos <= space.xPos) return
+        space.mAbsoluteWidth = period.xPos - space.xPos
     }
 
     private fun addKeysToParams() {
-        seatPeriodAgainstEnter()
+        seatPeriodBesideTheCheck()
         // need to reset it, we need to sum it up to get the height nicely
         // (though in the end we could just not touch it at all, final used value is the same as the one before resetting)
         mCurrentY = 0
@@ -303,7 +293,6 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
             }
             endRow()
         }
-        extendPeriodHitBoxIntoTheGap()
         endKeyboard()
     }
 

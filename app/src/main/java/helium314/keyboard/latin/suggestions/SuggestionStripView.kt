@@ -59,6 +59,7 @@ import helium314.keyboard.latin.utils.removePinnedKey
 import helium314.keyboard.latin.utils.setToolbarButtonsActivatedStateOnPrefChange
 import helium314.keyboard.latin.utils.suggestionStripStartOrder
 import helium314.keyboard.latin.utils.letterRowEdgeInsetPx
+import helium314.keyboard.latin.utils.stripIconGapPx
 import helium314.keyboard.latin.utils.packedStripKeyLayout
 import helium314.keyboard.latin.utils.StripStartKey
 import java.util.concurrent.atomic.AtomicBoolean
@@ -183,11 +184,6 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val emoji = createToolbarKey(context, ToolbarKey.EMOJI)
         emoji.layoutParams = packedStripKeyLayout(toolbarExpandKey.layoutParams.width)
         setupKey(emoji, colors, expand = false)
-        // The icons are smaller than their buttons. Pull the two buttons together so the
-        // drawings sit next to each other instead of in two padded slots.
-        val tighten = (8 * resources.displayMetrics.density).toInt()
-        (toolbarExpandKey.layoutParams as android.view.ViewGroup.MarginLayoutParams).marginEnd = -tighten
-        (emoji.layoutParams as android.view.ViewGroup.MarginLayoutParams).marginStart = -tighten
         stripEmojiKey = emoji
         val wrapper = findViewById<ViewGroup>(R.id.suggestions_strip_wrapper)
         val emojiIndex = suggestionStripStartOrder().indexOf(StripStartKey.EMOJI)
@@ -243,15 +239,23 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         if (applyingStripInset || width <= 0) return
-        val inset = letterRowEdgeInsetPx(
-            width,
-            resources.getFraction(R.fraction.config_key_horizontal_gap_holo, 1, 1),
-        )
+        val fraction = resources.getFraction(R.fraction.config_key_horizontal_gap_holo, 1, 1)
+        val gap = stripIconGapPx(width, fraction)
+        val inset = letterRowEdgeInsetPx(width, fraction)
+        val plusLp = toolbarExpandKey.layoutParams as android.view.ViewGroup.MarginLayoutParams
+        val emojiLp = stripEmojiKey?.layoutParams as? android.view.ViewGroup.MarginLayoutParams
         val voiceLp = voiceKeyView?.layoutParams as? android.view.ViewGroup.MarginLayoutParams
-        if (paddingStart == inset && paddingEnd == inset && (voiceLp?.marginEnd ?: 0) == 0) return
+        if (paddingStart == inset && paddingEnd == 0 && plusLp.marginEnd == 0
+            && emojiLp?.marginStart == gap && voiceLp?.marginEnd == inset
+        ) return
         applyingStripInset = true
-        voiceLp?.marginEnd = 0
-        setPaddingRelative(inset, paddingTop, inset, paddingBottom)
+        plusLp.marginStart = 0
+        plusLp.marginEnd = 0
+        // One key-gap between the plus and the emoji. The mic ends on the same inset as p.
+        emojiLp?.marginStart = gap
+        emojiLp?.marginEnd = 0
+        voiceLp?.marginEnd = inset
+        setPaddingRelative(inset, paddingTop, 0, paddingBottom)
         applyingStripInset = false
     }
 

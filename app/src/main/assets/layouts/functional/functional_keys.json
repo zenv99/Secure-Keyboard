@@ -12,7 +12,7 @@
     },
     { "label": "space" },
     { "$": "keyboard_state_selector",
-      "alphabet": { "label": "period", "width": 0.04, "groupId": 2, "labelFlags": 1073741824 }
+      "alphabet": { "label": "period", "width": 0.06, "groupId": 2, "labelFlags": 1073741824 }
     },
     { "label": "action", "width": 0.22, "labelFlags": 1073741824 }
   ]

@@ -114,7 +114,7 @@ public class ProximityInfo {
         Arrays.fill(proximityCharsArray, Constants.NOT_A_CODE);
         for (int i = 0; i < mGridSize; ++i) {
             final List<Key> neighborKeys = mGridNeighbors[i];
-            final int proximityCharsLength = neighborKeys.size();
+            final int proximityCharsLength = Math.min(neighborKeys.size(), MAX_PROXIMITY_CHARS_SIZE);
             int infoIndex = i * MAX_PROXIMITY_CHARS_SIZE;
             for (int j = 0; j < proximityCharsLength; ++j) {
                 final Key neighborKey = neighborKeys.get(j);
@@ -385,6 +385,18 @@ y |---+---+---+---+-v-+-|-+---+---+---+---+---|          | thresholdBase and get
             final ArrayList<Key> neighbors = new ArrayList<>(indexEnd - indexStart);
             for (int index = indexStart; index < indexEnd; index++) {
                 neighbors.add(neighborsFlatBuffer[index]);
+            }
+            // The native buffer holds 16 codes per cell. A shorter key (the iOS row pitch)
+            // puts more than 16 keys inside the search radius, and the extras used to spill
+            // into the next cell. The suggestion engine then committed a different letter.
+            // Keep the closest 16, so the key under the touch is always one of them.
+            final int centerX = (i % mGridWidth) * mCellWidth + mCellWidth / 2;
+            final int centerY = (i / mGridWidth) * mCellHeight + mCellHeight / 2;
+            neighbors.sort((a, b) -> Integer.compare(
+                    a.squaredDistanceToEdge(centerX, centerY),
+                    b.squaredDistanceToEdge(centerX, centerY)));
+            if (neighbors.size() > MAX_PROXIMITY_CHARS_SIZE) {
+                neighbors.subList(MAX_PROXIMITY_CHARS_SIZE, neighbors.size()).clear();
             }
             mGridNeighbors[i] = Collections.unmodifiableList(neighbors);
         }

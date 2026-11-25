@@ -21,6 +21,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.HorizontalScrollView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import helium314.keyboard.event.Event
@@ -145,6 +147,7 @@ class KeyboardSwitcher private constructor() {
         updateKeyboardThemeAndContextThemeWrapper(displayContext, getKeyboardTheme(displayContext))
         val inputView = InputViewBinding.inflate(LayoutInflater.from(themeContext))
         this.inputView = inputView
+        liftKeyboardAboveTheNavBar(inputView.keyboardFrame)
         emojiPalettes = null
         clipboardHistory = null
         inputView.wrapperView.keyboardActionListener = latinIME.mKeyboardActionListener
@@ -155,6 +158,24 @@ class KeyboardSwitcher private constructor() {
         prefs.registerOnSharedPreferenceChangeListener(inputView.suggestionStripView)
         PointerTracker.switchTo(inputView.keyboardView)
         return inputView.root
+    }
+
+    /**
+     * The keyboard's own bottom padding is the 9pt under the last key. The system
+     * navigation inset sits below that, so the 9pt stays visible above the gesture
+     * or 3-button bar.
+     */
+    private fun liftKeyboardAboveTheNavBar(frame: View) {
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            val lp = view.layoutParams
+            if (lp is MarginLayoutParams && lp.bottomMargin != nav) {
+                lp.bottomMargin = nav
+                view.layoutParams = lp
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(frame)
     }
 
     /** Marks the theme as outdated. The theme will be reloaded next time the keyboard is shown.

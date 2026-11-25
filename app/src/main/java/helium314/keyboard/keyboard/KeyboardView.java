@@ -382,7 +382,7 @@ public class KeyboardView extends View {
         final KeyDrawParams params = mKeyDrawParams.mayCloneAndUpdateParams((int) (key.getHeight() * mKeyScaleForText), attr);
         params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
 
-        if (!key.isSpacer() && !isTightPeriod(key)) {
+        if (!key.isSpacer()) {
             final Drawable background = key.selectBackgroundDrawable(
                     mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, mActionKeyBackground);
             onDrawKeyBackground(key, canvas, background);
@@ -397,19 +397,18 @@ public class KeyboardView extends View {
             @NonNull final Drawable background) {
         final int keyWidth = key.getDrawWidth();
         final int keyHeight = key.getHeight();
-        final int reachPeriod = spaceReachTowardPeriod(key);
         final int bgWidth, bgHeight, bgX, bgY;
         if (key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)
                 // HACK: To disable expanding normal/functional key background.
                 && !key.hasCustomActionLabel()) {
             bgWidth = (int) (background.getIntrinsicWidth() * mIconScaleFactor);
             bgHeight = (int) (background.getIntrinsicHeight() * mIconScaleFactor);
-            // The enter mark sits on the left of its wide key, beside the period.
-            bgX = key.getCode() == Constants.CODE_ENTER ? 0 : (keyWidth - bgWidth) / 2;
+            // The check mark's right edge is the key's right edge, in line with backspace.
+            bgX = key.getCode() == Constants.CODE_ENTER ? keyWidth - bgWidth : (keyWidth - bgWidth) / 2;
             bgY = (keyHeight - bgHeight) / 2;
         } else {
             final Rect padding = mKeyBackgroundPadding;
-            bgWidth = keyWidth + padding.left + padding.right + reachPeriod;
+            bgWidth = keyWidth + padding.left + padding.right;
             bgHeight = keyHeight + padding.top + padding.bottom;
             bgY = -padding.top;
             bgX = -padding.left;
@@ -418,31 +417,6 @@ public class KeyboardView extends View {
         canvas.translate(bgX, bgY);
         background.draw(canvas);
         canvas.translate(-bgX, -bgY);
-    }
-
-    /** The narrow period has no fill, so the space bar can run up to the dot. */
-    private static boolean isTightPeriod(@NonNull final Key key) {
-        return key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()
-                && key.getWidth() < key.getHeight() / 2;
-    }
-
-    /** Extra space-bar width so its white edge meets the period glyph. */
-    private int spaceReachTowardPeriod(@NonNull final Key key) {
-        if (key.getCode() != Constants.CODE_SPACE) return 0;
-        final Keyboard keyboard = getKeyboard();
-        if (keyboard == null) return 0;
-        Key period = null;
-        for (final Key other : keyboard.getSortedKeys()) {
-            if (other.getCode() == Constants.CODE_PERIOD && other.getY() == key.getY() && other.getX() > key.getX()) {
-                period = other;
-                break;
-            }
-        }
-        if (period == null) return 0;
-        final int ink = Math.max(6, period.getHeight() / 10);
-        final int glyphLeft = period.getX() + period.getWidth() - ink;
-        final int spaceRight = key.getX() + key.getWidth();
-        return Math.max(0, glyphLeft - spaceRight);
     }
 
     // Draw key top visuals.
@@ -469,10 +443,10 @@ public class KeyboardView extends View {
             // Vertical label text alignment.
             labelBaseline = centerY + labelCharHeight / 2.0f;
 
-            // The narrow period key keeps its dot against the check, not in the middle of the key.
+            // The dot sits on the right of its key, so the gap to the check is the row gap.
             if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
                 paint.setTextAlign(Align.RIGHT);
-                labelX = keyWidth;
+                labelX = keyWidth - labelCharWidth * 0.15f;
             } else if (key.isAlignLabelOffCenter() && mShowsHints) {
                 // The label is placed off center of the key. Currently used only on "phone number" layout
                 // to have letter hints shown nicely. We don't want to align it off center if hints are off.
@@ -615,8 +589,9 @@ public class KeyboardView extends View {
             int iconY = key.isAlignIconToBottom()
                 ? keyHeight - iconHeight
                 : (keyHeight - iconHeight) / 2; // Align vertically center.
-            // Same left edge as the enter background, so the mark stays beside the period.
-            int iconX = key.getCode() == Constants.CODE_ENTER ? 0 : (keyWidth - iconWidth) / 2;
+            int iconX = key.getCode() == Constants.CODE_ENTER
+                    ? keyWidth - iconWidth
+                    : (keyWidth - iconWidth) / 2;
             setKeyIconColor(key, icon, keyboard);
             drawIcon(canvas, icon, iconX, iconY, iconWidth, iconHeight);
         }

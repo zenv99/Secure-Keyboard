@@ -102,7 +102,11 @@ public class KeyDetector {
 
         int minDistance = Integer.MAX_VALUE;
         Key primaryKey = null;
-        for (final Key key: mKeyboard.getNearestKeys(touchX, touchY)) {
+        // Every key, not only the proximity cell. A crowded cell used to omit the letter
+        // under the finger, and the tap produced nothing.
+        final java.util.List<Key> candidates = mKeyboard.getSortedKeys();
+        for (final Key key: candidates) {
+            if (key.isSpacer()) continue;
             // An edge key always has its enlarged hitbox to respond to an event that occurred in
             // the empty area around the key. (@see Key#markAsLeftEdge(KeyboardParams)} etc.)
             if (!key.isOnKey(touchX, touchY)) {

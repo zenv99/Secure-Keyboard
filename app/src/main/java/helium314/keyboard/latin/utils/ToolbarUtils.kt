@@ -40,6 +40,10 @@ fun suggestionStripStartOrder(): List<StripStartKey> = listOf(StripStartKey.PLUS
 fun letterRowEdgeInsetPx(widthPx: Int, horizontalGapFraction: Float): Int =
     (widthPx * horizontalGapFraction / 2f).toInt()
 
+/** The full key gap, used between the plus and the emoji as well as between keys. */
+fun stripIconGapPx(widthPx: Int, horizontalGapFraction: Float): Int =
+    (widthPx * horizontalGapFraction).toInt()
+
 /** Emoji beside the plus: fixed size, no share of the spare strip width. */
 fun packedStripKeyLayout(sizePx: Int) = LinearLayout.LayoutParams(sizePx, LinearLayout.LayoutParams.MATCH_PARENT).apply {
     weight = 0f

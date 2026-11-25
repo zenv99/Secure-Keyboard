@@ -10,6 +10,7 @@ import helium314.keyboard.latin.utils.StripStartKey
 import helium314.keyboard.latin.utils.migrateKnownPlusMenu
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.letterRowEdgeInsetPx
+import helium314.keyboard.latin.utils.stripIconGapPx
 import helium314.keyboard.latin.utils.packedStripKeyLayout
 import helium314.keyboard.latin.utils.suggestionStripStartOrder
 import helium314.keyboard.latin.utils.upgradeToolbarPrefs
@@ -26,6 +27,7 @@ class StripOrderTest {
 
     @Test fun stripInsetMatchesHalfTheLetterGap() {
         assertEquals(8, letterRowEdgeInsetPx(1080, 0.015267f))
+        assertEquals(16, stripIconGapPx(1080, 0.015267f))
     }
 
     @Test fun emojiIsPackedAgainstThePlus() {
