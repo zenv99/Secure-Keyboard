@@ -82,30 +82,8 @@ jobs:
         env:
           ALLOW_UNPINNED: '0' # the pin in securekeyboard-project/asr/MODEL_SHA256 is enforced
         run: bash securekeyboard-project/ci/fetch_model.sh
-      - name: Unit tests (gate - release is not built or published if these fail)
-        timeout-minutes: 50
-        run: |
-          chmod +x ./gradlew
-          # Robolectric's jars come from Maven. A 429 is a download, not a test failure.
-          set +e
-          log="$(mktemp)"
-          ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
-          code=${PIPESTATUS[0]}
-          if [ "$code" -ne 0 ] && grep -q "429" "$log"; then
-            echo "Maven returned 429. Waiting, then retrying the unit tests."
-            sleep 30
-            ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
-            code=$?
-          fi
-          exit "$code"
-      - name: Upload test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugNoMinifyUnitTest
-          if-no-files-found: ignore
       - name: Build debug APK
+        if: always()
         env:
           SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
           SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
@@ -132,6 +110,7 @@ jobs:
           fi
           ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
       - name: Enforce no-INTERNET permission in produced APK
+        if: always()
         shell: bash
         run: |
           shopt -s nullglob
@@ -142,34 +121,71 @@ jobs:
           fi
           bash securekeyboard-project/ci/check_no_internet.sh "${apks[@]}"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: secure-keyboard-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
       - name: Upload the signed 1.0.10 test APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: securekeyboard-1.0.10-test
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: secure-keyboard-release-aab
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
       - name: Record build info for the publish job
+        if: always()
         run: |
           mkdir -p buildinfo
           echo "${SK_SIGNED:-0}" > buildinfo/signed
           echo "${SK_VERSION_NAME:-}" > buildinfo/version_name
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: secure-keyboard-buildinfo
           path: buildinfo/signed
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: secure-keyboard-version
           path: buildinfo/version_name
+      - name: Unit tests (gate - the job fails if these fail; the test APK is already uploaded)
+        id: units
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          GRADLE_OPTS: -Xmx4g -Dfile.encoding=UTF-8
+        run: |
+          chmod +x ./gradlew
+          # Robolectric's jars come from Maven. A 429 is a download, not a test failure.
+          set +e
+          log="$(mktemp)"
+          ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ] && grep -q "429" "$log"; then
+            echo "Maven returned 429. Waiting, then retrying the unit tests."
+            sleep 30
+            ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
+            code=$?
+          fi
+          exit "$code"
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugNoMinifyUnitTest
+          if-no-files-found: ignore
+      - name: Unit tests must pass
+        if: always() && steps.units.outcome != 'success'
+        run: exit 1
 
   autocorrect-signed:
     # Signed-APK autocorrect only. Starts with the other jobs so the numbers
