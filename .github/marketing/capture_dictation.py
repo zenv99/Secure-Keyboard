@@ -169,8 +169,8 @@ def serve_note() -> str:
         "<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head>"
         "<body style='margin:0;background:#ffffff;font-family:sans-serif'>"
         "<p style='margin:28px 20px 12px;font-size:22px;color:#111'>Note</p>"
-        "<input autofocus enterkeyhint='done' style='display:block;box-sizing:border-box;width:90%;"
-        "margin:0 auto;height:48px;font-size:20px;padding:12px'></body></html>"
+        "<input autofocus enterkeyhint='done' inputmode='text' style='display:block;box-sizing:border-box;"
+        "width:90%;margin:12px auto;height:140px;font-size:20px;padding:12px'></body></html>"
     )
     handler = lambda *args, **kwargs: SimpleHTTPRequestHandler(*args, directory=str(root), **kwargs)
     server = ThreadingHTTPServer(("127.0.0.1", 8765), handler)
@@ -191,7 +191,8 @@ def textarea_center(xml: str) -> tuple[int, int] | None:
             box = tuple(int(match.group(i)) for i in range(1, 5))
             if box not in boxes:
                 boxes.append(box)
-    below = [box for box in boxes if box[1] >= 400]
+    # The address bar sits near the top. The note field is the editor under it.
+    below = [box for box in boxes if box[1] >= 180]
     if not below:
         return None
     left, top, right, bottom = max(below, key=lambda box: (box[3] - box[1]) * (box[2] - box[0]))
