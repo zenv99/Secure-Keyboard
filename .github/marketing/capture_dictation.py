@@ -199,10 +199,11 @@ def textarea_center(xml: str) -> tuple[int, int] | None:
 
 
 def alphabet_on_screen() -> bool:
-    """q is key code 113. The phone/email layout has no q, so a To-field shot fails here.
+    """An empty field auto-caps, so the top-left letter is Q (81), not q (113).
 
-    The first dumpsys after the window is shown often reports height=0, because
-    LatinIME schedules a layout pass and returns before it runs. Callers poll.
+    The phone/email layout has neither. The first dumpsys after the window is
+    shown often reports height=0, because LatinIME schedules a layout pass and
+    returns before it runs. Callers poll.
     """
     report = sh("dumpsys input_method")
     shown = "mInputShown=true" in report
@@ -210,8 +211,9 @@ def alphabet_on_screen() -> bool:
     end = report.find("SK_LAYOUT end")
     body = report[start:end] if start >= 0 and end > start else ""
     codes = re.findall(r"key code=(-?\d+)", body)
-    print(f"LAYOUT shown={shown} n={len(codes)} q={'113' in codes} head={body[:160]!r}")
-    return shown and "113" in codes
+    letters = "113" in codes or "81" in codes
+    print(f"LAYOUT shown={shown} n={len(codes)} letters={letters} head={body[:160]!r}")
+    return shown and letters
 
 
 def wait_alphabet(seconds: float = 10) -> bool:
