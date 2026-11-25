@@ -380,7 +380,10 @@ object GlideTyping {
         }
         val opened = openSource(dict, keyboard) ?: return null
         val keyW = max(1f, keyboard.mMostCommonKeyWidth.toFloat())
-        val touches = touchPoints(typed, pointers, keyW)
+        val pitch = letterPitch(keyboard, keyW)
+        val touches = touchPoints(typed, pointers, keyW)?.map { point ->
+            point?.let { modelPoint(it[0] * keyW, it[1] * keyW, pitch) }
+        }?.toTypedArray()
         val corrected = ProximityAutocorrect.correct(
             typed, opened.first, opened.second,
             kept = false, sentenceStart = sentenceStart,
@@ -459,12 +462,61 @@ object GlideTyping {
         return letterTouches(typed, xs, ys, keyW)
     }
 
+    private data class LetterPitch(val x: Float, val y: Float)
+
+    /** Median gap between letter centres, so padding does not change a one-key step. */
+    private fun letterPitch(keyboard: Keyboard, keyW: Float): LetterPitch {
+        data class Centre(val x: Float, val y: Float)
+        val letters = ArrayList<Centre>()
+        for (ch in 'a'..'z') {
+            val key = keyboard.getKey(ch.code) ?: continue
+            val box = key.hitBox
+            letters.add(Centre((box.left + box.right) / 2f, (box.top + box.bottom) / 2f))
+        }
+        if (letters.size < 10) return LetterPitch(keyW, keyW)
+        val byY = letters.sortedBy { it.y }
+        val rows = ArrayList<ArrayList<Centre>>()
+        for (centre in byY) {
+            val row = rows.lastOrNull()
+            if (row == null || kotlin.math.abs(centre.y - row[0].y) > keyW * 0.45f) {
+                rows.add(arrayListOf(centre))
+            } else {
+                row.add(centre)
+            }
+        }
+        val gapsX = ArrayList<Float>()
+        for (row in rows) {
+            val xs = row.map { it.x }.sorted()
+            for (i in 0 until xs.size - 1) gapsX.add(xs[i + 1] - xs[i])
+        }
+        val rowY = rows.map { row -> row.map { it.y }.sorted()[row.size / 2] }.sorted()
+        val gapsY = ArrayList<Float>()
+        for (i in 0 until rowY.size - 1) gapsY.add(rowY[i + 1] - rowY[i])
+        fun median(values: List<Float>, fallback: Float): Float {
+            if (values.isEmpty()) return fallback
+            val sorted = values.sorted()
+            return sorted[sorted.size / 2].coerceAtLeast(1f)
+        }
+        return LetterPitch(median(gapsX, keyW), median(gapsY, keyW))
+    }
+
+    private fun modelPoint(xPx: Float, yPx: Float, pitch: LetterPitch): FloatArray {
+        return floatArrayOf(
+            helium314.keyboard.latin.autocorrect.KeyGeometry.inLockedUnits(
+                xPx, pitch.x, helium314.keyboard.latin.autocorrect.KeyGeometry.LOCKED_COLUMN_PITCH,
+            ),
+            helium314.keyboard.latin.autocorrect.KeyGeometry.inLockedUnits(
+                yPx, pitch.y, helium314.keyboard.latin.autocorrect.KeyGeometry.LOCKED_ROW_PITCH,
+            ),
+        )
+    }
+
     private fun centreInKeyWidths(keyboard: Keyboard, ch: Char, keyW: Float): FloatArray? {
         val cp = ch.code
         val key = keyboard.getKey(cp) ?: keyboard.getKey(Character.toUpperCase(cp))
         val box = key?.hitBox
         if (box != null && keyW > 0f) {
-            return floatArrayOf((box.left + box.right) / 2f / keyW, (box.top + box.bottom) / 2f / keyW)
+            return modelPoint((box.left + box.right) / 2f, (box.top + box.bottom) / 2f, letterPitch(keyboard, keyW))
         }
         return helium314.keyboard.latin.autocorrect.KeyGeometry.centre(ch)
     }
@@ -475,6 +527,7 @@ object GlideTyping {
     ): Pair<ProximityAutocorrect.WordSource, (Char, Char) -> Float>? {
         val vocab = vocabOf(dict) ?: return null
         val keyW = max(1f, keyboard?.mMostCommonKeyWidth?.toFloat() ?: 1f)
+        val pitch = if (keyboard == null) LetterPitch(keyW, keyW) else letterPitch(keyboard, keyW)
         val centres = HashMap<Char, FloatArray?>()
         fun centre(ch: Char): FloatArray? = centres.getOrPut(ch) {
             if (keyboard == null) return@getOrPut null
@@ -488,8 +541,15 @@ object GlideTyping {
             val ca = centre(a)
             val cb = centre(b)
             if (ca == null || cb == null) return qwerty
-            // A wide key must not make a same-row slip look like a far key. "tyies" is "types".
-            return min(hypot(ca[0] - cb[0], ca[1] - cb[1]) / keyW, qwerty)
+            // Column and row steps stay at the locked pitch, so a taller drawn row
+            // does not make b/g or k/i look like a far slip. "tyies" is still "types".
+            val dx = helium314.keyboard.latin.autocorrect.KeyGeometry.inLockedUnits(
+                ca[0] - cb[0], pitch.x, helium314.keyboard.latin.autocorrect.KeyGeometry.LOCKED_COLUMN_PITCH,
+            )
+            val dy = helium314.keyboard.latin.autocorrect.KeyGeometry.inLockedUnits(
+                ca[1] - cb[1], pitch.y, helium314.keyboard.latin.autocorrect.KeyGeometry.LOCKED_ROW_PITCH,
+            )
+            return min(hypot(dx, dy), qwerty)
         }
         val source = object : ProximityAutocorrect.WordSource {
             override val size: Int get() = vocab.words.size

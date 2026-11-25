@@ -12,6 +12,20 @@ object KeyGeometry {
     const val ADJACENT = 1.55f
     const val FAR = 8f
 
+    /**
+     * Column pitch and row pitch of the keyboard the Gate 2 lock was measured on,
+     * in letter widths. Drawn padding has changed since then. Distances are
+     * converted back into these units so a center tap keeps the same neighbor cost.
+     */
+    const val LOCKED_COLUMN_PITCH = 1.123f
+    const val LOCKED_ROW_PITCH = 1.353f
+
+    /** One step of the measured pitch, expressed in the locked letter-width units. */
+    fun inLockedUnits(deltaPx: Float, pitchPx: Float, lockedPitch: Float): Float {
+        if (pitchPx <= 1f) return deltaPx
+        return deltaPx / pitchPx * lockedPitch
+    }
+
     private data class Point(val x: Float, val y: Float)
 
     private val rows = arrayOf("qwertyuiop", "asdfghjkl", "zxcvbnm")

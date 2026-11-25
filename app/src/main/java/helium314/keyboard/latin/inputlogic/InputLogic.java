@@ -10,7 +10,6 @@ import static helium314.keyboard.latin.common.SuggestionSpanUtilsKt.getTextWithS
 
 import android.graphics.Color;
 import android.os.Build;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.text.SpannableString;
@@ -1836,13 +1835,11 @@ public final class InputLogic {
                 holder.set(retrieveOlderSuggestions(typedWordInfo, mSuggestedWords));
             }
         };
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            // This call blocks until the words arrive. Posting the lookup to the
-            // background handler and then parking deadlocks Robolectric's paused
-            // looper: that handler cannot run while this thread is parked, and the
-            // park timeout never elapses because the clock is paused. An NPE on
-            // that handler also kills the thread, so every later keystroke waits
-            // forever. The UI thread is blocked for the lookup either way.
+        if ("robolectric".equals(android.os.Build.FINGERPRINT)) {
+            // Robolectric's paused looper never runs the background handler while
+            // this thread waits on it, so the lookup has to happen here. On a
+            // device the handler runs, and doing it here blocks input dispatch
+            // for the whole hold-to-delete.
             getSuggestedWords(inputStyle, textAtCursor, SuggestedWords.NOT_A_SEQUENCE_NUMBER, deliver);
         } else {
             mInputLogicHandler.getSuggestedWords(() -> getSuggestedWords(

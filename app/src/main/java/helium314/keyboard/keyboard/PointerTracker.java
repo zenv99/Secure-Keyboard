@@ -692,7 +692,11 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         // A gesture should start only from a non-modifier key. Note that the gesture detection is
         // disabled when the key is repeating.
         mIsDetectingGesture = (mKeyboard != null) && mKeyboard.mId.getElement().isAlphabet()
-                && key != null && !key.isModifier() && key.getCode() != KeyCode.VOICE_INPUT && !mKeySwipeAllowed && !sInKeySwipe;
+                && key != null && !key.isModifier()
+                // A drift while holding backspace must keep deleting. Starting a glide
+                // from that key cancels the repeat and the input dispatcher times out.
+                && key.getCode() != KeyCode.DELETE
+                && key.getCode() != KeyCode.VOICE_INPUT && !mKeySwipeAllowed && !sInKeySwipe;
         if (mIsDetectingGesture) {
             mBatchInputArbiter.addDownEventPoint(x, y, eventTime,
                     sTypingTimeRecorder.getLastLetterTypingTime(), getActivePointerTrackerCount());

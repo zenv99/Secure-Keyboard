@@ -517,6 +517,37 @@ def probe_script(script: str, wait: float = 20.0) -> tuple[str, str]:
     return raw, log
 
 
+def text_replacement_omw(failures: list[str]) -> None:
+    """Type omw and a space. The private shortcut must expand to On my way!"""
+    phrase = "On my way!"
+    body = "v1\nomw\tOn my way!\n"
+    local = Path("/tmp/sk-replacements.txt")
+    local.write_text(body)
+    subprocess.call(["adb", "root"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.4)
+    subprocess.call(["adb", "push", str(local), "/data/local/tmp/sk-replacements.txt"], stdout=subprocess.DEVNULL)
+    for root in (f"/data/user_de/0/{PKG}", f"/data/user/0/{PKG}"):
+        sh(
+            f"if [ -d {root} ]; then mkdir -p {root}/files; "
+            f"cp /data/local/tmp/sk-replacements.txt {root}/files/text_replacements.txt; "
+            f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
+            f"chown $uid:$gid {root}/files/text_replacements.txt; "
+            f"chmod 660 {root}/files/text_replacements.txt; fi"
+        )
+    sh(f"am force-stop {PKG}")
+    time.sleep(0.4)
+    launch("plain", "")
+    focus_field()
+    time.sleep(0.5)
+    type_word("omw", cancel_cap=True)
+    time.sleep(0.4)
+    sh(KEYS.tap("space") + "; sleep 0.5")
+    got = read_text()
+    print(f"OMW got={got!r}")
+    if phrase not in got:
+        failures.append(f"omw did not expand: got {got!r} want {phrase!r}")
+
+
 def learning_gate(apk: str, failures: list[str]) -> None:
     """Backspace after an autocorrect must keep the typed word the next time.
 
@@ -1815,6 +1846,7 @@ def main() -> int:
         print(" - calibration did not type a-z and the alphabet sentence exactly")
         return 1
     learning_gate(apk, failures)
+    text_replacement_omw(failures)
     trackpad_highlight_holds(failures)
     for mode, seed, expect in (
         ("x-compose", "hello", "hello"),
