@@ -560,6 +560,8 @@ jobs:
 
   dictate-arm64:
     # Hold Send on an arm64 Android image so the arm64 speech library runs natively.
+    # The APK is built on x86. ndk-build does not run on an aarch64 host.
+    needs: [android-build-and-privacy]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     steps:
@@ -577,7 +579,7 @@ jobs:
           ls -l /dev/kvm || echo "NO_KVM"
       - name: Install Android command-line tools when the image has none
         run: bash securekeyboard-project/ci/setup_android_sdk.sh
-      - name: Install Android SDK platform and NDK
+      - name: Install Android SDK platform and build-tools
         shell: bash
         run: |
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
@@ -586,34 +588,18 @@ jobs:
           sdk_status=${PIPESTATUS[1]}
           set -e
           if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
-          "${SDKMANAGER}" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
-      - name: Cache on-device voice model
-        uses: actions/cache@v4
+          "${SDKMANAGER}" --install 'platforms;android-34' 'build-tools;37.0.0'
+      - name: Download the signed release APK
+        uses: actions/download-artifact@v4
         with:
-          path: app/src/main/assets/asr
-          key: asr-model-${{ hashFiles('securekeyboard-project/asr/MODEL_SHA256', 'securekeyboard-project/ci/fetch_model.sh') }}
-      - name: Fetch and verify on-device voice model
-        env:
-          ALLOW_UNPINNED: '0'
-        run: bash securekeyboard-project/ci/fetch_model.sh
-      - name: Build one signed release APK
-        env:
-          SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
-          SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+          name: secure-keyboard-release-apk
+          path: release-apks
+      - name: Name the release APK
         run: |
           set -euo pipefail
-          chmod +x ./gradlew
-          PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
-          printf '%s' "$SK_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/sk.jks"
-          keytool -list -keystore "$RUNNER_TEMP/sk.jks" -storepass "$PW" -alias securekeyboard >/dev/null
-          export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
-          export SK_KEYSTORE_PASSWORD="$PW"
-          export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-          if [ "$SK_VERSION_CODE" -le 4484 ]; then export SK_VERSION_CODE=4485; fi
-          export SK_VERSION_NAME="1.0.10"
-          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
-          mkdir -p release-apks
-          cp app/build/outputs/apk/release/*.apk release-apks/sk-dictate.apk
+          apk="$(find release-apks -name '*.apk' | head -1)"
+          test -n "$apk"
+          cp "$apk" release-apks/sk-dictate.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -626,9 +612,9 @@ jobs:
           path: |
             ~/.android/avd
             ~/.android/adb*
-            /usr/local/lib/android/sdk/system-images/android-34
-            /usr/local/lib/android/sdk/emulator
-          key: avd-34-google-apis-arm64-v8a
+            /home/runner/android-sdk/system-images/android-34
+            /home/runner/android-sdk/emulator
+          key: avd-34-google-apis-arm64-v8a-home
       - name: Install the arm64 emulator system image
         run: bash securekeyboard-project/ci/install_emulator_image.sh 'system-images;android-34;google_apis;arm64-v8a'
       - name: Hold to dictate on arm64
