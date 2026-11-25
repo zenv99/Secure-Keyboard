@@ -550,7 +550,8 @@ f""", // no newline at the end
         val period = bottom[bottom.lastIndex - 1]
         assertEquals(".", period.label)
         val periodToCheck = (period.x + period.width) - enter.x
-        assertTrue(kotlin.math.abs(periodToCheck) <= 2, "period-to-check $periodToCheck")
+        // The dot overlaps the check's empty edge so the ink meets the circle.
+        assertTrue(periodToCheck in 1..24, "period-to-check $periodToCheck")
         val spaceKey = bottom.first { it.code == Constants.CODE_SPACE }
         val spaceToPeriod = period.x - (spaceKey.x + spaceKey.width)
         assertTrue(kotlin.math.abs(spaceToPeriod) <= 2, "space-to-period $spaceToPeriod")

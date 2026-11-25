@@ -266,12 +266,16 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         val gap = mParams.mRelativeHorizontalGap * mParams.mOccupiedWidth
         val action = row[actionIndex]
         val space = row[spaceIndex]
-        // Just wide enough for the dot. The check mark is drawn at the action key's left edge.
-        val glyph = (mParams.mOccupiedWidth * 0.030f).coerceAtLeast(gap + 4f)
+        val width = mParams.mOccupiedWidth.toFloat()
+        // A dot, not a wide key. It starts a few pixels left of the check and overlaps the
+        // circle's empty edge so the ink meets the mark. The space bar ends at that dot.
+        val glyph = (width * 0.012f).coerceAtLeast(10f)
+        val intoCheck = (width * 0.008f).coerceAtMost(glyph - 4f)
         val actionVisualLeft = action.xPos + gap / 2f
+        val periodVisualRight = actionVisualLeft + intoCheck
+        val periodVisualLeft = periodVisualRight - glyph
         period.mAbsoluteWidth = glyph + gap
-        period.xPos = actionVisualLeft - glyph - gap / 2f
-        val periodVisualLeft = period.xPos + gap / 2f
+        period.xPos = periodVisualLeft - gap / 2f
         if (periodVisualLeft <= space.xPos) return
         space.mAbsoluteWidth = periodVisualLeft - space.xPos + gap / 2f
     }

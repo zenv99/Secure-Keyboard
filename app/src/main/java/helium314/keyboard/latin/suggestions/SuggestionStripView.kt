@@ -183,6 +183,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val emoji = createToolbarKey(context, ToolbarKey.EMOJI)
         emoji.layoutParams = packedStripKeyLayout(toolbarExpandKey.layoutParams.width)
         setupKey(emoji, colors, expand = false)
+        // The icons are smaller than their buttons. Pull the two buttons together so the
+        // drawings sit next to each other instead of in two padded slots.
+        val tighten = (8 * resources.displayMetrics.density).toInt()
+        (toolbarExpandKey.layoutParams as android.view.ViewGroup.MarginLayoutParams).marginEnd = -tighten
+        (emoji.layoutParams as android.view.ViewGroup.MarginLayoutParams).marginStart = -tighten
         stripEmojiKey = emoji
         val wrapper = findViewById<ViewGroup>(R.id.suggestions_strip_wrapper)
         val emojiIndex = suggestionStripStartOrder().indexOf(StripStartKey.EMOJI)

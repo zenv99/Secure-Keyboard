@@ -382,7 +382,7 @@ public class KeyboardView extends View {
         final KeyDrawParams params = mKeyDrawParams.mayCloneAndUpdateParams((int) (key.getHeight() * mKeyScaleForText), attr);
         params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
 
-        if (!key.isSpacer()) {
+        if (!key.isSpacer() && !isTightPeriod(key)) {
             final Drawable background = key.selectBackgroundDrawable(
                     mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, mActionKeyBackground);
             onDrawKeyBackground(key, canvas, background);
@@ -397,6 +397,7 @@ public class KeyboardView extends View {
             @NonNull final Drawable background) {
         final int keyWidth = key.getDrawWidth();
         final int keyHeight = key.getHeight();
+        final int reachPeriod = spaceReachTowardPeriod(key);
         final int bgWidth, bgHeight, bgX, bgY;
         if (key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)
                 // HACK: To disable expanding normal/functional key background.
@@ -408,7 +409,7 @@ public class KeyboardView extends View {
             bgY = (keyHeight - bgHeight) / 2;
         } else {
             final Rect padding = mKeyBackgroundPadding;
-            bgWidth = keyWidth + padding.left + padding.right;
+            bgWidth = keyWidth + padding.left + padding.right + reachPeriod;
             bgHeight = keyHeight + padding.top + padding.bottom;
             bgY = -padding.top;
             bgX = -padding.left;
@@ -417,6 +418,31 @@ public class KeyboardView extends View {
         canvas.translate(bgX, bgY);
         background.draw(canvas);
         canvas.translate(-bgX, -bgY);
+    }
+
+    /** The narrow period has no fill, so the space bar can run up to the dot. */
+    private static boolean isTightPeriod(@NonNull final Key key) {
+        return key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()
+                && key.getWidth() < key.getHeight() / 2;
+    }
+
+    /** Extra space-bar width so its white edge meets the period glyph. */
+    private int spaceReachTowardPeriod(@NonNull final Key key) {
+        if (key.getCode() != Constants.CODE_SPACE) return 0;
+        final Keyboard keyboard = getKeyboard();
+        if (keyboard == null) return 0;
+        Key period = null;
+        for (final Key other : keyboard.getSortedKeys()) {
+            if (other.getCode() == Constants.CODE_PERIOD && other.getY() == key.getY() && other.getX() > key.getX()) {
+                period = other;
+                break;
+            }
+        }
+        if (period == null) return 0;
+        final int ink = Math.max(6, period.getHeight() / 10);
+        final int glyphLeft = period.getX() + period.getWidth() - ink;
+        final int spaceRight = key.getX() + key.getWidth();
+        return Math.max(0, glyphLeft - spaceRight);
     }
 
     // Draw key top visuals.
