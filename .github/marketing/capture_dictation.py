@@ -199,12 +199,29 @@ def textarea_center(xml: str) -> tuple[int, int] | None:
 
 
 def alphabet_on_screen() -> bool:
-    """q is key code 113. The phone/email layout has no q, so a To-field shot fails here."""
+    """q is key code 113. The phone/email layout has no q, so a To-field shot fails here.
+
+    The first dumpsys after the window is shown often reports height=0, because
+    LatinIME schedules a layout pass and returns before it runs. Callers poll.
+    """
     report = sh("dumpsys input_method")
     shown = "mInputShown=true" in report
-    has_q = re.search(r"key code=113\b", report) is not None
-    print(f"LAYOUT shown={shown} q={has_q} sk={'SK_LAYOUT begin' in report}")
-    return shown and has_q
+    start = report.find("SK_LAYOUT begin")
+    end = report.find("SK_LAYOUT end")
+    body = report[start:end] if start >= 0 and end > start else ""
+    codes = re.findall(r"key code=(-?\d+)", body)
+    print(f"LAYOUT shown={shown} n={len(codes)} q={'113' in codes} head={body[:160]!r}")
+    return shown and "113" in codes
+
+
+def wait_alphabet(seconds: float = 10) -> bool:
+    """Poll the IME dump only. A UI dump here would hide the keyboard."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if alphabet_on_screen():
+            return True
+        time.sleep(1.0)
+    return False
 
 
 def open_chrome_note() -> tuple[str, tuple[int, int]]:
@@ -223,10 +240,9 @@ def open_chrome_note() -> tuple[str, tuple[int, int]]:
         found = textarea_center(xml)
         if found is not None:
             center = found
-        # A dump hides the IME. Tap after the dump, then read the layout from dumpsys.
+        # A dump hides the IME. Tap after the dump, then wait until the key faces exist.
         sh(f"input tap {center[0]} {center[1]}")
-        time.sleep(1.4)
-        if alphabet_on_screen():
+        if wait_alphabet(10):
             return "com.android.chrome", center
         print("FOCUS chrome page not on the alphabet yet")
     return "com.android.chrome", center
@@ -268,9 +284,10 @@ def open_messages_compose() -> tuple[str, tuple[int, int]] | None:
             continue
         center = found
         sh(f"input tap {center[0]} {center[1]}")
-        time.sleep(1.4)
-        if alphabet_on_screen():
+        if wait_alphabet(10):
             return "com.google.android.apps.messaging", center
+        texts = re.findall(r'text="([^"]{1,40})"', xml)
+        print("MESSAGES texts", texts[:12])
     return None
 
 
@@ -350,8 +367,7 @@ def main() -> int:
     # The last confirmation may have followed a UI dump, which hides the IME. Tap again
     # and capture with no dump in between.
     sh(f"input tap {center[0]} {center[1]}")
-    time.sleep(1.4)
-    if not alphabet_on_screen():
+    if not wait_alphabet(8):
         raise SystemExit("alphabet keyboard was not showing at capture")
     focus = sh("dumpsys window | grep mCurrentFocus")
     print(focus.strip())
