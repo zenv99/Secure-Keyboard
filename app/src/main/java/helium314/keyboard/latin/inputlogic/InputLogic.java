@@ -2508,6 +2508,15 @@ public final class InputLogic {
                 .equalsIgnoreCase(helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(b));
     }
 
+    /** "id" → "i'd" matches v1.0.9. Other common words stay as typed. */
+    private static boolean isIdContraction(final String typed, final String commit) {
+        if (typed == null || commit == null) return false;
+        if (!"id".equals(helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE.lettersOf(typed))) {
+            return false;
+        }
+        return "i'd".equals(commit.toLowerCase(java.util.Locale.ROOT).replace('’', '\''));
+    }
+
     /** All-caps only if the user typed all caps. Otherwise only a leading capital can remain. */
     private static boolean hasUppercaseLetter(final String word) {
         for (int i = 0; i < word.length(); ) {
@@ -2705,12 +2714,15 @@ public final class InputLogic {
                 stringToCommit = stringToCommit.toLowerCase(java.util.Locale.ROOT);
             }
         }
-        // Slang and learned words are protected after every other rule. Nothing
-        // below this line may replace them, including a transposition or a split.
+        // Slang, learned words, abbreviations, and common words are protected
+        // after every other rule. "id" may still become "i'd".
         if (typedWord != null && stringToCommit != null && !userShortcut
-                && mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                && !isIdContraction(typedWord, stringToCommit)
                 && !helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
-                    .allowedCapitalization(typedWord, stringToCommit)) {
+                    .allowedCapitalization(typedWord, stringToCommit)
+                && (mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                    || helium314.keyboard.latin.autocorrect.Abbreviations.isAbbreviation(typedWord)
+                    || helium314.keyboard.latin.autocorrect.FrequentWords.contains(typedWord))) {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }

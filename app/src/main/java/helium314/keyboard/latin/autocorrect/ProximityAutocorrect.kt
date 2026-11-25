@@ -466,12 +466,11 @@ object ProximityAutocorrect {
     fun commonOneEdit(letters: String, words: WordSource): String? {
         if (letters.length !in 2..18) return null
         if (SlangWords.isSlang(letters) || EnglishVariants.isVariant(letters)) return null
-        // An abbreviation is not a typo. "apr" stays "apr".
-        if (Abbreviations.isAbbreviation(letters)) return null
+        // An abbreviation or a common word is not a typo. "apr" and "usa" stay.
+        // "id" is left to the apostrophe path. A non-word still gets one edit below.
+        if (Abbreviations.isAbbreviation(letters) || FrequentWords.contains(letters)) return null
         val self = words.exact(letters)
         if (self != null && self.first.equals(letters, ignoreCase = true)) return null
-        // A common word is not rearranged. Other one-letter edits still apply.
-        val skipTranspose = FrequentWords.contains(letters)
         var bestWord: String? = null
         var bestProb = 0
         fun consider(candidate: String, minimum: Int) {
@@ -481,16 +480,14 @@ object ProximityAutocorrect {
             bestProb = hit.second
             bestWord = hit.first
         }
-        if (!skipTranspose) {
-            val chars = letters.toCharArray()
-            for (i in 0 until chars.size - 1) {
-                val saved = chars[i]
-                chars[i] = chars[i + 1]
-                chars[i + 1] = saved
-                consider(String(chars), 80)
-                chars[i + 1] = chars[i]
-                chars[i] = saved
-            }
+        val chars = letters.toCharArray()
+        for (i in 0 until chars.size - 1) {
+            val saved = chars[i]
+            chars[i] = chars[i + 1]
+            chars[i + 1] = saved
+            consider(String(chars), 80)
+            chars[i + 1] = chars[i]
+            chars[i] = saved
         }
         for (i in letters.indices) {
             // Only a doubled letter is removed. Dropping any letter turns "usa" into "us".
