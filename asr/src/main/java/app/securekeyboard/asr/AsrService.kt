@@ -41,6 +41,7 @@ class AsrService : Service() {
     private var loadMs = 0L
     private var holdDecodeMs = 0L
     private var releaseDecodeMs = 0L
+    @Volatile private var stopAt = 0L
 
     private val idleUnload = Runnable { worker.execute { closeWhisper() } }
 
@@ -48,6 +49,7 @@ class AsrService : Service() {
         when (message.what) {
             MSG_START -> { pendingStart = true; startToken++; handleStart(message.replyTo, startToken); true }
             MSG_STOP -> {
+                stopAt = System.currentTimeMillis()
                 // Released before the microphone was even opened (fast tap / retry window): cancel that start, otherwise
                 // the recorder would start later with nobody left to stop it and keep the microphone busy.
                 if (pendingStart) {
@@ -365,7 +367,15 @@ class AsrService : Service() {
                 }
                 audio.fill(0)
                 pcm.fill(0)
-                if (last) sessionText = ""
+                if (last) {
+                    sessionText = ""
+                    if (stopAt > 0) {
+                        android.util.Log.i(
+                            "SecureKeyboard.Dictate",
+                            "release-to-text ms=" + (System.currentTimeMillis() - stopAt),
+                        )
+                    }
+                }
                 reply(client, MSG_FINAL, text = text, last = last, meta = meta)
                 main.removeCallbacks(idleUnload)
                 main.postDelayed(idleUnload, IDLE_UNLOAD_MS)

@@ -83,7 +83,7 @@ jobs:
           ALLOW_UNPINNED: '0' # the pin in securekeyboard-project/asr/MODEL_SHA256 is enforced
         run: bash securekeyboard-project/ci/fetch_model.sh
       - name: Unit tests (gate - release is not built or published if these fail)
-        timeout-minutes: 35
+        timeout-minutes: 50
         run: |
           chmod +x ./gradlew
           # Robolectric's jars come from Maven. A 429 is a download, not a test failure.

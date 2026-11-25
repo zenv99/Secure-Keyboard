@@ -50,8 +50,15 @@ def prepare(apk: str) -> None:
 def one_hold(label: str) -> dict:
     failures: list[str] = []
     hold_on_send_appends(failures)
-    log = sh("logcat -d -s SecureKeyboard.Dictate:I")
-    match = re.search(r"release-to-text ms=(\d+)", log)
+    log = ""
+    match = None
+    # The final timing line is written when the last chunk is sent, just after the text lands.
+    for _ in range(8):
+        log = sh("logcat -d -s SecureKeyboard.Dictate:I")
+        match = re.search(r"release-to-text ms=(\d+)", log)
+        if match:
+            break
+        time.sleep(0.5)
     died = "voice service stopped unexpectedly (held=true)" in log
     appended = not failures
     ms = int(match.group(1)) if match else None

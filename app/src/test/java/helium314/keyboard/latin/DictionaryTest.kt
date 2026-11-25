@@ -55,10 +55,10 @@ class DictionaryTest {
 
     @Test fun readCombinedOutputForHistoryDict() {
         val dict = DictIO.readCombinedDictionary("src/test/resources/history_export.combined")
-        val tempFile = File("src/test/resources/somelist.temp")
+        val tempFile = File.createTempFile("history", ".combined")
         DictIO.writeCombinedDictionary(tempFile.absolutePath, dict)
         val dict2 = DictIO.readCombinedDictionary(tempFile.absolutePath)
-        val tempFile2 = File("src/test/resources/somelist2.temp")
+        val tempFile2 = File.createTempFile("history2", ".combined")
         DictIO.writeCombinedDictionary(tempFile2.absolutePath, dict2)
         assertEquals(tempFile.readText(), tempFile2.readText())
         tempFile.delete()
