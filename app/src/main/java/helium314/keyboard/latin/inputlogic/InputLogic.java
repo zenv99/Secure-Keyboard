@@ -2715,14 +2715,16 @@ public final class InputLogic {
             }
         }
         // Slang, learned words, abbreviations, and common words are protected
-        // after every other rule. "id" may still become "i'd".
-        if (typedWord != null && stringToCommit != null && !userShortcut
+        // after every other rule. A learned replacement and a grounded
+        // their/there swap still stand. "id" may still become "i'd".
+        if (!learnedChoice && typedWord != null && stringToCommit != null && !userShortcut
                 && !isIdContraction(typedWord, stringToCommit)
+                && !helium314.keyboard.latin.autocorrect.ContextCorrection.isUngroundedSwap(typedWord, stringToCommit)
                 && !helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
                     .allowedCapitalization(typedWord, stringToCommit)
                 && (mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                     || helium314.keyboard.latin.autocorrect.Abbreviations.isAbbreviation(typedWord)
-                    || helium314.keyboard.latin.autocorrect.FrequentWords.contains(typedWord))) {
+                    || helium314.keyboard.latin.autocorrect.CommonWords.contains(typedWord))) {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
