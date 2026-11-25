@@ -6,11 +6,13 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "securekeyboard-project" / "ci"))
-from emulator_ready import dismiss_anr, select_ime, settle_after_boot, wait_for_keyboard  # noqa: E402
+from emulator_ready import dismiss_anr, select_ime, settle_after_boot  # noqa: E402
 
 CERT = "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4"
 PKG = "app.securekeyboard.keyboard"
@@ -120,51 +122,167 @@ def tap_bounds(xml: str, pattern: str) -> bool:
     return True
 
 
-def open_empty_field() -> str:
-    """A plain textarea. The Messages To-field is a phone/email keyboard, not the alphabet."""
-    page = (
-        "data:text/html,"
-        "<html><body style=margin:40px;background:white;font-family:sans-serif>"
-        "<p>Note</p>"
-        "<textarea autofocus rows=8 style=width:100%;font-size:20px></textarea>"
-        "</body></html>"
-    )
-    sh("input keyevent 3")
-    time.sleep(0.5)
-    dismiss_anr()
-    started = sh(
-        "am start -a android.intent.action.VIEW "
-        f"-d '{page}' -p com.android.chrome"
-    )
-    print("OPEN chrome", started.strip().replace("\n", " ")[:240])
-    time.sleep(2.5)
-    dismiss_anr()
-    # First-run Chrome chrome sits above the page. A tap in the textarea focuses it.
-    sh("input tap 540 900")
-    time.sleep(1.0)
-    return "com.android.chrome"
-
-
-def focus_empty_editor(package: str) -> None:
-    xml = dump_ui()
-    if "phone number" in xml or "New conversation" in xml:
-        print("FOCUS still on the recipient screen; opening the plain page again")
-        open_empty_field()
-        return
+def tap_text(xml: str, text: str) -> bool:
+    escaped = re.escape(text)
     patterns = (
-        r'text="Text message"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
-        r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="Text message"',
+        rf'text="{escaped}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        rf'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="{escaped}"',
+        rf'content-desc="{escaped}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        rf'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*content-desc="{escaped}"',
+    )
+    return any(tap_bounds(xml, pattern) for pattern in patterns)
+
+
+def dismiss_setup_dialogs() -> bool:
+    """Clear Chrome or Messages first-run buttons. Leave the page itself alone."""
+    xml = dump_ui()
+    for label in (
+        "Accept & continue",
+        "Accept and continue",
+        "Use without an account",
+        "No thanks",
+        "Don't sign in",
+        "Skip",
+        "Got it",
+        "Continue",
+        "Don't allow",
+        "Not now",
+        "Keep Google",
+    ):
+        if tap_text(xml, label):
+            print("DISMISS", label)
+            time.sleep(1.0)
+            return True
+    dismiss_anr()
+    return False
+
+
+def serve_note() -> str:
+    """A one-page note the emulator reaches through adb reverse, not a data: URL.
+
+    A data: URL put through `adb shell` is cut at the first '<' or ';', and Chrome
+    then stays on the launcher. The page is plain text so the IME is the alphabet.
+    """
+    root = Path("/tmp/sk-note")
+    root.mkdir(exist_ok=True)
+    (root / "note.html").write_text(
+        "<!DOCTYPE html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head>"
+        "<body style='margin:0;background:#ffffff;font-family:sans-serif'>"
+        "<p style='margin:28px 20px 12px;font-size:22px;color:#111'>Note</p>"
+        "<textarea autofocus style='display:block;box-sizing:border-box;width:90%;margin:0 auto;"
+        "height:200px;font-size:20px;padding:12px'></textarea></body></html>"
+    )
+    handler = lambda *args, **kwargs: SimpleHTTPRequestHandler(*args, directory=str(root), **kwargs)
+    server = ThreadingHTTPServer(("127.0.0.1", 8765), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    reversed_port = adb("reverse", "tcp:8765", "tcp:8765")
+    print("REVERSE", ((reversed_port.stdout or "") + (reversed_port.stderr or "")).strip())
+    return "http://127.0.0.1:8765/note.html"
+
+
+def textarea_center(xml: str) -> tuple[int, int] | None:
+    """The page textarea, not Chrome's address bar. The bar sits above y=400."""
+    boxes: list[tuple[int, int, int, int]] = []
+    for pattern in (
         r'class="android.widget.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
         r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*class="android.widget.EditText"',
-    )
-    for pattern in patterns:
-        if tap_bounds(xml, pattern):
-            print(f"FOCUS tapped an editor in {package}")
-            time.sleep(1.2)
-            return
-    print(f"FOCUS tapping the textarea in {package}")
-    sh("input tap 540 900")
-    time.sleep(1.2)
+    ):
+        for match in re.finditer(pattern, xml):
+            box = tuple(int(match.group(i)) for i in range(1, 5))
+            if box not in boxes:
+                boxes.append(box)
+    below = [box for box in boxes if box[1] >= 400]
+    if not below:
+        return None
+    left, top, right, bottom = max(below, key=lambda box: (box[3] - box[1]) * (box[2] - box[0]))
+    return (left + right) // 2, (top + bottom) // 2
+
+
+def alphabet_on_screen() -> bool:
+    """q is key code 113. The phone/email layout has no q, so a To-field shot fails here."""
+    report = sh("dumpsys input_method")
+    shown = "mInputShown=true" in report
+    has_q = re.search(r"key code=113\b", report) is not None
+    print(f"LAYOUT shown={shown} q={has_q} sk={'SK_LAYOUT begin' in report}")
+    return shown and has_q
+
+
+def open_chrome_note() -> tuple[str, tuple[int, int]]:
+    url = serve_note()
+    sh("input keyevent 3")
+    time.sleep(0.4)
+    dismiss_anr()
+    started = sh(f"am start -a android.intent.action.VIEW -d {url} -p com.android.chrome")
+    print("OPEN chrome", started.strip().replace("\n", " ")[:300])
+    center = (540, 780)
+    for _ in range(12):
+        time.sleep(1.0)
+        if dismiss_setup_dialogs():
+            continue
+        xml = dump_ui()
+        found = textarea_center(xml)
+        if found is not None:
+            center = found
+        # A dump hides the IME. Tap after the dump, then read the layout from dumpsys.
+        sh(f"input tap {center[0]} {center[1]}")
+        time.sleep(1.4)
+        if alphabet_on_screen():
+            return "com.android.chrome", center
+        print("FOCUS chrome page not on the alphabet yet")
+    return "com.android.chrome", center
+
+
+def open_messages_compose() -> tuple[str, tuple[int, int]] | None:
+    """Compose to a fictional 555 number. The To field is a phone keyboard; the message field is not."""
+    sh("am start -a android.intent.action.SENDTO -d sms:5550100123")
+    time.sleep(2.0)
+    center: tuple[int, int] | None = None
+    for _ in range(10):
+        if dismiss_setup_dialogs():
+            continue
+        xml = dump_ui()
+        recipient = "phone number" in xml or "New conversation" in xml
+        if recipient and "5550100123" not in xml and "555-010-0123" not in xml:
+            tap_text(xml, "Type a name, phone number, or email")
+            sh("input text 5550100123")
+            time.sleep(1.0)
+            continue
+        if tap_text(xml, "Send to 5550100123") or tap_text(xml, "Send to 555-010-0123"):
+            print("FOCUS opened the thread for 5550100123")
+            time.sleep(1.5)
+            continue
+        found = None
+        for pattern in (
+            r'resource-id="com.google.android.apps.messaging:id/compose_message_text"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+            r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*resource-id="com.google.android.apps.messaging:id/compose_message_text"',
+            r'text="Text message"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+            r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="Text message"',
+        ):
+            match = re.search(pattern, xml)
+            if match:
+                box = tuple(int(match.group(i)) for i in range(1, 5))
+                found = ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
+                break
+        if found is None:
+            time.sleep(0.6)
+            continue
+        center = found
+        sh(f"input tap {center[0]} {center[1]}")
+        time.sleep(1.4)
+        if alphabet_on_screen():
+            return "com.google.android.apps.messaging", center
+    return None
+
+
+def focus_alphabet_field() -> tuple[str, tuple[int, int]]:
+    package, center = open_chrome_note()
+    if alphabet_on_screen():
+        return package, center
+    print("FOCUS chrome missed the alphabet; trying the Messages compose field")
+    messages = open_messages_compose()
+    if messages is not None:
+        return messages
+    raise SystemExit("alphabet keyboard did not appear; refusing a phone-layout or launcher shot")
 
 
 def keyboard_shown() -> bool:
@@ -224,25 +342,23 @@ def main() -> int:
     print("PACKAGE", sh(f"dumpsys package {PKG} | grep -E 'versionCode|versionName' | head -4"))
     print("USING", chosen)
     enable_keyboard()
-    # Open once so the app creates its data directory, then apply the light keyboard.
-    open_empty_field()
+    # Start the IME once so its data directory exists, then copy the light theme in.
+    sh(f"am start -n {PKG}/helium314.keyboard.settings.SettingsActivity")
+    time.sleep(1.5)
     set_light_keyboard()
-    used = open_empty_field()
-    focus_empty_editor(used)
-    if not wait_for_keyboard(PKG, 25):
-        # The host package is the stock app, not the keyboard package.
-        print("KEYBOARD wait on package did not match; checking the IME window")
-        deadline = time.time() + 20
-        while time.time() < deadline and not keyboard_shown():
-            focus_empty_editor(used)
-            time.sleep(1)
-    print("KEYBOARD shown", keyboard_shown())
+    used, center = focus_alphabet_field()
+    # The last confirmation may have followed a UI dump, which hides the IME. Tap again
+    # and capture with no dump in between.
+    sh(f"input tap {center[0]} {center[1]}")
+    time.sleep(1.4)
+    if not alphabet_on_screen():
+        raise SystemExit("alphabet keyboard was not showing at capture")
     focus = sh("dumpsys window | grep mCurrentFocus")
     print(focus.strip())
     if "isn't responding" in focus.lower():
         dismiss_anr()
+        raise SystemExit("anr had focus at capture")
     capture()
-    # Record which surface was used next to the image for the job log only.
     print("FIELD_APP", used)
     return 0
 
