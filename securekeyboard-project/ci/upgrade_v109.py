@@ -212,6 +212,22 @@ def labels(xml: str) -> str:
     return " | ".join(parts)
 
 
+def wait_for_alphabet(seconds: float = 25) -> None:
+    """The alphabet keyboard is up. Q is 81 when the field auto-caps, q is 113."""
+    from emulator_ready import dismiss_anr
+    deadline = time.time() + seconds
+    last = ""
+    while time.time() < deadline:
+        dismiss_anr()
+        last = adb("shell", "dumpsys", "input_method", check=False)
+        if "mInputShown=true" in last and ("key code=81 " in last or "key code=113 " in last):
+            print("alphabet keyboard is showing")
+            return
+        time.sleep(1)
+    start = last.find("SK_LAYOUT begin")
+    raise RuntimeError(f"alphabet keyboard did not show: {last[start:start+180]!r}")
+
+
 def wait_for_label(needle: str, seconds: float = 40) -> str:
     from emulator_ready import dismiss_anr
     deadline = time.time() + seconds
@@ -284,7 +300,8 @@ def main() -> None:
     adb("logcat", "-c")
     adb("shell", "am", "start", "-n", HOST)
     time.sleep(2)
-    wait_for_label("Voice input")
+    # A UI dump hides the IME, so the mic's "Voice input" label is never in it.
+    wait_for_alphabet()
     adb("shell", "am", "force-stop", "app.securekeyboard.tapbench")
     time.sleep(0.5)
     adb("shell", "am", "start", "-n", HOST, "--es", "mode", "probe", "--es", "word", "hi")
@@ -300,7 +317,7 @@ def main() -> None:
     if "hi" not in typed.casefold():
         raise RuntimeError(f"typing did not reach the field: {typed!r}")
     print(f"typed {typed!r}")
-    wait_for_label("Send")
+    wait_for_alphabet()
     print("upgrade_v109 ok")
 
 
