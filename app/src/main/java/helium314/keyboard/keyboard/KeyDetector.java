@@ -113,12 +113,11 @@ public class KeyDetector {
                 continue;
             }
             final int distance = key.squaredDistanceToEdge(touchX, touchY);
-            if (distance > minDistance) {
-                continue;
-            }
-            // To take care of hitbox overlaps, we compare key's code here too.
+            // A higher key code must not steal a tap that is closer to another key.
+            // The period (code 46) used to win every overlap with enter (code 10), so
+            // a tap on the check did nothing useful.
             if (primaryKey == null || distance < minDistance
-                    || key.getCode() > primaryKey.getCode()) {
+                    || (distance == minDistance && key.getCode() > primaryKey.getCode())) {
                 minDistance = distance;
                 primaryKey = key;
             }
