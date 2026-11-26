@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           mkdir -p before-apk after-apk
           gh run download 45700374493 -n securekeyboard-1.0.10-test -D before-apk
-          gh run download 45728021614 -n securekeyboard-1.0.10-test -D after-apk
+          gh run download 45731033599 -n securekeyboard-1.0.10-test -D after-apk
           before="$(find before-apk -name '*.apk' -print -quit)"
           after="$(find after-apk -name '*.apk' -print -quit)"
           test -n "${before}" && test -n "${after}"
