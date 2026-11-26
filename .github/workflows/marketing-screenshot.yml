@@ -1,13 +1,9 @@
 name: Marketing dictation screenshot
 
-# Separate from the release gates. Dispatch or a push of this file only.
+# Separate from the release gates. Manual runs only (Actions > Run workflow).
 on:
   workflow_dispatch:
-  push:
-    branches: ['cursor/v110-send-autocorrect-7421']
-    paths:
-      - '.github/workflows/marketing-screenshot.yml'
-      - '.github/marketing/**'
+
 
 permissions:
   contents: read

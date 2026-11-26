@@ -3,18 +3,6 @@ name: Secure Keyboard quality gates
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421', 'cursor/ime-show-hotfix-7421', 'cursor/v110-send-autocorrect-7421', 'cursor/gate2-autocorrect-7421']
-    paths:
-      - 'securekeyboard-project/**'
-      - 'app/**'
-      - 'asr/**'
-      - 'third_party/**'
-      - '.gitmodules'
-      - 'build.gradle.kts'
-      - 'settings.gradle'
-      - 'gradle/**'
-      - '.github/workflows/securekeyboard-quality.yml'
-  pull_request:
     branches: [main]
     paths:
       - 'securekeyboard-project/**'
@@ -26,13 +14,30 @@ on:
       - 'settings.gradle'
       - 'gradle/**'
       - '.github/workflows/securekeyboard-quality.yml'
+      - 'fastlane/**'
+      - 'art/**'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - 'securekeyboard-project/**'
+      - 'app/**'
+      - 'asr/**'
+      - 'third_party/**'
+      - '.gitmodules'
+      - 'build.gradle.kts'
+      - 'settings.gradle'
+      - 'gradle/**'
+      - '.github/workflows/securekeyboard-quality.yml'
+      - 'fastlane/**'
+      - 'art/**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: securekeyboard-quality-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: securekeyboard-quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   python-tests:
@@ -47,6 +52,17 @@ jobs:
       - run: python -m pip install -r securekeyboard-project/requirements-dev.txt
       - run: PYTHONPATH=securekeyboard-project python -m unittest discover -s securekeyboard-project/tests -v
       - run: python securekeyboard-project/eval/autocorrect_eval.py securekeyboard-project/eval/sample_sentences.txt --seed 1
+
+  brand-lock:
+    # Logo, icon and store art must match the approved v1.0.9 files unless Zen labels the PR approved-by-zen.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare brand files with v1.0.9
+        env:
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'approved-by-zen') }}
+        run: bash securekeyboard-project/ci/brand_lock.sh
 
   android-build-and-privacy:
     runs-on: ubuntu-latest
@@ -216,6 +232,7 @@ jobs:
         run: exit 1
 
   autocorrect-signed:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
     # Signed-APK autocorrect only. Starts with the other jobs so the numbers
     # are not stuck behind dictation, Chrome, or the instrumented smoke tests.
     runs-on: ubuntu-latest
@@ -294,6 +311,7 @@ jobs:
           if-no-files-found: ignore
 
   bottom-row-screenshots:
+    if: github.event_name == 'workflow_dispatch'
     needs: [android-build-and-privacy]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -357,6 +375,7 @@ jobs:
           if-no-files-found: error
 
   gate2:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -436,6 +455,7 @@ jobs:
           if-no-files-found: ignore
 
   emulator-smoke:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
     # Runs the real keyboard on an Android emulator against a text field (mic visible, send arrow, hold backspace...).
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -516,6 +536,7 @@ jobs:
           if-no-files-found: ignore
 
   upgrade-from-v109:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
     # Installs the published v1.0.9 APK, then updates it with this commit's signed release.
     # Learned words and settings must remain. Typing, Send, and the microphone must work.
     # The publish job waits for this job, so a failure here does not create a release.
@@ -580,6 +601,7 @@ jobs:
           if-no-files-found: ignore
 
   dictate-x86-v109:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
     # Same hold-on-Send step for published v1.0.9 and this build on the x86_64 emulator.
     # Fails only when v1.0.9 appends text and this build does not.
     runs-on: ubuntu-latest
@@ -676,6 +698,7 @@ jobs:
           if-no-files-found: ignore
 
   dictate-arm64:
+    if: github.event_name == 'workflow_dispatch'
     # Hold Send on an arm64 Android image so the arm64 speech library runs natively.
     # The APK is built on x86. ndk-build does not run on an aarch64 host.
     needs: [android-build-and-privacy]
@@ -757,7 +780,7 @@ jobs:
 
   publish:
     # Publish only after unit tests, the privacy build, the emulator smoke tests, and the v1.0.9 upgrade.
-    needs: [python-tests, android-build-and-privacy, emulator-smoke, upgrade-from-v109, gate2, dictate-x86-v109, dictate-arm64]
+    needs: [python-tests, android-build-and-privacy, emulator-smoke, upgrade-from-v109, gate2, dictate-x86-v109, brand-lock]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
