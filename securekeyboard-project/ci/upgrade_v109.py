@@ -328,7 +328,7 @@ def main() -> None:
     if "hi" not in typed.casefold():
         tail = adb("logcat", "-d", "-s", "TapBench:I", "SecureKeyboard.Autocorrect:I", check=False)[-800:]
         raise RuntimeError(f"typing did not reach the field: {typed!r} log={tail!r}")
-    print(f"typed {typed!r}")
+    print(f"typed {typed!r}")  # keep the learned word and a typed "hi" after the v1.0.9 upgrade
     wait_for_alphabet()
     print("upgrade_v109 ok")
 
