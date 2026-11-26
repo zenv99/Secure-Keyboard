@@ -78,8 +78,16 @@ class SetupNavigationTest {
         waitDesc("setup-checklist")
         device.executeShellCommand("ime enable $ime")
         device.executeShellCommand("ime set $ime")
-        val finish = device.wait(Until.findObject(By.desc("setup-finish")), 8_000)
-        if (finish != null) finish.click() else clickDesc("setup-configure")
+        // Finish and Configure sit at the bottom of a scrolling page, below the top bar.
+        var button: androidx.test.uiautomator.UiObject2? = null
+        for (attempt in 0 until 6) {
+            button = device.findObject(By.desc("setup-finish")) ?: device.findObject(By.desc("setup-configure"))
+            if (button != null) break
+            device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4,
+                device.displayWidth / 2, device.displayHeight / 4, 20)
+            Thread.sleep(500)
+        }
+        (button ?: throw AssertionError("missing setup-finish and setup-configure after scrolling")).click()
         waitText(settingsTitle)
         assertNull("setup completed on a dead end", device.findObject(By.desc("setup-checklist")))
         device.pressBack()

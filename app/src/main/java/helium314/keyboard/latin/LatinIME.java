@@ -2019,6 +2019,7 @@ public class LatinIME extends InputMethodService implements
         mHandler.cancelUpdateSuggestionStrip();
         mHandler.cancelResumeSuggestions();
         mInputLogic.commitComposingKeepingText();
+        if (!toInsert.trim().isEmpty()) mInputLogic.mConnection.noteOwnInsert();
         updateVoiceKeyMode();
     }
 

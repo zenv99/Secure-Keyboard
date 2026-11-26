@@ -156,6 +156,19 @@ public final class RichInputConnection implements PrivateCommandPerformer {
 
     /** True after this session committed text, even if the app then reports an unknown selection. */
     private boolean mAcceptedText;
+    /** When the keyboard itself last inserted text (dictation). 0 = none pending. */
+    private long mOwnInsertAt;
+    /** How long a live "empty" read may lag behind text the keyboard just inserted. */
+    private static final long OWN_INSERT_GRACE_MS = 1500;
+
+    /**
+     * The keyboard just put text into the field. The app applies it a moment later, so a live
+     * read in that window can still say "empty". Do not let that stale read turn Send into the mic.
+     */
+    public void noteOwnInsert() {
+        mOwnInsertAt = SystemClock.uptimeMillis();
+        mAcceptedText = true;
+    }
     /** The last probe could not read the editor. Not the same as an empty field. */
     private boolean mTextUnreadable;
 
@@ -311,7 +324,13 @@ public final class RichInputConnection implements PrivateCommandPerformer {
             mTextUnreadable = false;
             return remember(FIELD_TEXT);
         }
-        // A live empty read wins over a stale cursor position from when the field opened.
+        // A live empty read wins over a stale cursor position from when the field opened,
+        // but not over text the keyboard inserted a moment ago that the app has not applied yet.
+        if (explicitEmpty && mOwnInsertAt != 0
+                && SystemClock.uptimeMillis() - mOwnInsertAt < OWN_INSERT_GRACE_MS) {
+            mTextUnreadable = false;
+            return remember(FIELD_TEXT);
+        }
         if (explicitEmpty) {
             mAcceptedText = false;
             mTextUnreadable = false;
@@ -674,6 +693,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
 
     /** Forget the local copy so a cleared field is not written back as composing text. */
     public void dropCachedText() {
+        mOwnInsertAt = 0;
         mComposingText.setLength(0);
         mCommittedTextBeforeComposingText.setLength(0);
         mExpectedSelStart = INVALID_CURSOR_POSITION;
