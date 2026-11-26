@@ -383,8 +383,14 @@ public class KeyboardView extends View {
         params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
 
         if (!key.isSpacer()) {
-            final Drawable background = key.selectBackgroundDrawable(
+            Drawable background = key.selectBackgroundDrawable(
                     mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, mActionKeyBackground);
+            // The functional face matches the keyboard chrome, so a period key
+            // would be invisible. Draw it with the space bar's fill, at the check's size.
+            if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()
+                    && mSpacebarBackground != null && mSpacebarBackground.getConstantState() != null) {
+                background = mSpacebarBackground.getConstantState().newDrawable().mutate();
+            }
             onDrawKeyBackground(key, canvas, background);
         }
         if (!mTrackpadHighlight) onDrawKeyTopVisuals(key, canvas, paint, params);
