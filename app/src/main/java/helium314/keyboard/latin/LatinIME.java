@@ -2316,15 +2316,11 @@ public class LatinIME extends InputMethodService implements
         startActivity(intent);
     }
 
-    /** One location fix, inserted as a maps link. The activity is not exported. */
+    /** Location is not offered. A leftover plus-menu key must not ask for a permission. */
     public void launchLocation() {
-        helium314.keyboard.latin.attach.AttachBridge.INSTANCE.setListener(result -> {
-            handleAttachResult(result);
-            return kotlin.Unit.INSTANCE;
-        });
-        final android.content.Intent intent = new android.content.Intent(this, helium314.keyboard.latin.attach.LocationTrampolineActivity.class);
-        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION | android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
-        startActivity(intent);
+        if (mDisplayContext != null) {
+            android.widget.Toast.makeText(mDisplayContext, R.string.location_unavailable, android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void handleAttachResult(final helium314.keyboard.latin.attach.AttachResult result) {

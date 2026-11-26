@@ -43,6 +43,7 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.protectedPrefs
 import helium314.keyboard.latin.utils.migrateKnownPlusMenu
 import helium314.keyboard.latin.utils.ensureAutofillOnUnmodifiedPlusMenu
+import helium314.keyboard.latin.utils.stripLocationFromToolbar
 import helium314.keyboard.latin.utils.upgradeToolbarPrefs
 import helium314.keyboard.latin.utils.writeCustomKeyCodes
 import helium314.keyboard.settings.screens.colorPrefsAndResIds
@@ -763,6 +764,7 @@ private object AppUpgrade {
         }
         upgradeToolbarPrefs(prefs)
         ensureAutofillOnUnmodifiedPlusMenu(prefs)
+        stripLocationFromToolbar(prefs)
         // New portrait size applies when the height scale was never saved. A saved scale keeps its pixel height.
         IosKeyboardGeometry.applyUnlessHeightWasCustomized(context, prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure

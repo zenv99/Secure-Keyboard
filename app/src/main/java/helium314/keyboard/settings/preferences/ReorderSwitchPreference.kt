@@ -37,7 +37,7 @@ fun ReorderSwitchPreference(setting: Setting, default: String) {
         val prefs = ctx.prefs()
         val items = prefs.getString(setting.key, default)!!.split(Separators.ENTRY).mapNotNull {
             val both = it.split(Separators.KV)
-            if (both.first() == "BACKGROUND_GATHERING") null
+            if (both.first() == "BACKGROUND_GATHERING" || both.first() == "LOCATION") null
             else KeyAndState(both.first(), both.last().toBoolean())
         }
         ReorderDialog(

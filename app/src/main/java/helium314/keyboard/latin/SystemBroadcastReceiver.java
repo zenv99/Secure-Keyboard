@@ -27,9 +27,9 @@ import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils;
 import helium314.keyboard.settings.SettingsActivity;
 
 /**
- * This class detects the {@link Intent#ACTION_MY_PACKAGE_REPLACED} broadcast intent when this IME
- * package has been replaced by a newer version of the same package. This class also detects
- * {@link Intent#ACTION_BOOT_COMPLETED} and {@link Intent#ACTION_USER_INITIALIZE} broadcast intent.
+ * This class detects {@link Intent#ACTION_MY_PACKAGE_REPLACED} when this IME package is replaced,
+ * and {@link Intent#ACTION_LOCALE_CHANGED} when the system locale changes. It does not listen for
+ * boot. The launcher-icon state is stored by PackageManager and does not need a reboot to stick.
  * <p>
  * If this IME has already been installed in the system image and a new version of this IME has
  * been installed, {@link Intent#ACTION_MY_PACKAGE_REPLACED} is received by this receiver and it
@@ -43,10 +43,6 @@ import helium314.keyboard.settings.SettingsActivity;
  * {@link Intent#ACTION_MY_PACKAGE_REPLACED} will be sent and the setup wizard's icon will appear
  * on the launcher.
  * <p>
- * When the device has been booted, {@link Intent#ACTION_BOOT_COMPLETED} is received by this
- * receiver and it checks whether the setup wizard's icon should be appeared or not on the launcher
- * depending on which partition this IME is installed.
- * <p>
  * When the system locale has been changed, {@link Intent#ACTION_LOCALE_CHANGED} is received by
  * this receiver and the {@link KeyboardLayoutSet}'s cache is cleared.
  */
@@ -56,9 +52,6 @@ public final class SystemBroadcastReceiver extends BroadcastReceiver {
     /** Only system broadcasts. Anything else is ignored, even though the receiver is exported. */
     private static final Set<String> ALLOWED_ACTIONS = Set.of(
             Intent.ACTION_MY_PACKAGE_REPLACED,
-            Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_LOCKED_BOOT_COMPLETED,
-            Intent.ACTION_USER_INITIALIZE,
             Intent.ACTION_LOCALE_CHANGED
     );
 
@@ -68,9 +61,6 @@ public final class SystemBroadcastReceiver extends BroadcastReceiver {
         if (!ALLOWED_ACTIONS.contains(intentAction)) return;
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intentAction)) {
             Log.i(TAG, "Package has been replaced: " + context.getPackageName());
-            toggleAppIcon(context);
-        } else if (Intent.ACTION_BOOT_COMPLETED.equals(intentAction)) {
-            Log.i(TAG, "Boot has been completed");
             toggleAppIcon(context);
         } else if (Intent.ACTION_LOCALE_CHANGED.equals(intentAction)) {
             Log.i(TAG, "System locale changed");

@@ -24,7 +24,6 @@ class PlusMenuTest {
             listOf(
                 ToolbarKey.PHOTO,
                 ToolbarKey.CAMERA,
-                ToolbarKey.LOCATION,
                 ToolbarKey.CONTACT,
                 ToolbarKey.DOCUMENT,
                 ToolbarKey.AUTOFILL,
@@ -40,6 +39,7 @@ class PlusMenuTest {
     @Test fun plusMenuHidesDebugCursorAndNetworkItems() {
         val shown = enabledToolbarKeys(defaultToolbarPref).toSet()
         assertFalse(ToolbarKey.BACKGROUND_GATHERING in shown)
+        assertFalse(ToolbarKey.LOCATION in shown)
         assertFalse(ToolbarKey.LEFT in shown)
         assertFalse(ToolbarKey.RIGHT in shown)
         assertFalse(ToolbarKey.NUMPAD in shown)

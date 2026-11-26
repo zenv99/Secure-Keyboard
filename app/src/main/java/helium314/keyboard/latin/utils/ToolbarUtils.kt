@@ -171,7 +171,7 @@ val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java))
 
 /** What the (+) button opens. Short, and in the order used on an iOS keyboard. */
 val standardPlusMenu = listOf(
-    PHOTO, CAMERA, LOCATION, CONTACT, DOCUMENT, AUTOFILL, EMOJI, CLIPBOARD, TEXT_REPLACEMENT, SETTINGS,
+    PHOTO, CAMERA, CONTACT, DOCUMENT, AUTOFILL, EMOJI, CLIPBOARD, TEXT_REPLACEMENT, SETTINGS,
 )
 
 /** The plus row before Autofill was added. An unmodified copy of this gains Autofill. */
@@ -186,7 +186,7 @@ fun isLegacyPlusMenu(keys: List<ToolbarKey>) = keys == legacyPlusMenu()
 
 val defaultToolbarPref by lazy {
     val enabled = standardPlusMenu.toSet()
-    val others = entries.filterNot { it in enabled || it == CLOSE_HISTORY || it == BACKGROUND_GATHERING }
+    val others = entries.filterNot { it in enabled || it == CLOSE_HISTORY || it == BACKGROUND_GATHERING || it == LOCATION }
     standardPlusMenu.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
@@ -203,13 +203,13 @@ fun enabledToolbarKeys(serialized: String): List<ToolbarKey> =
         } else null
     }
 
-val defaultPinnedToolbarPref = entries.filterNot { it == CLOSE_HISTORY || it == BACKGROUND_GATHERING }.joinToString(Separators.ENTRY) {
+val defaultPinnedToolbarPref = entries.filterNot { it == CLOSE_HISTORY || it == BACKGROUND_GATHERING || it == LOCATION }.joinToString(Separators.ENTRY) {
     it.name + Separators.KV + (it == VOICE)
 }
 
 val defaultClipboardToolbarPref by lazy {
     val default = listOf(CLEAR_CLIPBOARD, UP, DOWN, LEFT, RIGHT, UNDO, CUT, COPY, PASTE, SELECT_WORD, CLOSE_HISTORY)
-    val others = entries.filterNot { it in default || it == BACKGROUND_GATHERING }
+    val others = entries.filterNot { it in default || it == BACKGROUND_GATHERING || it == LOCATION }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
@@ -228,6 +228,22 @@ fun plusMenuBeforeLocation() = listOf(
 fun heliBoardDefaultPlusMenu() = listOf(
     SETTINGS, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT,
 )
+
+/** Location is not a keyboard feature. Turn the key off wherever a saved menu still has it. */
+fun stripLocationFromToolbar(prefs: SharedPreferences) {
+    for (pref in listOf(
+        Settings.PREF_TOOLBAR_KEYS,
+        Settings.PREF_PINNED_TOOLBAR_KEYS,
+        Settings.PREF_CLIPBOARD_TOOLBAR_KEYS,
+    )) {
+        val value = prefs.getString(pref, null) ?: continue
+        val off = ToolbarKey.LOCATION.name + Separators.KV + false
+        val stripped = value.split(Separators.ENTRY).joinToString(Separators.ENTRY) {
+            if (it.substringBefore(Separators.KV) == ToolbarKey.LOCATION.name) off else it
+        }
+        if (stripped != value) prefs.edit { putString(pref, stripped) }
+    }
+}
 
 /** An unmodified current plus row gains Autofill. A custom or reordered row is left alone. */
 fun ensureAutofillOnUnmodifiedPlusMenu(prefs: SharedPreferences) {

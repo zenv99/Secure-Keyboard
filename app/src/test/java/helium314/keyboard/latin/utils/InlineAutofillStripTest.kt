@@ -48,9 +48,11 @@ class InlineAutofillStripTest {
 
     private fun save(prefs: android.content.SharedPreferences, enabled: List<ToolbarKey>) {
         val on = enabled.toSet()
-        val value = ToolbarKey.entries.joinToString(helium314.keyboard.latin.common.Constants.Separators.ENTRY) {
-            it.name + helium314.keyboard.latin.common.Constants.Separators.KV + (it in on)
-        }
+        val others = ToolbarKey.entries.filterNot { it in on || it == ToolbarKey.CLOSE_HISTORY }
+        val entry = helium314.keyboard.latin.common.Constants.Separators.ENTRY
+        val kv = helium314.keyboard.latin.common.Constants.Separators.KV
+        val value = enabled.joinToString(entry) { it.name + kv + true } + entry +
+            others.joinToString(entry) { it.name + kv + false }
         prefs.edit().putString(helium314.keyboard.latin.settings.Settings.PREF_TOOLBAR_KEYS, value).commit()
     }
 }
