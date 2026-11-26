@@ -117,6 +117,7 @@ fun getCodeForToolbarKey(key: ToolbarKey) = Settings.getInstance().getCustomTool
     DOCUMENT -> KeyCode.ATTACH_DOCUMENT
     CONTACT -> KeyCode.ATTACH_CONTACT
     LOCATION -> KeyCode.ATTACH_LOCATION
+    AUTOFILL -> KeyCode.AUTOFILL
     LEFT -> KeyCode.ARROW_LEFT
     RIGHT -> KeyCode.ARROW_RIGHT
     UP -> KeyCode.ARROW_UP
@@ -159,7 +160,7 @@ enum class ToolbarKey {
     VOICE, CLIPBOARD, NUMPAD, DPAD, UNDO, REDO, SETTINGS, SELECT_ALL, SELECT_WORD, COPY, CUT, PASTE, ONE_HANDED, FLOATING, SPLIT,
     INCOGNITO, AUTOCORRECT, CLEAR_CLIPBOARD, CLOSE_HISTORY, EMOJI, LEFT, RIGHT, UP, DOWN, WORD_LEFT, WORD_RIGHT,
     PAGE_UP, PAGE_DOWN, FULL_LEFT, FULL_RIGHT, PAGE_START, PAGE_END, BACKGROUND_GATHERING, TEXT_REPLACEMENT, LANGUAGE,
-    PHOTO, CAMERA, LOCATION, DOCUMENT, CONTACT
+    PHOTO, CAMERA, LOCATION, DOCUMENT, CONTACT, AUTOFILL
 }
 
 enum class ToolbarMode {
@@ -170,6 +171,11 @@ val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java))
 
 /** What the (+) button opens. Short, and in the order used on an iOS keyboard. */
 val standardPlusMenu = listOf(
+    PHOTO, CAMERA, LOCATION, CONTACT, DOCUMENT, AUTOFILL, EMOJI, CLIPBOARD, TEXT_REPLACEMENT, SETTINGS,
+)
+
+/** The plus row before Autofill was added. An unmodified copy of this gains Autofill. */
+fun plusMenuBeforeAutofill() = listOf(
     PHOTO, CAMERA, LOCATION, CONTACT, DOCUMENT, EMOJI, CLIPBOARD, TEXT_REPLACEMENT, SETTINGS,
 )
 
@@ -222,6 +228,13 @@ fun plusMenuBeforeLocation() = listOf(
 fun heliBoardDefaultPlusMenu() = listOf(
     SETTINGS, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT,
 )
+
+/** An unmodified current plus row gains Autofill. A custom or reordered row is left alone. */
+fun ensureAutofillOnUnmodifiedPlusMenu(prefs: SharedPreferences) {
+    if (!prefs.contains(Settings.PREF_TOOLBAR_KEYS)) return
+    if (getEnabledToolbarKeys(prefs) != plusMenuBeforeAutofill()) return
+    prefs.edit { putString(Settings.PREF_TOOLBAR_KEYS, defaultToolbarPref) }
+}
 
 /**
  * One-time menu replacement. Only an unmodified built-in default is replaced.

@@ -116,10 +116,7 @@ object GestureDataGatheringSettings {
 
     fun getExportedBackgroundDeletionCount(context: Context) = context.prefs().getInt(PREF_DELETED_BACKGROUND, 0)
 
-    fun onTrySaveData(prefs: SharedPreferences) {
-        if (prefs.getLong(PREF_SHOW_PROMOTION_DIALOG_NEXT, 0) < Long.MAX_VALUE)
-            prefs.edit { putLong(PREF_SHOW_REMINDER_DIALOG_NEXT, System.currentTimeMillis() + TWO_WEEKS_IN_MILLIS) }
-    }
+    fun onTrySaveData(prefs: SharedPreferences) { }
 
     fun onExported(context: Context) {
         val dao = GestureDataDao.getInstance(context) ?: return
@@ -127,8 +124,6 @@ object GestureDataGatheringSettings {
             context.prefs().edit { remove(PREF_BACKGROUND_NOTIFY_COUNT) } // reset if we exported background data
     }
 
-    // show a toast every 5k words, to avoid having to upload multiple files at a time because they are over their email attachment size limit
-    // but don't check on every word, because getting count from DB is not free
     fun informAboutTooManyBackgroundModeWords(context: Context, dao: GestureDataDao) { }
 
     fun showEndNotificationIfNecessary(context: Context) { }

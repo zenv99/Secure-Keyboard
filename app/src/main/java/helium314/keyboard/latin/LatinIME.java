@@ -62,6 +62,7 @@ import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor;
 import helium314.keyboard.latin.touchinputconsumer.GestureConsumer;
 import helium314.keyboard.latin.utils.ColorUtilKt;
 import helium314.keyboard.latin.utils.GestureDataGatheringKt;
+import helium314.keyboard.latin.utils.InlineAutofillKt;
 import helium314.keyboard.latin.utils.InlineAutofillUtils;
 import helium314.keyboard.latin.utils.InputMethodPickerKt;
 import helium314.keyboard.latin.utils.JniUtils;
@@ -716,6 +717,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onStartInput(final EditorInfo editorInfo, final boolean restarting) {
+        if (!restarting) mHeldInlineSuggestions = null;
         mHandler.onStartInput(editorInfo, restarting);
     }
 
@@ -1247,27 +1249,40 @@ public class LatinIME extends InputMethodService implements
         return InlineAutofillUtils.createInlineSuggestionRequest(mDisplayContext);
     }
 
+    /** Latest inline suggestions from the user's autofill service. Not drawn until Autofill is opened. */
+    @Nullable
+    private List<InlineSuggestion> mHeldInlineSuggestions;
+
     @Override
     @RequiresApi(api = Build.VERSION_CODES.R)
     public boolean onInlineSuggestionsResponse(@NonNull InlineSuggestionsResponse response) {
         Log.d(TAG,"onInlineSuggestionsResponse called");
-        if (Settings.getValues().mSuggestionStripHiddenPerUserSettings) {
-            return false;
+        mHeldInlineSuggestions = response.getInlineSuggestions();
+        // The suggestion strip keeps word suggestions. Chips open from the plus menu.
+        if (InlineAutofillKt.showInlineAutofillInStripByDefault()
+                && mSuggestionStripView != null
+                && mHeldInlineSuggestions != null
+                && !mHeldInlineSuggestions.isEmpty()) {
+            showHeldInlineSuggestions();
         }
-
-        final List<InlineSuggestion> inlineSuggestions = response.getInlineSuggestions();
-        if (inlineSuggestions.isEmpty()) {
-            return false;
-        }
-
-        final View inlineSuggestionView = InlineAutofillUtils.createView(inlineSuggestions, mDisplayContext);
-
-        // Without this function the inline autofill suggestions will not be visible
-        mHandler.cancelResumeSuggestions();
-
-        mSuggestionStripView.setExternalSuggestionView(inlineSuggestionView, true);
-
         return true;
+    }
+
+    /** Plus-menu Autofill. Shows the held chips, or a short empty state. */
+    public void showHeldInlineSuggestions() {
+        if (mSuggestionStripView == null) return;
+        final int held = mHeldInlineSuggestions == null ? 0 : mHeldInlineSuggestions.size();
+        final String emptyMessage = InlineAutofillKt.inlineAutofillEmptyMessage(mDisplayContext, held);
+        if (emptyMessage != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            final android.widget.TextView empty = new android.widget.TextView(mDisplayContext);
+            empty.setText(emptyMessage != null ? emptyMessage : mDisplayContext.getString(R.string.autofill_none));
+            empty.setGravity(android.view.Gravity.CENTER);
+            empty.setTextColor(Settings.getValues().mColors.get(ColorType.KEY_TEXT));
+            mSuggestionStripView.setExternalSuggestionView(empty, true);
+            return;
+        }
+        final View inlineSuggestionView = InlineAutofillUtils.createView(mHeldInlineSuggestions, mDisplayContext);
+        mSuggestionStripView.setExternalSuggestionView(inlineSuggestionView, true);
     }
 
     public int getCurrentAutoCapsState() {

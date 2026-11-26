@@ -797,6 +797,9 @@ public final class InputLogic {
             case KeyCode.ATTACH_LOCATION:
                 mLatinIME.launchLocation();
                 break;
+            case KeyCode.AUTOFILL:
+                mLatinIME.showHeldInlineSuggestions();
+                break;
             case KeyCode.ACTION_NEXT:
                 performEditorAction(EditorInfo.IME_ACTION_NEXT);
                 break;

@@ -27,6 +27,7 @@ class PlusMenuTest {
                 ToolbarKey.LOCATION,
                 ToolbarKey.CONTACT,
                 ToolbarKey.DOCUMENT,
+                ToolbarKey.AUTOFILL,
                 ToolbarKey.EMOJI,
                 ToolbarKey.CLIPBOARD,
                 ToolbarKey.TEXT_REPLACEMENT,

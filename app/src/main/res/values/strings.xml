@@ -398,6 +398,8 @@
     <string name="document" translatable="false">Document</string>
     <string name="contact" translatable="false">Contact</string>
     <string name="location" translatable="false">Location</string>
+    <string name="autofill" translatable="false" tools:keep="@string/autofill">Autofill</string>
+    <string name="autofill_none" translatable="false">No autofill suggestions for this field</string>
     <string name="location_denied" translatable="false">Location permission was not granted</string>
     <string name="location_unavailable" translatable="false">Location is not available</string>
     <string name="attach_not_accepted" translatable="false">This app doesn\'t accept that file from a keyboard</string>
