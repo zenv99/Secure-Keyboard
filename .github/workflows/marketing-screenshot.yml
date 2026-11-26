@@ -42,12 +42,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p release-apks
-          gh run download 45700374493 -n securekeyboard-1.0.10-test -D release-apks
-          apk="$(find release-apks -name '*.apk' -print -quit)"
-          test -n "${apk}"
-          echo "APK=${apk}" >> "$GITHUB_ENV"
-          sha256sum "${apk}"
+          mkdir -p before-apk after-apk
+          gh run download 45700374493 -n securekeyboard-1.0.10-test -D before-apk
+          gh run download 45723146339 -n securekeyboard-1.0.10-test -D after-apk
+          before="$(find before-apk -name '*.apk' -print -quit)"
+          after="$(find after-apk -name '*.apk' -print -quit)"
+          test -n "${before}" && test -n "${after}"
+          echo "BEFORE=${before}" >> "$GITHUB_ENV"
+          echo "AFTER=${after}" >> "$GITHUB_ENV"
+          echo "APK=${after}" >> "$GITHUB_ENV"
+          sha256sum "${before}" "${after}"
       - name: Keep the v1.0.10 APK only when its certificate matches
         id: choose
         shell: bash
@@ -97,13 +101,15 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
-          script: python3 .github/marketing/capture_dictation.py "${{ env.use }}" "${{ env.fallback }}"
+          script: bash -lc "set -euo pipefail; python3 .github/marketing/capture_dictation.py \"${BEFORE}\" - bottom-before.png; python3 .github/marketing/capture_dictation.py \"${AFTER}\" - bottom-after.png"
       - name: Upload the marketing screenshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: marketing-dictation-screenshot
           path: |
-            secure-keyboard-real-dictation.png
-            secure-keyboard-full-height.png
+            bottom-before.png
+            bottom-before-full.png
+            bottom-after.png
+            bottom-after-full.png
           if-no-files-found: error
