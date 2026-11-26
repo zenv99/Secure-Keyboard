@@ -268,8 +268,8 @@ def main() -> None:
     code, name = badging(new_apk)
     if int(code) <= 4484:
         raise RuntimeError(f"versionCode {code} is not above 4484")
-    if name != "1.0.12":
-        raise RuntimeError(f"versionName is {name}, expected 1.0.12")
+    if name != "1.0.13":
+        raise RuntimeError(f"versionName is {name}, expected 1.0.13")
     cert_of(new_apk)
     old = download_v109(folder)
     old_code, old_name = badging(old)
