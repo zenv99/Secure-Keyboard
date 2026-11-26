@@ -7,6 +7,11 @@ on:
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
+      - 'assets/secure-keyboard-icon.svg'
+      - 'assets/secure-keyboard-banner.png'
+      - 'assets/secure-keyboard-banner.svg'
+      - 'fastlane/metadata/android/en-US/images/icon.png'
+      - 'fastlane/metadata/android/en-US/images/featureGraphic.png'
       - 'asr/**'
       - 'third_party/**'
       - '.gitmodules'
@@ -19,6 +24,11 @@ on:
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
+      - 'assets/secure-keyboard-icon.svg'
+      - 'assets/secure-keyboard-banner.png'
+      - 'assets/secure-keyboard-banner.svg'
+      - 'fastlane/metadata/android/en-US/images/icon.png'
+      - 'fastlane/metadata/android/en-US/images/featureGraphic.png'
       - 'asr/**'
       - 'third_party/**'
       - '.gitmodules'
@@ -45,6 +55,8 @@ jobs:
           cache: pip
           cache-dependency-path: securekeyboard-project/requirements-dev.txt
       - run: python -m pip install -r securekeyboard-project/requirements-dev.txt
+      - name: Launcher icon matches the approved artwork
+        run: python3 securekeyboard-project/ci/check_launcher_icon.py
       - run: PYTHONPATH=securekeyboard-project python -m unittest discover -s securekeyboard-project/tests -v
       - run: python securekeyboard-project/eval/autocorrect_eval.py securekeyboard-project/eval/sample_sentences.txt --seed 1
 
