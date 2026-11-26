@@ -434,7 +434,11 @@ public final class InputLogic {
 
         // The app cleared the field (WhatsApp Send does setText("")). Do not resume
         // suggestions: a delayed setComposingText would put the dictated words back.
+        // The app reported the cursor: past 0 means our insert landed, at 0 after text means
+        // the field was cleared. Either way a later empty read is real.
+        if (newSelStart > 0 || newSelEnd > 0) mConnection.clearOwnInsertGrace();
         if (newSelStart == 0 && newSelEnd == 0 && (oldSelStart != 0 || oldSelEnd != 0)) {
+            mConnection.clearOwnInsertGrace();
             resetEntireInputState(0, 0, true);
             mLatinIME.mHandler.cancelUpdateSuggestionStrip();
             mRecapitalizeStatus.enable();

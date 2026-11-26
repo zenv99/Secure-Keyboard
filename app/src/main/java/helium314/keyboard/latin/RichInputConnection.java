@@ -169,6 +169,14 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         mOwnInsertAt = SystemClock.uptimeMillis();
         mAcceptedText = true;
     }
+
+    /**
+     * End the grace on evidence: the keyboard edited the field again, or the app reported where
+     * the insert landed. After that, an empty read is the truth. The 1.5 s timer is only a cap.
+     */
+    public void clearOwnInsertGrace() {
+        mOwnInsertAt = 0;
+    }
     /** The last probe could not read the editor. Not the same as an empty field. */
     private boolean mTextUnreadable;
 
@@ -510,6 +518,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     public void finishComposingText() {
+        clearOwnInsertGrace();
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
         // TODO: this is not correct! The cursor is not necessarily after the composing text.
@@ -572,6 +581,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * @param newCursorPosition The new cursor position around the text.
      */
     public void commitText(final CharSequence text, final int newCursorPosition) {
+        clearOwnInsertGrace();
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
         if (DebugFlags.DEBUG_ENABLED)
@@ -824,6 +834,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     public void deleteTextBeforeCursor(final int beforeLength) {
+        clearOwnInsertGrace();
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         // TODO: the following is incorrect if the cursor is not immediately after the composition.
         //  Right now we never come here in this case because we reset the composing state before we
@@ -950,6 +961,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     // return whether the text was (probably) set correctly
     // unfortunately this is necessary in some cases
     public boolean setComposingText(final CharSequence text, final int newCursorPosition) {
+        clearOwnInsertGrace();
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
         mExpectedSelStart += text.length() - mComposingText.length();

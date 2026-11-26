@@ -225,6 +225,27 @@ class SendButtonTest {
         assertEquals(false, LatinIME.voiceKeyIsSendForTest)
     }
 
+    /**
+     * The grace that keeps Send after a dictated insert must end on the user's own edit,
+     * not on a timer. Robolectric's clock does not advance, so a timer alone would keep Send.
+     */
+    @Test fun deletingDictationRightAwayBringsTheMicBackWithoutWaiting() {
+        startField(whatsAppOptions(), chatInput())
+        latinIME.onDictatedText("hi")
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        repeat(4) {
+            if (ShadowInputMethodService.text.isEmpty()) return@repeat
+            latinIME.onEvent(Event.createSoftwareKeypressEvent(
+                KeyCode.DELETE, 0, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false,
+            ))
+            // No looper idle and no clock advance between deletes.
+        }
+        ShadowLooper.idleMainLooper()
+        assertEquals("", ShadowInputMethodService.text)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        assertEquals(0, ShadowInputMethodService.editorActionCount)
+    }
+
     @Test fun oneShortTapAfterDictationSendsExactlyOnce() {
         startField(whatsAppOptions(), chatInput())
         latinIME.onDictatedText("hello")

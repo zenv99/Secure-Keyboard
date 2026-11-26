@@ -25,6 +25,10 @@ set +e
 ./gradlew --no-daemon --no-configuration-cache :app:connectedDebugNoMinifyAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.package=helium314.keyboard.smoke
 instrumented=$?
+# Mic/Send face decisions and dictation events from the instrumented run, for the job log.
+echo "=== logcat: SecureKeyboard.Send / Dictation ==="
+adb logcat -d -s SecureKeyboard.Send:I SecureKeyboard.Dictate:I | tail -n 200 || true
+echo "=== end logcat ==="
 python3 securekeyboard-project/ci/device_release_checks.py
 device_checks=$?
 # The release-signed build of this commit. Debug and release cannot be installed together.
