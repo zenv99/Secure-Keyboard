@@ -185,6 +185,25 @@ jobs:
           name: securekeyboard-1.0.10-test
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+      - name: Private draft release for Zen to test (PR label test-build)
+        # A draft is visible only to people with write access, so Obtainium and the public never
+        # see it. It is replaced on each run and is never published by this step.
+        if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'test-build') && env.SK_SIGNED == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          TAG="test-pr${PR}"
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          name="SecureKeyboard-test-pr${PR}-$(git rev-parse --short HEAD).apk"
+          cp "$apk" "$name"
+          sha256sum "$name" > SHA256SUMS.txt
+          gh release delete "$TAG" --yes >/dev/null 2>&1 || true
+          gh release create "$TAG" "$name" SHA256SUMS.txt --draft \
+            --title "TEST BUILD - PR #${PR} (private, not released)" \
+            --notes "Private test build of PR #${PR} at $(git rev-parse --short HEAD). Signed with the release key; installs over 1.0.9 and keeps learned words. Not published, not on Obtainium."
+          echo "Draft release $TAG updated with $name"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
