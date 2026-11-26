@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -24,11 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -50,6 +53,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.dictionary.BundledMainDictionary
+import helium314.keyboard.latin.utils.BackButton
 import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
 
 private const val STEP_COUNT = 4
@@ -80,7 +84,11 @@ private fun readStatus(ctx: Context): SetupStatus {
 /**
  * One screen for the whole setup. Each row is either done or has a single button.
  * The microphone step is optional. The other three are the setup.
+ *
+ * Up and system back leave this screen for the main settings. They do not close
+ * the app and they do not open this wizard again.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WelcomeWizard(
     close: () -> Unit,
@@ -114,11 +122,20 @@ fun WelcomeWizard(
     val enableLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+    BackHandler(onBack = close)
 
-    Surface(Modifier.fillMaxSize()) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.setup_steps_title, appName)) },
+                navigationIcon = { BackButton(onClick = close) },
+            )
+        },
+    ) { innerPadding ->
         Column(
             Modifier
                 .fillMaxSize()
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp)
                 .semantics { contentDescription = "setup-checklist" },
@@ -182,7 +199,10 @@ fun WelcomeWizard(
                 ) { Text(stringResource(R.string.setup_finish_action)) }
             } else {
                 Spacer(Modifier.height(4.dp))
-                Button(onClick = close, modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = close,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "setup-configure" },
+                ) {
                     Text(stringResource(R.string.setup_step3_action))
                 }
             }
