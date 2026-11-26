@@ -257,6 +257,11 @@
     <string name="button_restore">Load</string>
     <!-- Message when backup is restored successfully -->
     <string name="backup_restored">Copy loaded</string>
+    <string name="backup_saved_confirmation">Your data is saved. Keep the file somewhere safe, and use Load to bring it back.</string>
+    <plurals name="backup_loaded_confirmation">
+        <item quantity="one">Your data is loaded: %d text shortcut, your learned words and your settings.</item>
+        <item quantity="other">Your data is loaded: %d text shortcuts, your learned words and your settings.</item>
+    </plurals>
     <!-- Preferences item for format for timestamp keycode -->
     <string name="timestamp_format_title">Format for timestamp key</string>
     <!-- Message in preferences how to get timestamp key -->

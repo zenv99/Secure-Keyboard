@@ -3,8 +3,7 @@ package helium314.keyboard.settings.preferences
 
 import android.content.Intent
 import android.content.SharedPreferences
-import android.os.Looper
-import android.widget.Toast
+import android.content.Context
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.result.ActivityResult
 import androidx.compose.material3.Text
@@ -103,6 +102,7 @@ private fun backupLauncher(onError: (String) -> Unit): ManagedActivityResultLaun
     return filePicker { uri ->
         // zip all files matching the backup patterns
         // essentially this is the typed words information, and user-added dictionaries
+        var saved = false
         val filesDir = ctx.filesDir ?: return@filePicker
         val files = SettingsBackup.filesToSave(filesDir)
         val protectedFilesDir = DeviceProtectedUtils.getFilesDir(ctx)
@@ -122,6 +122,7 @@ private fun backupLauncher(onError: (String) -> Unit): ManagedActivityResultLaun
                         Database.NAME,
                         dbFile.takeIf { it.exists() },
                     )
+                    saved = true
                 }
             } catch (t: Throwable) {
                 onError("b" + t.message)
@@ -131,13 +132,26 @@ private fun backupLauncher(onError: (String) -> Unit): ManagedActivityResultLaun
             }
         }
         wait.await()
+        // Back on the main thread: tell the person it worked (Zen: "need confirmation").
+        if (saved) confirm(ctx, ctx.getString(R.string.backup_saved_confirmation))
     }
+}
+
+/** A plain OK dialog, so a finished save or load is never silent. */
+private fun confirm(ctx: Context, message: String) {
+    val activity = ctx.getActivity() ?: return
+    android.app.AlertDialog.Builder(activity)
+        .setTitle(R.string.backup_restore_title)
+        .setMessage(message)
+        .setPositiveButton(android.R.string.ok, null)
+        .show()
 }
 
 @Composable
 private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLauncher<Intent, ActivityResult> {
     val ctx = LocalContext.current
     return filePicker { uri ->
+        var restored = false
         val wait = CountDownLatch(1)
         ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute {
             val restoredDb = ctx.getDatabasePath(Database.NAME + "_restored")
@@ -193,9 +207,9 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
                 Database.copyFromDb(restoredDb, ctx)
                 filesDir2.deleteRecursively()
                 deviceProtectedFilesDir2.deleteRecursively()
-                if (Looper.myLooper() == null)
-                    Looper.prepare()
-                Toast.makeText(ctx, ctx.getString(R.string.backup_restored), Toast.LENGTH_LONG).show()
+                // A Toast from this background thread never showed (its Looper never ran), so
+                // the load looked like nothing happened. Confirm on the main thread below.
+                restored = true
             } catch (t: Throwable) {
                 filesDir.deleteRecursively()
                 filesDir2.renameTo(filesDir)
@@ -248,6 +262,10 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
         TextReplacements.reload(ctx)
         AcceptedTypedWords.reload(ctx.filesDir)
         LearnedWords.reload(ctx.filesDir)
+        if (restored) {
+            val shortcuts = TextReplacements.all().size
+            confirm(ctx, ctx.resources.getQuantityString(R.plurals.backup_loaded_confirmation, shortcuts, shortcuts))
+        }
     }
 }
 
