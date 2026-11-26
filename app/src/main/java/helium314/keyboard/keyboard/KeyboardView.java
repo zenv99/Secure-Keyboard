@@ -366,12 +366,9 @@ public class KeyboardView extends View {
             }
         }
 
-        if (mTrackpadHighlight) {
-            paint.setAlpha(255);
-            paint.clearShadowLayer();
-            paint.setColor(0xF2E4E4EA);
-            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
-        }
+        // Trackpad look, iOS style: the keys keep their own colors and only the labels go
+        // (onDrawKey skips the key tops). The old near-white sheet over the whole keyboard
+        // read as "the keypad turns all white" (Zen, Nov 27).
 
         mInvalidatedKeys.clear();
         mInvalidateAllKeys = false;
