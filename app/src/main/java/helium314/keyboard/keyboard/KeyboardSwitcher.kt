@@ -232,9 +232,14 @@ class KeyboardSwitcher private constructor() {
             insetsUpdater.setInsets(outInsets, inputView.root)
             return
         }
+        // Lift the keyboard above the nav bar first, then report its top including that lift.
+        // The lift is bottom padding on the root: without subtracting it, apps placed their text
+        // box as if the keyboard started a nav-bar height lower, so the box sat half under it.
+        applyNavigationInset(inputView.root)
+        val lift = inputView.root.paddingBottom
         val stripContainer = inputView.stripContainer
         val stripHeight = if (stripContainer.isShown) stripContainer.height else 0
-        var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight
+        var visibleTopY = inputHeight - lift - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
 
@@ -268,7 +273,6 @@ class KeyboardSwitcher private constructor() {
         outInsets.contentTopInsets = visibleTopY
         outInsets.visibleTopInsets = visibleTopY
         insetsUpdater.setInsets(outInsets, inputView.root)
-        applyNavigationInset(inputView.root)
     }
 
     /**
