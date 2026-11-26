@@ -672,6 +672,14 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return mCommittedTextBeforeComposingText.charAt(length - 2);
     }
 
+    /** Forget the local copy so a cleared field is not written back as composing text. */
+    public void dropCachedText() {
+        mComposingText.setLength(0);
+        mCommittedTextBeforeComposingText.setLength(0);
+        mExpectedSelStart = INVALID_CURSOR_POSITION;
+        mExpectedSelEnd = INVALID_CURSOR_POSITION;
+    }
+
     @Nullable public CharSequence getTextBeforeCursor(final int n, final int flags) {
         final int cachedLength = mCommittedTextBeforeComposingText.length() + mComposingText.length();
         // If we have enough characters to satisfy the request, or if we have all characters in

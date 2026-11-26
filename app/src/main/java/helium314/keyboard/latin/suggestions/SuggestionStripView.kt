@@ -564,7 +564,18 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     fun updateVoiceKey() {
         val show = true // built-in on-device voice: always available
         toolbar.findViewWithTag<View>(ToolbarKey.VOICE)?.isVisible = false // the big pinned mic is always shown instead
+        pinnedKeys.isVisible = true
         pinnedKeys.findViewWithTag<View>(ToolbarKey.VOICE)?.isVisible = show
+    }
+
+    /** Field open, refocus, and an autofill response must not leave the mic missing. */
+    fun ensureVoiceKeyShown() {
+        updateVoiceKey()
+        voiceKeyView?.isVisible = true
+        post {
+            updateVoiceKey()
+            requestLayout()
+        }
     }
 
     private fun updateKeys() {

@@ -846,7 +846,14 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         paint.setAlpha(mLanguageOnSpacebarAnimAlpha);
         if (!fitsTextIntoWidth(width, spaceText, paint)) {
             final float textWidth = TypefaceUtils.getStringWidth(spaceText, paint);
-            paint.setTextScaleX((width - mLanguageOnSpacebarHorizontalMargin * 2) / textWidth);
+            final float scale = textWidth <= 0f ? 0f
+                    : (width - mLanguageOnSpacebarHorizontalMargin * 2) / textWidth;
+            // A crushed label was painting as a single stray letter (the "V" on the space bar).
+            if (scale < 0.45f) {
+                paint.setTextScaleX(1.0f);
+                return;
+            }
+            paint.setTextScaleX(scale);
         }
         canvas.drawText(spaceText, width / 2f, baseline - descent, paint);
         paint.clearShadowLayer();

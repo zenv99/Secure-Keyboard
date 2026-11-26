@@ -93,6 +93,83 @@ class KeyboardSmokeTest {
         waitForVoiceKey("Voice input")
     }
 
+    @Test fun micIsVisibleOnEveryFieldOpenWithoutAKeypress() {
+        repeat(3) {
+            device.pressBack()
+            KeyboardTestActivity.instance?.finish()
+            SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+            waitForVoiceKey("Voice input")
+        }
+    }
+
+    @Test fun checkKeyInsertsANewlineInAMultilineField() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_MULTI)
+        waitForVoiceKey("Voice input")
+        tapKey("Return")
+        val value = text()
+        assertTrue("enter inserted '$value'", value.contains("\n"))
+    }
+
+    @Test fun checkKeySendsInASendFieldAndDoesNotInsertAPeriod() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_X_DM)
+        waitForVoiceKey("Voice input")
+        tapKey("Return")
+        val actions = KeyboardTestActivity.instance!!.editorActions.toList()
+        assertTrue("send action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
+        assertTrue("period key must not be what the check tap did: '${text()}'", !text().endsWith("."))
+    }
+
+    @Test fun checkKeyFiresDone() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_DONE)
+        waitForVoiceKey("Voice input")
+        tapKey("Return")
+        val actions = KeyboardTestActivity.instance!!.editorActions.toList()
+        assertTrue("done action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_DONE))
+    }
+
+    @Test fun periodKeyInsertsADot() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_MULTI)
+        waitForVoiceKey("Voice input")
+        tapKey(".")
+        assertTrue("period inserted '${text()}'", text().endsWith("."))
+    }
+
+    @Test fun bottomRowInDarkAndLight() {
+        val url = "https://keyline.tech/example"
+        instrumentation.runOnMainSync {
+            val cm = instrumentation.targetContext.getSystemService(android.content.ClipboardManager::class.java)
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("url", url))
+        }
+        device.executeShellCommand("cmd uimode night yes")
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+        waitForVoiceKey("Voice input")
+        device.executeShellCommand("screencap -p /data/local/tmp/sk-bottom-dark.png")
+        device.executeShellCommand("cmd uimode night no")
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+        waitForVoiceKey("Voice input")
+        device.executeShellCommand("screencap -p /data/local/tmp/sk-bottom-light.png")
+    }
+
+    @Test fun clearingTheFieldAfterTextStaysEmpty() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+        waitForVoiceKey("Voice input")
+        setText("dictated sentence stays if composing is stale")
+        setText("")
+        Thread.sleep(700)
+        assertTrue("ghost text came back: '${text()}'", text().isEmpty())
+    }
+
+    private fun tapKey(description: String) {
+        val key = waitFor(description)
+        val wrapper = device.findObject(By.res(instrumentation.targetContext.packageName, "keyboard_view_wrapper"))
+            ?: fail("keyboard view not found")
+        val b = key.visibleBounds
+        val x = b.centerX()
+        val y = wrapper.visibleBounds.top + b.centerY()
+        device.executeShellCommand("input tap $x $y")
+        Thread.sleep(400)
+    }
+
     @Test fun micBecomesSendWhenThereIsText() {
         waitForVoiceKey("Voice input")
         setText(sample)
@@ -130,5 +207,11 @@ class KeyboardSmokeTest {
         // deleted" or the finger drift turning into a text selection.
         assertTrue("holding backspace only deleted ${before - after} characters (was $before, now $after)", before - after >= 8)
         assertTrue("text got highlighted instead of deleted (selection ${selectionLength()})", selectionLength() == 0)
+        val log = device.executeShellCommand("logcat -d -s SecureKeyboard.Repeat:I")
+        val gaps = Regex("dt=(\\d+)").findAll(log).map { it.groupValues[1].toInt() }.toList()
+        if (gaps.size >= 3) {
+            val afterFirst = gaps.drop(1)
+            assertTrue("backspace repeat stalled: $afterFirst", afterFirst.all { it in 1..150 })
+        }
     }
 }
