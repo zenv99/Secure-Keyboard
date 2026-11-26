@@ -160,7 +160,9 @@ class KeyboardSmokeTest {
     }
 
     private fun tapKey(description: String) {
-        val key = waitFor(description)
+        val key = device.findObject(By.desc(description))
+            ?: device.findObject(By.desc(description.uppercase()))
+            ?: waitFor(description)
         val wrapper = device.findObject(By.res(instrumentation.targetContext.packageName, "keyboard_view_wrapper"))
             ?: fail("keyboard view not found")
         val b = key.visibleBounds
