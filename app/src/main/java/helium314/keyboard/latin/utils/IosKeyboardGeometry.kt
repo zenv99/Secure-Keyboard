@@ -21,7 +21,8 @@ object IosKeyboardGeometry {
     const val MAX_HEIGHT_FRACTION = 0.46f
     /** The floor that used to lift 205.6dp up to 61.8% of the width. */
     const val PREVIOUS_MIN_HEIGHT_OF_WIDTH = 0.618f
-    const val MIN_HEIGHT_OF_WIDTH = 0.50f
+    /** Zen preferred the 1.0.9 key size: keep the 61.8%-of-width floor (Nov 26). */
+    const val MIN_HEIGHT_OF_WIDTH = 0.618f
     const val NUMBER_ROW_FACTOR = 1.33f
 
     fun clampedHeightPx(
