@@ -669,7 +669,10 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         mBogusMoveEventDetector.onActualDownEvent(x, y);
         if (key != null && !key.isModifier() && mKeyboard != null && mKeyboard.mId.getElement().isAlphabet()
                 && key.getCode() > 0 && Character.isLetter(key.getCode())) {
-            TouchAdapter.learn(key, x, y);
+            // Learn against the key's own coordinate space. A raw view coordinate
+            // includes the keyboard padding, and treating that padding as a habit
+            // shifts every later point away from the ProximityInfo key rects.
+            TouchAdapter.learn(key, keyDetector.getLayoutX(x), keyDetector.getLayoutY(y));
         }
         if (key != null && key.isModifier()) {
             if (sInGesture) {
@@ -689,7 +692,11 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         // A gesture should start only from a non-modifier key. Note that the gesture detection is
         // disabled when the key is repeating.
         mIsDetectingGesture = (mKeyboard != null) && mKeyboard.mId.getElement().isAlphabet()
-                && key != null && !key.isModifier() && key.getCode() != KeyCode.VOICE_INPUT && !mKeySwipeAllowed && !sInKeySwipe;
+                && key != null && !key.isModifier()
+                // A drift while holding backspace must keep deleting. Starting a glide
+                // from that key cancels the repeat and the input dispatcher times out.
+                && key.getCode() != KeyCode.DELETE
+                && key.getCode() != KeyCode.VOICE_INPUT && !mKeySwipeAllowed && !sInKeySwipe;
         if (mIsDetectingGesture) {
             mBatchInputArbiter.addDownEventPoint(x, y, eventTime,
                     sTypingTimeRecorder.getLastLetterTypingTime(), getActivePointerTrackerCount());
@@ -1038,6 +1045,10 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
     }
 
     private void onMoveEventInternal(final int x, final int y, final long eventTime) {
+        if (mTouchpadHandler.isInTouchpadMode()) {
+            mTouchpadHandler.onPointerMove(x, y);
+            return;
+        }
         final Key oldKey = mCurrentKey;
 
         // todo (later): move key swipe stuff to KeyboardActionListener (and finally extend it)
@@ -1386,6 +1397,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
     }
 
     public void onKeyRepeat(final int code, final int repeatCount) {
+        if (mTouchpadHandler.isInTouchpadMode()) return;
         final Key key = getKey();
         if (key == null || key.getCode() != code) {
             mCurrentRepeatingKeyCode = Constants.NOT_A_CODE;

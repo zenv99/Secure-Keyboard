@@ -60,7 +60,7 @@ fun ToolbarKeysCustomizer(
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                items(ToolbarKey.entries) {
+                items(ToolbarKey.entries.filter { it != ToolbarKey.BACKGROUND_GATHERING && it != ToolbarKey.LOCATION }) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { showKeyCustomizer = it }.fillParentMaxWidth()

@@ -28,6 +28,9 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.autocorrect.AutocorrectPolicy
+import helium314.keyboard.latin.autocorrect.EnglishVariants
+import helium314.keyboard.latin.autocorrect.LearnedWords
+import helium314.keyboard.latin.autocorrect.SlangWords
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.BackgroundGatheringCache
@@ -86,6 +89,27 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
             else mDictionaryFacilitator.getSuggestionResults(wordComposer.composedDataSnapshot, ngramContext, keyboard,
                 settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyleIfNotPrediction)
+        // After a space or punctuation the composer is empty. The strip shows the three
+        // most likely next words. Incognito and password fields get none.
+        if (typedWordString.isEmpty()) {
+            val blocked = try {
+                val values = Settings.getValues()
+                values.mIncognitoModeEnabled || !values.mBigramPredictionEnabled
+            } catch (_: Throwable) {
+                false
+            }
+            if (blocked) return SuggestedWords.emptyInstance
+            val top = topNextWords(suggestionResults, ngramContext)
+            val capsMode = getCapsModeForTyping(wordComposer, keyboard)
+            capitalizeAndAddTrailingSingleQuotes(top, capsMode, 0, mDictionaryFacilitator.mainLocale)
+            val style = if (ngramContext.isBeginningOfSentenceContext) {
+                InputStyle.BEGINNING_OF_SENTENCE_PREDICTION
+            } else {
+                InputStyle.PREDICTION
+            }
+            return SuggestedWords(top, suggestionResults.rawSuggestions, null, true,
+                false, false, style, sequenceNumber)
+        }
         val trailingSingleQuotesCount = StringUtils.getTrailingSingleQuotesCount(typedWordString)
         val capsMode = getCapsModeForTyping(wordComposer, keyboard)
         val suggestionsContainer = ArrayList(suggestionResults)
@@ -156,6 +180,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         }
 
         useDefaultEmojiSkinTone(suggestionsList)
+        promoteOftenTypedWords(typedWordString, suggestionsList)
 
         // If there is an incoming autocorrection, make sure typed word is shown, so user is able to override it.
         // Otherwise, if the relevant setting is enabled, show the typed word in the middle.
@@ -188,8 +213,19 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             false, inputStyle, sequenceNumber)
     }
 
+    private fun isExactDictionaryWord(word: String): Boolean {
+        if (word.length < 2) return false
+        return try {
+            mDictionaryFacilitator.isValidSpellingWord(word)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun mustKeepTypedWord(word: String): Boolean {
-        if (word.isEmpty() || AutocorrectPolicy.isLiteralToken(word)) return AutocorrectPolicy.isLiteralToken(word)
+        if (word.isEmpty()) return false
+        if (SlangWords.isSlang(word) || EnglishVariants.isVariant(word)) return true
+        if (AutocorrectPolicy.isLiteralToken(word)) return true
         return try {
             mDictionaryFacilitator.mustKeepTypedWord(word)
         } catch (_: Throwable) {
@@ -272,7 +308,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             val firstSuggestion = firstSuggestionInContainer ?: suggestionResults.first()
             if (suggestionResults.firstSuggestionExceedsConfidenceThreshold && firstOccurrenceOfTypedWordInSuggestions != 0) {
                 // mFirstSuggestionExceedsConfidenceThreshold is always set to false, so currently this branch is useless
-                return gate(true, true, firstSuggestion, consideredWord, typedWordInfo)
+                return gate(true, true, firstSuggestion, consideredWord, typedWordInfo, suggestionResults)
             }
             if (!AutoCorrectionUtils.suggestionExceedsThreshold(firstSuggestion, consideredWord, mAutoCorrectionThreshold)) {
                 // Score is too low for autocorrect
@@ -293,7 +329,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 }
                 if (firstSuggestion.sourceDict.mLocale !== typedWordInfo.sourceDict.mLocale) {
                     // dict locale different -> return the better match
-                    return gate(true, dictLocale == firstSuggestion.sourceDict.mLocale, firstSuggestion, consideredWord, typedWordInfo)
+                    return gate(true, dictLocale == firstSuggestion.sourceDict.mLocale, firstSuggestion, consideredWord, typedWordInfo, suggestionResults)
                 }
                 // the score difference may need tuning, but so far it seems alright
                 val firstWordBonusScore =
@@ -304,14 +340,14 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 val typedScoreForEmpty = firstAndTypedEmptyInfos.second?.score ?: 0
                 if (firstScoreForEmpty + firstWordBonusScore >= typedScoreForEmpty + 20) {
                     // first word is clearly better match for this ngram context
-                    return gate(true, true, firstSuggestion, consideredWord, typedWordInfo)
+                    return gate(true, true, firstSuggestion, consideredWord, typedWordInfo, suggestionResults)
                 }
                 hasAutoCorrection = false
             } else {
                 hasAutoCorrection = allowed
             }
         }
-        return gate(allowsToBeAutoCorrected, hasAutoCorrection, firstSuggestionInContainer, consideredWord, typedWordInfo)
+        return gate(allowsToBeAutoCorrected, hasAutoCorrection, firstSuggestionInContainer, consideredWord, typedWordInfo, suggestionResults)
     }
 
     private fun gate(
@@ -320,12 +356,19 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         suggestion: SuggestedWordInfo?,
         typed: String,
         typedWordInfo: SuggestedWordInfo?,
+        results: SuggestionResults?,
     ): Pair<Boolean, Boolean> {
         if (!has) return allows to false
         val candidate = suggestion?.word ?: return allows to has
         val forced = suggestion.isKindOf(SuggestedWordInfo.KIND_WHITELIST)
             || suggestion.isKindOf(SuggestedWordInfo.KIND_SHORTCUT)
-        if (AutocorrectPolicy.suppressCorrection(typed, candidate, typedWordInfo != null, forced)) {
+        // The suggestion list can omit a word that was typed on the exact keys ("the")
+        // when a neighbour such as "are" scores higher. The dictionary, not that list,
+        // decides whether the typed word is real and must stay in the middle.
+        val typedIsKnown = typedWordInfo != null || isExactDictionaryWord(typed) || mustKeepTypedWord(typed)
+        // A dictionary word, slang, or a brand stays. An unknown word keeps the native
+        // suggestion. A second geometry check here was rejecting the native fix.
+        if (typedIsKnown && AutocorrectPolicy.suppressCorrection(typed, candidate, true, forced)) {
             return allows to false
         }
         return allows to has
@@ -422,6 +465,40 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         }
     }
 
+    /**
+     * Three next words. Dictionary bigrams keep their order. A word the user has
+     * typed after this one takes the last slot when the dictionary did not already list it.
+     */
+    private fun topNextWords(native: SuggestionResults, ngramContext: NgramContext): ArrayList<SuggestedWordInfo> {
+        val previous = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
+        val learned = if (previous.isNullOrBlank()) emptyList() else LearnedWords.nextWords(previous)
+        val out = ArrayList<SuggestedWordInfo>(3)
+        val seen = HashSet<String>()
+        fun add(info: SuggestedWordInfo) {
+            if (out.size >= 3) return
+            val key = info.word.lowercase()
+            if (key.isEmpty() || !seen.add(key)) return
+            val flags = if (info.isKindOf(SuggestedWordInfo.KIND_PREDICTION)) info.kindAndFlags
+                else SuggestedWordInfo.KIND_PREDICTION
+            out.add(info.copy(kindAndFlags = flags))
+        }
+        val ranked = native.sortedByDescending { it.score }
+        for (info in ranked) {
+            if (info.word.none { it.isLetter() }) continue
+            add(info)
+        }
+        val personal = learned.firstOrNull()
+        if (personal != null && out.none { it.word.equals(personal, ignoreCase = true) }) {
+            val info = SuggestedWordInfo(
+                personal, previous, 1_500_000, SuggestedWordInfo.KIND_PREDICTION,
+                Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX,
+                SuggestedWordInfo.NOT_A_CONFIDENCE,
+            )
+            if (out.size < 3) out.add(info) else out[2] = info
+        }
+        return out
+    }
+
     /** get suggestions based on the current ngram context, with an empty typed word (that's what next word suggestions do)  */
     private fun getNextWordSuggestions(ngramContext: NgramContext, keyboard: Keyboard, inputStyle: InputStyle,
                                        settingsValuesForSuggestion: SettingsValuesForSuggestion): SuggestionResults {
@@ -434,6 +511,31 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     }
 
     companion object {
+        /** Words the user types often move up. A prefix shows those words next. */
+        private fun promoteOftenTypedWords(typed: String, suggestions: MutableList<SuggestedWordInfo>) {
+            if (typed.length < 2 || suggestions.isEmpty()) return
+            for (index in 1 until suggestions.size) {
+                val extra = LearnedWords.count(suggestions[index].word) * 200_000
+                if (extra > 0) suggestions[index] = suggestions[index].copy(score = suggestions[index].score + extra)
+            }
+            if (suggestions.size > 2) {
+                val head = suggestions[0]
+                val rest = suggestions.drop(1).sortedByDescending { it.score }
+                suggestions.clear()
+                suggestions.add(head)
+                suggestions.addAll(rest)
+            }
+            for ((word, count) in LearnedWords.ranked(typed)) {
+                if (suggestions.any { it.word.equals(word, ignoreCase = true) }) continue
+                val info = SuggestedWordInfo(
+                    word, "", 700_000 + count * 1_000, SuggestedWordInfo.KIND_COMPLETION,
+                    Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX,
+                    SuggestedWordInfo.NOT_A_CONFIDENCE,
+                )
+                suggestions.add(1.coerceAtMost(suggestions.size), info)
+            }
+        }
+
         private val TAG: String = Suggest::class.java.simpleName
 
         // Session id for {@link #getSuggestedWords(WordComposer,String,ProximityInfo,boolean,int)}.
@@ -546,8 +648,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             val capsMode = keyboard.mId.element.capsMode
             if (capsMode == CapsMode.MANUAL || capsMode == CapsMode.MANUAL_LOCKED)
                 return capsMode
-            // we have some auto-mode which we ignore
-            // instead we determine mode from the typed word (that's how it was done for a long time, todo: maybe adjust if necessary?)
+            // A shifted layout is an auto mode. Capitalization comes from the letters that were typed,
+            // so a lowercase word is not offered in all caps.
             if (wordComposer.isAllUpperCase && !wordComposer.isResumed) return CapsMode.MANUAL_LOCKED
             if (wordComposer.isOrWillBeOnlyFirstCharCapitalized) return CapsMode.MANUAL
             return CapsMode.OFF

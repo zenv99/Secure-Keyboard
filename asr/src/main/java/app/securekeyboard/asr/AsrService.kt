@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -36,6 +37,11 @@ class AsrService : Service() {
     private var pendingStart = false // MSG_START received, microphone not open yet (main thread only)
     private var pendingClient: Messenger? = null
     private var whisper: WhisperBridge? = null // worker thread only
+    // Worker thread. Reset when a hold starts. Timings only, never audio or text.
+    private var loadMs = 0L
+    private var holdDecodeMs = 0L
+    private var releaseDecodeMs = 0L
+    @Volatile private var stopAt = 0L
 
     private val idleUnload = Runnable { worker.execute { closeWhisper() } }
 
@@ -43,6 +49,7 @@ class AsrService : Service() {
         when (message.what) {
             MSG_START -> { pendingStart = true; startToken++; handleStart(message.replyTo, startToken); true }
             MSG_STOP -> {
+                stopAt = System.currentTimeMillis()
                 // Released before the microphone was even opened (fast tap / retry window): cancel that start, otherwise
                 // the recorder would start later with nobody left to stop it and keep the microphone busy.
                 if (pendingStart) {
@@ -53,7 +60,7 @@ class AsrService : Service() {
                 recorder?.stop()
                 true
             }
-            MSG_WARM -> { worker.execute { try { ensureWhisper() } catch (_: AsrException) { } }; true }
+            MSG_WARM -> { worker.execute { warmModel() }; true }
             else -> false
         }
     }
@@ -84,6 +91,9 @@ class AsrService : Service() {
             return
         }
         main.removeCallbacks(idleUnload)
+        loadMs = 0L
+        holdDecodeMs = 0L
+        releaseDecodeMs = 0L
         pendingStart = false
         pendingClient = null
         val created = try {
@@ -99,22 +109,38 @@ class AsrService : Service() {
     }
 
     private inner class Recorder(private val client: Messenger) {
-        private val record: AudioRecord
+        private val record: AudioRecord?
+        private val injected: ShortArray?
+        private val effects = ArrayList<android.media.audiofx.AudioEffect>()
         @Volatile private var running = true
         @Volatile private var cancelled = false
         // Worker thread only. Previous windows of this hold, used as a short prompt. Never logged.
         private var sessionText = ""
 
         init {
-            val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            if (minBuffer <= 0) throw IllegalStateException()
-            record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 4
-            )
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                record.release()
-                throw IllegalStateException()
+            val fromFile = injectedClip()
+            injected = fromFile
+            if (fromFile != null) {
+                record = null
+            } else {
+                val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                if (minBuffer <= 0) throw IllegalStateException()
+                val opened = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 4
+                )
+                if (opened.state != AudioRecord.STATE_INITIALIZED) {
+                    opened.release()
+                    throw IllegalStateException()
+                }
+                // VOICE_RECOGNITION is the speech source. AGC lifts a quiet voice before
+                // we see the samples. The noise suppressor is left off: on this path it
+                // was cutting the same soft speech the normalizer is meant to keep.
+                val session = opened.audioSessionId
+                if (AutomaticGainControl.isAvailable()) {
+                    AutomaticGainControl.create(session)?.let { it.enabled = true; effects.add(it) }
+                }
+                record = opened
             }
         }
 
@@ -126,87 +152,230 @@ class AsrService : Service() {
 
         fun cancel() { cancelled = true; running = false }
 
+        private var pending = ShortArray(0)
+        private var captured = ShortArray(0)
+
         private fun loop() {
             val chunk = ShortArray(SAMPLE_RATE / 10) // 100 ms
-            val capture = PcmCapture(SAMPLE_RATE * MAX_CHUNK_SECONDS)
             var total = 0L
             var failed = false
+            val file = injected
             try {
-                record.startRecording()
-                reply(client, MSG_STARTED) // the microphone is really open now: the user may speak
-                while (running && !failed) {
-                    val read = record.read(chunk, 0, chunk.size)
+                if (file == null) record?.startRecording()
+                reply(client, MSG_STARTED) // capture has really begun: the user may speak
+                if (file != null) {
+                    failed = readInjected(file, chunk)
+                } else while (running && !failed) {
+                    val read = record!!.read(chunk, 0, chunk.size)
                     if (read < 0) { failed = true; break }
                     if (read == 0) continue
-                    capture.append(chunk, read)?.let { submit(it, last = false) }
+                    takeSamples(chunk, read)
                     total += read
                     if (total > SAMPLE_RATE.toLong() * MAX_HOLD_SECONDS) running = false // stuck-key safety
                 }
                 // Finger is up, but AudioRecord.stop() discards samples the HAL already captured,
                 // and the last syllable is often still arriving. Keep the mic for the tail only.
-                if (!cancelled && !failed) {
+                // A test clip already included its own tail inside readInjected.
+                if (file == null && !cancelled && !failed) {
                     val deadline = System.nanoTime() + DictationPipeline.TAIL_NS
                     while (!cancelled && System.nanoTime() < deadline) {
-                        val read = record.read(chunk, 0, chunk.size)
+                        val read = record!!.read(chunk, 0, chunk.size)
                         if (read < 0) break // keep what we already have
                         if (read == 0) continue
-                        capture.append(chunk, read)?.let { submit(it, last = false) }
+                        takeSamples(chunk, read, flush = false)
                     }
                 }
             } catch (_: Exception) {
                 failed = true
             } finally {
-                try { record.stop() } catch (_: Exception) { }
-                record.release()
+                try { record?.stop() } catch (_: Exception) { }
+                effects.forEach { try { it.release() } catch (_: Exception) { } }
+                effects.clear()
+                record?.release()
             }
             main.post { if (recorder === this) recorder = null }
+            android.util.Log.i(
+                "SecureKeyboard.Dictate",
+                "captured samples=" + captured.size + " rms=" + DictationPipeline.rms(captured)
+                    + " failed=" + failed + " cancelled=" + cancelled,
+            )
             when {
-                cancelled -> capture.wipe()
+                cancelled -> pending.fill(0)
                 failed -> reply(client, MSG_ERROR, code = ERR_AUDIO)
-                else -> submit(capture.snapshot(), last = true)
+                else -> submit(pending.copyOf(), last = true, full = captured.copyOf())
             }
-            capture.wipe()
+            pending.fill(0)
+            pending = ShortArray(0)
+            captured.fill(0)
+            captured = ShortArray(0)
         }
 
-        private fun submit(pcm: ShortArray, last: Boolean) {
+        /** Appends samples and, while the finger is down, decodes each finished phrase. */
+        private fun takeSamples(chunk: ShortArray, read: Int, flush: Boolean = true) {
+            val next = ShortArray(pending.size + read)
+            pending.copyInto(next)
+            chunk.copyInto(next, pending.size, 0, read)
+            pending.fill(0)
+            pending = next
+            val all = ShortArray(captured.size + read)
+            captured.copyInto(all)
+            chunk.copyInto(all, captured.size, 0, read)
+            captured.fill(0)
+            captured = all
+            if (!flush) return
+            val cut = DictationPipeline.streamCut(pending)
+            if (cut <= DictationPipeline.OVERLAP_SAMPLES) return
+            submit(pending.copyOf(cut), last = false)
+            val keepFrom = (cut - DictationPipeline.OVERLAP_SAMPLES).coerceAtLeast(0)
+            val rest = pending.copyOfRange(keepFrom, pending.size)
+            pending.fill(0)
+            pending = rest
+        }
+
+        /** Reads a test clip at 100 ms per step, and only while the button is still held. */
+        private fun readInjected(file: ShortArray, chunk: ShortArray): Boolean {
+            var index = 0
+            var total = 0L
+            while (running) {
+                if (index >= file.size) {
+                    try { Thread.sleep(100) } catch (_: InterruptedException) { }
+                    continue
+                }
+                val n = minOf(chunk.size, file.size - index)
+                file.copyInto(chunk, 0, index, index + n)
+                index += n
+                takeSamples(chunk, n)
+                total += n
+                if (total > SAMPLE_RATE.toLong() * MAX_HOLD_SECONDS) running = false
+                try { Thread.sleep(100) } catch (_: InterruptedException) { }
+            }
+            if (!cancelled) {
+                val tailEnd = minOf(file.size, index + DictationPipeline.TAIL_SAMPLES)
+                while (index < tailEnd) {
+                    val n = minOf(chunk.size, tailEnd - index)
+                    file.copyInto(chunk, 0, index, index + n)
+                    index += n
+                    takeSamples(chunk, n, flush = false)
+                }
+            }
+            return false
+        }
+
+        private fun injectedClip(): ShortArray? {
+            val candidates = ArrayList<java.io.File>()
+            candidates.add(java.io.File(filesDir, "sk-dictation.wav"))
+            val deviceProtected = applicationInfo.deviceProtectedDataDir
+            if (!deviceProtected.isNullOrEmpty()) {
+                candidates.add(java.io.File(deviceProtected, "files/sk-dictation.wav"))
+            }
+            val credential = applicationInfo.dataDir
+            if (!credential.isNullOrEmpty()) {
+                candidates.add(java.io.File(credential, "files/sk-dictation.wav"))
+            }
+            candidates.add(java.io.File("/data/local/tmp/sk-dictation.wav"))
+            for (file in candidates) {
+                if (!file.isFile) continue
+                try {
+                    val pcm = DictationPipeline.readWavPcm16Mono(file.readBytes())
+                    android.util.Log.i(
+                        "SecureKeyboard.Dictate",
+                        "recorder start injected=true samples=" + pcm.size
+                            + " rms=" + DictationPipeline.rms(pcm)
+                            + " file=" + file.absolutePath,
+                    )
+                    return pcm
+                } catch (e: Exception) {
+                    android.util.Log.i(
+                        "SecureKeyboard.Dictate",
+                        "inject unreadable file=" + file.absolutePath
+                            + " " + e.javaClass.simpleName + " " + e.message,
+                    )
+                }
+            }
+            android.util.Log.i("SecureKeyboard.Dictate", "recorder start injected=false samples=-1 rms=-1 file=none")
+            return null
+        }
+
+        private fun submit(pcm: ShortArray, last: Boolean, full: ShortArray? = null) {
             worker.execute {
+                // Earlier windows can be decoded before the model is loaded and then discarded.
+                // If they produced no words, the release must decode the whole capture, not the tail.
+                var audio = pcm
+                if (last && full != null && full.size > audio.size && sessionText.isBlank()) audio = full
                 var text = ""
-                var meta = "clip=" + String.format(java.util.Locale.US, "%.1f", pcm.size / SAMPLE_RATE.toDouble()) + "s too-short"
+                var meta = "clip=" + String.format(java.util.Locale.US, "%.1f", audio.size / SAMPLE_RATE.toDouble()) + "s too-short"
                 val startedAt = System.currentTimeMillis()
-                if (pcm.size >= MIN_SAMPLES) {
+                if (audio.size >= MIN_SAMPLES) {
                     try {
                         val engine = ensureWhisper()
-                        val silent = pcm.all { it.toInt() == 0 }
+                        val silent = audio.all { it.toInt() == 0 }
+                        val level = DictationPipeline.rms(audio)
+                        android.util.Log.i(
+                            "SecureKeyboard.Dictate",
+                            "decode source=" + (if (audio === full) "full" else "pending")
+                                + " samples=" + audio.size
+                                + " captured=" + (full?.size ?: audio.size),
+                        )
                         // Energy VAD: drop leading and trailing silence, but keep a soft ending.
-                        val speech = DictationPipeline.trimSilence(pcm)
+                        var speech = DictationPipeline.trimSilence(audio)
+                        if (speech == null && last && full != null && full.size > audio.size) {
+                            speech = DictationPipeline.trimSilence(full)
+                        }
+                        if (speech == null && level > 80) {
+                            android.util.Log.i("SecureKeyboard.Dictate", "vad dropped audible audio rms=$level, using the buffer")
+                            speech = audio
+                        }
+                        val segments = if (speech == null) 0 else DictationPipeline.speechSegments(speech).size
+                        android.util.Log.i(
+                            "SecureKeyboard.Dictate",
+                            "submit last=$last samples=${audio.size} rms=$level speech=${speech?.size ?: 0} segments=$segments",
+                        )
                         if (silent) {
                             meta = "all-zero audio (mic blocked)"
                             reply(client, MSG_ERROR, code = ERR_SILENT)
                         } else if (speech == null) {
                             // nothing but background noise: Whisper would invent words ("you"), so type nothing
-                            meta = "only background noise, clip=" + String.format(java.util.Locale.US, "%.1f", pcm.size / SAMPLE_RATE.toDouble()) + "s"
+                            meta = "only background noise, clip=" + String.format(java.util.Locale.US, "%.1f", audio.size / SAMPLE_RATE.toDouble()) + "s"
                             if (last && sessionText.isBlank()) reply(client, MSG_ERROR, code = ERR_NO_SPEECH)
                         } else {
                             val prompt = DictationPipeline.carryPrompt(sessionText)
                             val tModel = System.currentTimeMillis()
                             text = transcribeSpeech(engine, speech, prompt)
+                            if (DictationPipeline.isJunkHallucination(text)) text = ""
+                            val decodeMs = System.currentTimeMillis() - tModel
+                            if (last) releaseDecodeMs += decodeMs else holdDecodeMs += decodeMs
                             val delta = DictationPipeline.addedWords(sessionText, text)
                             sessionText = DictationPipeline.joinChunk(sessionText, text)
                             text = delta
-                            meta = String.format(java.util.Locale.US, "clip=%.1fs voiced=%.1fs words=%d model-wait=%dms transcribe=%dms",
-                                pcm.size / SAMPLE_RATE.toDouble(), DictationPipeline.voicedSeconds(speech), DictationPipeline.wordCount(text),
-                                tModel - startedAt, System.currentTimeMillis() - tModel)
+                            meta = String.format(java.util.Locale.US,
+                                "clip=%.1fs voiced=%.1fs words=%d model-wait=%dms transcribe=%dms load=%d hold_decode=%d release_decode=%d tail=%d",
+                                audio.size / SAMPLE_RATE.toDouble(), DictationPipeline.voicedSeconds(speech), DictationPipeline.wordCount(text),
+                                tModel - startedAt, decodeMs, loadMs, holdDecodeMs, releaseDecodeMs, DictationPipeline.TAIL_MS)
                             if (text.isBlank() && last && sessionText.isBlank()) reply(client, MSG_ERROR, code = ERR_NO_SPEECH)
                         }
                     } catch (e: AsrException) {
-                        reply(client, MSG_ERROR, code = e.code)
-                    } catch (_: Exception) {
-                        // A decode failure must still end the session. The keyboard shows the generic error.
-                        reply(client, MSG_ERROR, code = ERR_AUDIO)
+                        android.util.Log.i("SecureKeyboard.Dictate", "stage failed last=$last ${e.javaClass.simpleName} ${e.message}")
+                        if (last) reply(client, MSG_ERROR, code = e.code)
+                    } catch (e: Exception) {
+                        android.util.Log.i("SecureKeyboard.Dictate", "stage failed last=$last ${e.javaClass.simpleName} ${e.message}")
+                        // A mid-hold failure must not cancel the rest of the recording.
+                        if (last) reply(client, MSG_ERROR, code = ERR_AUDIO)
+                    } catch (e: Throwable) {
+                        android.util.Log.i("SecureKeyboard.Dictate", "stage failed last=$last ${e.javaClass.simpleName} ${e.message}")
+                        if (last) reply(client, MSG_ERROR, code = ERR_AUDIO)
                     }
                 }
+                audio.fill(0)
                 pcm.fill(0)
-                if (last) sessionText = ""
+                if (last) {
+                    sessionText = ""
+                    if (stopAt > 0) {
+                        android.util.Log.i(
+                            "SecureKeyboard.Dictate",
+                            "release-to-text ms=" + (System.currentTimeMillis() - stopAt),
+                        )
+                    }
+                }
                 reply(client, MSG_FINAL, text = text, last = last, meta = meta)
                 main.removeCallbacks(idleUnload)
                 main.postDelayed(idleUnload, IDLE_UNLOAD_MS)
@@ -217,25 +386,58 @@ class AsrService : Service() {
     // worker thread only
     private fun ensureWhisper(): WhisperBridge {
         whisper?.let { return it }
+        val started = System.currentTimeMillis()
         if (!WhisperBridge.available) throw AsrException(ERR_NATIVE)
         val file = ModelStore(this).ensure()
         val engine = WhisperBridge()
         if (!engine.load(file.path)) throw AsrException(ERR_MODEL_LOAD)
         whisper = engine
+        loadMs = System.currentTimeMillis() - started
         return engine
+    }
+
+    /** Load the model and run one short decode when the keyboard is shown. Does not open the mic. */
+    private fun warmModel() {
+        try {
+            val engine = ensureWhisper()
+            val tone = FloatArray(SAMPLE_RATE / 2) { i -> kotlin.math.sin(i * 0.2).toFloat() * 0.05f }
+            engine.transcribe(tone, LANGUAGE, threads(), "")
+        } catch (_: AsrException) {
+        } catch (_: Exception) {
+        }
     }
 
     /**
      * One whisper pass when the clip fits in the 30 s window. Longer audio is overlapping
      * windows with the previous text as a short prompt, then joined in order.
      */
-    private fun transcribeSpeech(engine: WhisperBridge, speech: ShortArray, prompt: String): String {
+    private fun transcribeSpeech(engine: WhisperBridge, speech: ShortArray, prompt: String, split: Boolean = true): String {
+        if (split) {
+            val phrases = DictationPipeline.speechSegments(speech)
+            if (phrases.size > 1) {
+                var joined = ""
+                for (phrase in phrases) {
+                    val piece = speech.copyOfRange(phrase.first, phrase.last + 1)
+                    if (piece.size < MIN_SAMPLES) continue
+                    val part = transcribeSpeech(
+                        engine, piece,
+                        DictationPipeline.carryPrompt(if (joined.isBlank()) prompt else joined),
+                        split = false,
+                    )
+                    if (part.isNotBlank()) joined = DictationPipeline.joinChunk(joined, part)
+                    piece.fill(0)
+                }
+                return joined
+            }
+        }
         val ranges = if (speech.size <= DictationPipeline.SINGLE_PASS_MAX_SAMPLES) listOf(0 until speech.size)
             else DictationPipeline.windows(speech.size)
         var text = transcribeRanges(engine, speech, ranges, prompt)
         val seconds = speech.size / SAMPLE_RATE.toDouble()
-        val voiced = DictationPipeline.voicedSeconds(speech)
-        if (ranges.size == 1 && seconds >= 1.5 && DictationPipeline.wordCount(text) < voiced * 0.7) {
+        // One extra pass only when the first pass heard voice and typed nothing.
+        // Repeating the whole clip, then again in short windows, was the multi-second pause after release.
+        if (ranges.size == 1 && seconds >= 0.8 && DictationPipeline.wordCount(text) == 0
+            && DictationPipeline.voicedSeconds(speech) >= 0.4) {
             val body = normalizedFloats(speech)
             val lead = FloatArray(SAMPLE_RATE * 3 / 10)
             val pad = FloatArray(SAMPLE_RATE / 2)
@@ -247,14 +449,6 @@ class AsrService : Service() {
             padded.fill(0f)
             if (DictationPipeline.wordCount(retry) > DictationPipeline.wordCount(text)) text = retry
         }
-        if (ranges.size == 1 && seconds >= 6.0 && DictationPipeline.wordCount(text) < voiced) {
-            val pieces = transcribeRanges(
-                engine, speech,
-                DictationPipeline.windows(speech.size, SAMPLE_RATE * 10, DictationPipeline.OVERLAP_SAMPLES),
-                prompt,
-            )
-            if (DictationPipeline.wordCount(pieces) > DictationPipeline.wordCount(text)) text = pieces
-        }
         return text
     }
 
@@ -262,35 +456,27 @@ class AsrService : Service() {
         engine: WhisperBridge, pcm: ShortArray, ranges: List<IntRange>, prompt: String,
     ): String {
         var committed = ""
-        for (range in ranges) {
-            val piece = pcm.copyOfRange(range.first, range.last + 1)
-            if (piece.size < MIN_SAMPLES) continue
-            val trimmed = DictationPipeline.trimSilence(piece) ?: continue
-            val seconds = trimmed.size / SAMPLE_RATE.toDouble()
-            // 0.3 s of silence in front: a first word that starts at the clip edge is often dropped.
-            val body = normalizedFloats(trimmed)
-            val floats = FloatArray(SAMPLE_RATE * 3 / 10) + body
-            body.fill(0f)
+        // ranges is only used to decide whether this was one window. The samples themselves
+        // come from whisperWindows, which is also what the host unit test feeds the model.
+        if (ranges.isEmpty()) return ""
+        for (window in DictationPipeline.whisperWindows(pcm, split = false)) {
             val carry = DictationPipeline.carryPrompt(if (committed.isBlank()) prompt else committed)
-            var text = DictationPipeline.clean(engine.transcribe(floats, LANGUAGE, threads(), carry), seconds)
-            floats.fill(0f)
-            if (voicedEnough(trimmed) && DictationPipeline.wordCount(text) == 1 && text.trim().length == 1 &&
-                text.trim().lowercase() !in listOf("a", "i")) text = ""
+            val raw = engine.transcribe(window.samples, LANGUAGE, threads(), carry)
+            android.util.Log.i(
+                "SecureKeyboard.Dictate",
+                "whisper input=" + window.samples.size + " seconds=" + String.format(java.util.Locale.US, "%.2f", window.seconds)
+                    + " raw=" + raw.take(120),
+            )
+            var text = DictationPipeline.clean(raw, window.seconds)
+            window.samples.fill(0f)
+            if (DictationPipeline.isJunkHallucination(text)) text = ""
             if (text.isNotBlank()) committed = DictationPipeline.joinChunk(committed, text)
-            piece.fill(0)
         }
         return committed
     }
 
-    private fun voicedEnough(pcm: ShortArray) = DictationPipeline.voicedSeconds(pcm) >= 1.0
-
-    /** Samples as floats, with quiet recordings amplified (up to 8x) so Whisper gets a normal level. */
-    private fun normalizedFloats(pcm: ShortArray): FloatArray {
-        var peak = 1
-        for (v in pcm) { val a = kotlin.math.abs(v.toInt()); if (a > peak) peak = a }
-        val gain = if (peak < 11000) minOf(8f, 22000f / peak) else 1f
-        return FloatArray(pcm.size) { (pcm[it] * gain).coerceIn(-32767f, 32767f) / 32768f }
-    }
+    /** Samples as floats. Quiet speech is raised, and a noise floor is not. */
+    private fun normalizedFloats(pcm: ShortArray): FloatArray = DictationPipeline.normalizeForDecode(pcm)
 
     // worker thread only
     private fun closeWhisper() {
@@ -348,7 +534,7 @@ class AsrService : Service() {
 
         private const val SAMPLE_RATE = DictationPipeline.SAMPLE_RATE
         private const val MAX_CHUNK_SECONDS = DictationPipeline.MAX_CHUNK_SECONDS
-        private const val MAX_HOLD_SECONDS = 300
+        private const val MAX_HOLD_SECONDS = 300 // longer than DictationPipeline.MIN_HOLD_SECONDS
         private const val MIN_SAMPLES = SAMPLE_RATE / 4 // ignore accidental taps under 250 ms
         private const val IDLE_UNLOAD_MS = 600_000L
         private const val LANGUAGE = "en"

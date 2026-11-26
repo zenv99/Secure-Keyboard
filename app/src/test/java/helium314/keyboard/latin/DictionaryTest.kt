@@ -4,12 +4,12 @@ package helium314.keyboard.latin
 import kotlin.test.Test
 import helium314.keyboard.latin.makedict.DictIO
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class) // necessary because there is logging in writeBinaryDictionary
+@RunWith(StallGuardRunner::class) // necessary because there is logging in writeBinaryDictionary
 class DictionaryTest {
     // this is mostly for checking internals
     @Test fun readCombined() {
@@ -55,10 +55,10 @@ class DictionaryTest {
 
     @Test fun readCombinedOutputForHistoryDict() {
         val dict = DictIO.readCombinedDictionary("src/test/resources/history_export.combined")
-        val tempFile = File("src/test/resources/somelist.temp")
+        val tempFile = File.createTempFile("history", ".combined")
         DictIO.writeCombinedDictionary(tempFile.absolutePath, dict)
         val dict2 = DictIO.readCombinedDictionary(tempFile.absolutePath)
-        val tempFile2 = File("src/test/resources/somelist2.temp")
+        val tempFile2 = File.createTempFile("history2", ".combined")
         DictIO.writeCombinedDictionary(tempFile2.absolutePath, dict2)
         assertEquals(tempFile.readText(), tempFile2.readText())
         tempFile.delete()

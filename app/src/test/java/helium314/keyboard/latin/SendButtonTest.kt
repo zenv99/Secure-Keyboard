@@ -11,7 +11,7 @@ import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import kotlin.test.BeforeTest
@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
  * After typing, the big button sends. Dictation's send uses the same action.
  * Neither path asks the keyboard to hide.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(shadows = [
     ShadowLocaleManagerCompat::class,
     ShadowInputMethodManager2::class,
@@ -88,8 +88,8 @@ class SendButtonTest {
                 assertTrue(ShadowInputMethodService.enterPresses >= 1)
                 assertEquals("hello", ShadowInputMethodService.text)
             } else {
-                // No declared action. The enter key is sent for Shopee. On this multiline
-                // field it only added a newline, so that newline is removed.
+                // No declared action. Send is still offered. On this multiline field the
+                // enter key only added a newline, so that newline is removed.
                 assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
                 assertTrue(ShadowInputMethodService.enterPresses >= 1)
                 assertEquals("hello", ShadowInputMethodService.text)
@@ -127,15 +127,18 @@ class SendButtonTest {
         assertTrue(text.contains("teh") || text.contains("the"), text)
     }
 
-    @Test fun lostSelectionStillSendsAndDoesNotHide() {
+    @Test fun lostSelectionStillDoesNotLeaveANewline() {
+        // No declared action. Enter is the only signal, and on this field it only adds a newline.
         val x = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        ShadowInputMethodService.editorActionHandled = false
         startField(x, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         type("hello")
         latinIME.onUpdateSelection(5, 5, -1, -1, -1, -1)
         ShadowLooper.idleMainLooper()
         latinIME.onSendKey()
-        assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
-        assertEquals(1, ShadowInputMethodService.editorActionCount)
+        assertEquals("hello", ShadowInputMethodService.text)
+        assertTrue(ShadowInputMethodService.enterPresses >= 1)
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
         assertStillShown()
     }
 
@@ -200,10 +203,33 @@ class SendButtonTest {
         assertStillShown()
     }
 
+    @Test fun dictationMakesTheButtonSendUntilTheFieldIsEmpty() {
+        startField(whatsAppOptions(), chatInput())
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onDictatedText("hello")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onDictatedText("again")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("hello again", ShadowInputMethodService.text.trim())
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        assertEquals(0, ShadowInputMethodService.editorActionCount)
+        repeat(ShadowInputMethodService.text.length + 2) {
+            if (ShadowInputMethodService.text.isEmpty()) return@repeat
+            latinIME.onEvent(Event.createSoftwareKeypressEvent(
+                KeyCode.DELETE, 0, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false,
+            ))
+            ShadowLooper.idleMainLooper()
+        }
+        assertEquals("", ShadowInputMethodService.text)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+    }
+
     @Test fun oneShortTapAfterDictationSendsExactlyOnce() {
         startField(whatsAppOptions(), chatInput())
         latinIME.onDictatedText("hello")
         latinIME.onDictationSessionFinished(true)
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
         latinIME.onSendKey()
         assertEquals(1, ShadowInputMethodService.editorActionCount)
         assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
@@ -215,10 +241,45 @@ class SendButtonTest {
         latinIME.onDictatedText("hello")
         latinIME.onDictationSessionFinished(true)
         assertEquals(0, ShadowInputMethodService.editorActionCount)
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
         latinIME.onSendKey()
         assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
         assertEquals(1, ShadowInputMethodService.editorActionCount)
         assertStillShown()
+    }
+
+    @Test fun prefilledTextShowsSendAndATapDoesNotLeaveANewline() {
+        val message = "Your driver is arriving"
+        ShadowInputMethodService.text = message
+        ShadowInputMethodService.selectionStart = message.length
+        ShadowInputMethodService.selectionEnd = message.length
+        ShadowInputMethodService.editorActionHandled = false
+        val options = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        startField(options, chatInput(), message.length)
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onSendKey()
+        assertEquals(message, ShadowInputMethodService.text)
+        assertTrue(ShadowInputMethodService.enterPresses >= 1)
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, ShadowInputMethodService.lastEditorAction)
+        assertStillShown()
+    }
+
+    @Test fun anUnreadableOrZeroWidthFieldShowsTheMic() {
+        ShadowInputMethodService.cursorReadsReturnNull = true
+        val options = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        startField(options, chatInput(), -1)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        ShadowInputMethodService.cursorReadsReturnNull = false
+        ShadowInputMethodService.text = "\u200B"
+        ShadowInputMethodService.selectionStart = 1
+        ShadowInputMethodService.selectionEnd = 1
+        startField(options, chatInput(), 1)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
+        ShadowInputMethodService.text = "   "
+        ShadowInputMethodService.selectionStart = 3
+        ShadowInputMethodService.selectionEnd = 3
+        startField(options, chatInput(), 3)
+        assertEquals(false, LatinIME.voiceKeyIsSendForTest)
     }
 
     @Test fun doneFieldStillSendsSoDictationDoesNotCloseTheKeyboard() {
@@ -230,12 +291,14 @@ class SendButtonTest {
         assertEquals(hides, LatinIME.hideRequestsForTest)
     }
 
-    private fun startField(imeOptions: Int, inputType: Int) {
+    private fun startField(imeOptions: Int, inputType: Int, initialSel: Int = 0) {
         ShadowInputMethodService.currentInputType = inputType
         ShadowInputMethodService.currentImeOptions = imeOptions
         val info = EditorInfo()
         info.inputType = inputType
         info.imeOptions = imeOptions
+        info.initialSelStart = initialSel
+        info.initialSelEnd = initialSel
         latinIME.mHandler.onStartInput(info, false)
         latinIME.mHandler.onStartInputView(info, true)
         ShadowLooper.idleMainLooper()

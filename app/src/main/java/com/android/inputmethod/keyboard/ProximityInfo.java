@@ -44,6 +44,7 @@ public class ProximityInfo {
     private final int mKeyboardHeight;
     private final int mMostCommonKeyWidth;
     private final int mMostCommonKeyHeight;
+    private final boolean mTouchPositionCorrectionEnabled;
     @NonNull
     private final List<Key> mSortedKeys;
     @NonNull
@@ -63,6 +64,7 @@ public class ProximityInfo {
         mKeyboardHeight = height;
         mMostCommonKeyHeight = mostCommonKeyHeight;
         mMostCommonKeyWidth = mostCommonKeyWidth;
+        mTouchPositionCorrectionEnabled = touchPositionCorrection.isValid();
         mSortedKeys = sortedKeys;
         mGridNeighbors = new List[mGridSize];
         if (minWidth == 0 || height == 0) {
@@ -112,7 +114,7 @@ public class ProximityInfo {
         Arrays.fill(proximityCharsArray, Constants.NOT_A_CODE);
         for (int i = 0; i < mGridSize; ++i) {
             final List<Key> neighborKeys = mGridNeighbors[i];
-            final int proximityCharsLength = neighborKeys.size();
+            final int proximityCharsLength = Math.min(neighborKeys.size(), MAX_PROXIMITY_CHARS_SIZE);
             int infoIndex = i * MAX_PROXIMITY_CHARS_SIZE;
             for (int j = 0; j < proximityCharsLength; ++j) {
                 final Key neighborKey = neighborKeys.get(j);
@@ -222,6 +224,34 @@ public class ProximityInfo {
 
     public long getNativeProximityInfo() {
         return mNativeProximityInfo;
+    }
+
+    public boolean isTouchPositionCorrectionEnabled() {
+        return mTouchPositionCorrectionEnabled;
+    }
+
+    /** One line the signed-APK log can put next to a native getSuggestions call. */
+    public String describeGrid() {
+        final StringBuilder keys = new StringBuilder();
+        int count = 0;
+        for (final Key key : mSortedKeys) {
+            if (!needsProximityInfo(key)) continue;
+            if (count > 0) keys.append(';');
+            keys.append((char) key.getCode())
+                    .append(':').append(key.getX())
+                    .append(',').append(key.getY())
+                    .append(',').append(key.getWidth())
+                    .append(',').append(key.getHeight());
+            count++;
+        }
+        return "grid=" + mGridWidth + "x" + mGridHeight
+                + " kb=" + mKeyboardMinWidth + "x" + mKeyboardHeight
+                + " commonW=" + mMostCommonKeyWidth
+                + " commonH=" + mMostCommonKeyHeight
+                + " keys=" + count
+                + " tpc=" + mTouchPositionCorrectionEnabled
+                + " native=" + (mNativeProximityInfo != 0)
+                + " rects=" + keys;
     }
 
     @Override
@@ -355,6 +385,18 @@ y |---+---+---+---+-v-+-|-+---+---+---+---+---|          | thresholdBase and get
             final ArrayList<Key> neighbors = new ArrayList<>(indexEnd - indexStart);
             for (int index = indexStart; index < indexEnd; index++) {
                 neighbors.add(neighborsFlatBuffer[index]);
+            }
+            // The native buffer holds 16 codes per cell. A shorter key (the iOS row pitch)
+            // puts more than 16 keys inside the search radius, and the extras used to spill
+            // into the next cell. The suggestion engine then committed a different letter.
+            // Keep the closest 16, so the key under the touch is always one of them.
+            final int centerX = (i % mGridWidth) * mCellWidth + mCellWidth / 2;
+            final int centerY = (i / mGridWidth) * mCellHeight + mCellHeight / 2;
+            neighbors.sort((a, b) -> Integer.compare(
+                    a.squaredDistanceToEdge(centerX, centerY),
+                    b.squaredDistanceToEdge(centerX, centerY)));
+            if (neighbors.size() > MAX_PROXIMITY_CHARS_SIZE) {
+                neighbors.subList(MAX_PROXIMITY_CHARS_SIZE, neighbors.size()).clear();
             }
             mGridNeighbors[i] = Collections.unmodifiableList(neighbors);
         }

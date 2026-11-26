@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="sk_voice_key" type="id" />
+    <item name="sk_pending_correction" type="id" />
 </resources>

@@ -11,7 +11,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.core.content.edit
 import helium314.keyboard.compat.locale
 import helium314.keyboard.latin.R
-import helium314.keyboard.latin.common.Links
 import helium314.keyboard.latin.common.LocaleUtils
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.settings.Defaults
@@ -24,7 +23,6 @@ import helium314.keyboard.latin.utils.getSecondaryLocales
 import helium314.keyboard.latin.utils.htmlToAnnotated
 import helium314.keyboard.latin.utils.locale
 import helium314.keyboard.latin.utils.prefs
-import helium314.keyboard.latin.utils.withHtmlLink
 import helium314.keyboard.settings.dialogs.ConfirmationDialog
 import java.io.File
 import java.util.Locale
@@ -56,10 +54,8 @@ fun MissingDictionaryDialog(onDismissRequest: () -> Unit, locale: Locale) {
         return
     }
     val availableDicts = createDictionaryTextAnnotated(locale)
-    val repositoryLink = stringResource(R.string.dictionary_link_text).withHtmlLink(Links.DICTIONARY_URL)
-    val dictUrl = "${Links.DICTIONARY_URL}${Links.DICTIONARY_DOWNLOAD_SUFFIX}dictionaries/main_$locale.dict"
-    val dictionaryLink = stringResource(R.string.dictionary_link_text).withHtmlLink(dictUrl)
-    val message = stringResource(R.string.no_dictionary_message, repositoryLink, locale.toString(), dictionaryLink)
+    val onThisPhone = "from a file on this phone"
+    val message = stringResource(R.string.no_dictionary_message, onThisPhone, locale.toString(), onThisPhone)
     var annotatedString = message.htmlToAnnotated()
     if (availableDicts.isNotEmpty())
         annotatedString += AnnotatedString("\n") + availableDicts
@@ -79,8 +75,8 @@ fun createDictionaryTextAnnotated(locale: Locale): AnnotatedString {
     val context = LocalContext.current
     val knownDicts = getKnownDictionariesForLocale(locale, context)
     if (knownDicts.isEmpty()) return AnnotatedString("")
-    val knownDictLinks = knownDicts.map { (name, link) ->
-        "<li>${name.withHtmlLink(link)}</li>"
+    val knownDictLinks = knownDicts.map { (name, _) ->
+        "<li>$name</li>"
     }
     return "<ul>${knownDictLinks.joinToString("\n")}</ul>".htmlToAnnotated()
 }
@@ -94,10 +90,8 @@ fun getKnownDictionariesForLocale(locale: Locale, context: Context): List<Pair<S
             val localeString = it.substringAfter("cldr,")
             val dictLocale = localeString.constructLocale()
             if (LocaleUtils.getMatchLevel(locale, dictLocale) < LocaleUtils.LOCALE_GOOD_MATCH) return@forEachLine
-            val dictBaseUrl = Links.DICTIONARY_URL + Links.DICTIONARY_DOWNLOAD_SUFFIX + Links.DICTIONARY_EMOJI_CLDR_SUFFIX
-            val dictLink = dictBaseUrl + "emoji" + "_" + localeString + ".dict"
             val dictString = "emoji: ${dictLocale.getDisplayName(context.resources.configuration.locale())}"
-            knownDicts.add(dictString to dictLink)
+            knownDicts.add(dictString to "")
             return@forEachLine
         }
 
@@ -115,9 +109,7 @@ fun getKnownDictionariesForLocale(locale: Locale, context: Context): List<Pair<S
             "experimental" -> context.getString(R.string.available_dictionary_experimental, rawDictString)
             else -> "$rawDictString ($extra)"
         }
-        val dictBaseUrl = Links.DICTIONARY_URL + Links.DICTIONARY_DOWNLOAD_SUFFIX + Links.DICTIONARY_NORMAL_SUFFIX
-        val dictLink = "$dictBaseUrl$it.dict"
-        knownDicts.add(dictString to dictLink)
+        knownDicts.add(dictString to "")
     }
     return knownDicts
 }

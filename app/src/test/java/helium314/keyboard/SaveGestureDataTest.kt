@@ -15,10 +15,9 @@ import helium314.keyboard.latin.suggestions.SuggestionResults
 import helium314.keyboard.latin.utils.WordData
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import kotlin.test.Test
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 class SaveGestureDataTest {
     private val latinIME = Robolectric.setupService(LatinIME::class.java)
 

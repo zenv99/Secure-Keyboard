@@ -3,7 +3,7 @@ name: Secure Keyboard quality gates
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421', 'cursor/ime-show-hotfix-7421']
+    branches: [main, 'securekeyboard-*', 'cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421', 'cursor/ime-show-hotfix-7421', 'cursor/v110-send-autocorrect-7421', 'cursor/gate2-autocorrect-7421']
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
@@ -82,24 +82,12 @@ jobs:
         env:
           ALLOW_UNPINNED: '0' # the pin in securekeyboard-project/asr/MODEL_SHA256 is enforced
         run: bash securekeyboard-project/ci/fetch_model.sh
-      - name: Unit tests (gate - release is not built or published if these fail)
-        timeout-minutes: 35
-        run: |
-          chmod +x ./gradlew
-          # Robolectric fetches its android-all jar at test start and sometimes gets a 404.
-          # A real assertion failure fails again. A missed download usually succeeds on the retry.
-          ./gradlew --no-daemon :app:testDebugUnitTest || ./gradlew --no-daemon :app:testDebugUnitTest
-      - name: Upload test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest
-          if-no-files-found: ignore
       - name: Build debug APK
+        if: always()
         env:
           SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
           SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+          GRADLE_OPTS: -Xmx4g -Dfile.encoding=UTF-8
         run: |
           chmod +x ./gradlew
           PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
@@ -108,11 +96,12 @@ jobs:
             export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
             export SK_KEYSTORE_PASSWORD="$PW"
             export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-            # Published v1.0.8 is versionCode 4479. Stay above it. Do not publish from this branch.
-            if [ "$SK_VERSION_CODE" -le 4479 ]; then
-              export SK_VERSION_CODE=4480
+            # Published v1.0.9 is versionCode 4484. Stay above it. The publish job runs only on main.
+            # Stay above published v1.0.9 (4484) and the delivered 4695 test build.
+            if [ "$SK_VERSION_CODE" -le 4711 ]; then
+              export SK_VERSION_CODE=4712
             fi
-            export SK_VERSION_NAME="1.0.9"
+            export SK_VERSION_NAME="1.0.11"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -121,8 +110,35 @@ jobs:
             echo "Release signing key is missing or wrong. Refusing to build a debug-signed release." >&2
             exit 1
           fi
-          ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
+          gradle_retry() {
+            local attempt=1
+            local max=4
+            while true; do
+              set +e
+              local log
+              log="$(mktemp)"
+              ./gradlew --no-daemon "$@" 2>&1 | tee "$log"
+              local code=${PIPESTATUS[0]}
+              set -e
+              if [ "$code" -eq 0 ]; then
+                return 0
+              fi
+              if grep -q "Too Many Requests" "$log" && [ "$attempt" -lt "$max" ]; then
+                echo "Maven returned 429 during $*. Waiting, then retrying (${attempt})."
+                sleep $((20 * attempt))
+                attempt=$((attempt + 1))
+                continue
+              fi
+              return "$code"
+            done
+          }
+          gradle_retry :app:assembleRelease
+          # The signed APK is what the gates install. A bundle-tool failure must not discard it.
+          if ! gradle_retry :app:bundleRelease --stacktrace; then
+            echo "bundleRelease failed; the signed APK remains the artifact under test"
+          fi
       - name: Enforce no-INTERNET permission in produced APK
+        if: always()
         shell: bash
         run: |
           shopt -s nullglob
@@ -133,33 +149,296 @@ jobs:
           fi
           bash securekeyboard-project/ci/check_no_internet.sh "${apks[@]}"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: secure-keyboard-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+      - name: Upload the signed 1.0.10 test APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: securekeyboard-1.0.10-test
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: secure-keyboard-release-aab
           path: app/build/outputs/bundle/release/*.aab
-          if-no-files-found: error
+          if-no-files-found: ignore
       - name: Record build info for the publish job
+        if: always()
         run: |
           mkdir -p buildinfo
           echo "${SK_SIGNED:-0}" > buildinfo/signed
           echo "${SK_VERSION_NAME:-}" > buildinfo/version_name
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: secure-keyboard-buildinfo
           path: buildinfo/signed
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: secure-keyboard-version
           path: buildinfo/version_name
+      - name: Unit tests (gate - the job fails if these fail; the test APK is already uploaded)
+        id: units
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          GRADLE_OPTS: -Xmx4g -Dfile.encoding=UTF-8
+        run: |
+          chmod +x ./gradlew
+          # Robolectric's jars come from Maven. A 429 is a download, not a test failure.
+          set +e
+          log="$(mktemp)"
+          ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ] && grep -q "Too Many Requests" "$log"; then
+            echo "Maven returned 429. Waiting, then retrying the unit tests."
+            sleep 30
+            ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
+            code=$?
+          fi
+          exit "$code"
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugNoMinifyUnitTest
+          if-no-files-found: ignore
+      - name: Unit tests must pass
+        if: always() && steps.units.outcome != 'success'
+        run: exit 1
+
+  autocorrect-signed:
+    # Signed-APK autocorrect only. Starts with the other jobs so the numbers
+    # are not stuck behind dictation, Chrome, or the instrumented smoke tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK platform and NDK
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
+      - name: Build one signed release APK
+        env:
+          SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
+          SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
+          printf '%s' "$SK_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/sk.jks"
+          keytool -list -keystore "$RUNNER_TEMP/sk.jks" -storepass "$PW" -alias securekeyboard >/dev/null
+          export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
+          export SK_KEYSTORE_PASSWORD="$PW"
+          export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
+          # Published v1.0.9 is versionCode 4484. The next release must be higher.
+          if [ "$SK_VERSION_CODE" -le 4711 ]; then export SK_VERSION_CODE=4712; fi
+          export SK_VERSION_NAME="1.0.11"
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          mkdir -p release-apks
+          cp app/build/outputs/apk/release/*.apk release-apks/sk-autocorrect.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
+      - name: Autocorrect gate on the signed APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: bash securekeyboard-project/ci/emulator_autocorrect.sh
+      - name: Upload autocorrect log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autocorrect-gate-log
+          path: autocorrect-gate.log
+          if-no-files-found: ignore
+
+  bottom-row-screenshots:
+    needs: [android-build-and-privacy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the new signed APK
+        uses: actions/download-artifact@v4
+        with:
+          name: securekeyboard-1.0.10-test
+          path: after-apk
+      - name: Download the 4695 before APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p before-apk
+          gh run download 45700374493 -n securekeyboard-1.0.10-test -D before-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
+      - name: Capture before and after on one emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          avd-name: bottom-row
+          force-avd-creation: true
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: |
+            before="$(find before-apk -name '*.apk' -print -quit)"
+            after="$(find after-apk -name '*.apk' -print -quit)"
+            python3 .github/marketing/capture_dictation.py "$before" - bottom-before.png
+            python3 .github/marketing/capture_dictation.py "$after" - bottom-after.png
+      - name: Upload bottom-row screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bottom-row-screenshots
+          path: |
+            bottom-before.png
+            bottom-before-full.png
+            bottom-after.png
+            bottom-after-full.png
+          if-no-files-found: error
+
+  gate2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK platform and NDK
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
+      - name: Build one signed release APK
+        env:
+          SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
+          SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
+          printf '%s' "$SK_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/sk.jks"
+          keytool -list -keystore "$RUNNER_TEMP/sk.jks" -storepass "$PW" -alias securekeyboard >/dev/null
+          export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
+          export SK_KEYSTORE_PASSWORD="$PW"
+          export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
+          # Published v1.0.9 is versionCode 4484. The next release must be higher.
+          if [ "$SK_VERSION_CODE" -le 4711 ]; then export SK_VERSION_CODE=4712; fi
+          export SK_VERSION_NAME="1.0.11"
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          mkdir -p release-apks
+          cp app/build/outputs/apk/release/*.apk release-apks/sk-gate2.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
+      - name: Gate 2 on the signed APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: bash -lc "set -o pipefail; bash securekeyboard-project/ci/build_tapbench.sh && adb wait-for-device && PYTHONUNBUFFERED=1 PYTHONPATH=securekeyboard-project/ci python3 -u securekeyboard-project/ci/gate2_run.py release-apks/sk-gate2.apk --center | tee gate2.log"
+      - name: Upload Gate 2 result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate2-result
+          path: |
+            gate2.log
+            gate2-result.json
+            gate2-result.tsv
+          if-no-files-found: ignore
 
   emulator-smoke:
     # Runs the real keyboard on an Android emulator against a text field (mic visible, send arrow, hold backspace...).
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -205,7 +484,11 @@ jobs:
           path: |
             ~/.android/avd
             ~/.android/adb*
-          key: avd-34-google-apis-x86_64
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
       - name: Keyboard smoke tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -215,7 +498,7 @@ jobs:
           force-avd-creation: false
           disable-animations: true
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
           script: bash securekeyboard-project/ci/emulator_smoke.sh
       - name: Upload emulator test report
         if: always()
@@ -232,9 +515,249 @@ jobs:
           path: emulator-screenshots
           if-no-files-found: ignore
 
+  upgrade-from-v109:
+    # Installs the published v1.0.9 APK, then updates it with this commit's signed release.
+    # Learned words and settings must remain. Typing, Send, and the microphone must work.
+    # The publish job waits for this job, so a failure here does not create a release.
+    needs: [android-build-and-privacy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK platform and build-tools
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-34' 'build-tools;37.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: secure-keyboard-release-apk
+          path: release-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
+      - name: Upgrade v1.0.9 on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: bash -lc "set -o pipefail; adb wait-for-device; python3 -u securekeyboard-project/ci/upgrade_v109.py release-apks | tee upgrade-v109.log"
+      - name: Upload upgrade log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-v109-log
+          path: upgrade-v109.log
+          if-no-files-found: ignore
+
+  dictate-x86-v109:
+    # Same hold-on-Send step for published v1.0.9 and this build on the x86_64 emulator.
+    # Fails only when v1.0.9 appends text and this build does not.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK platform and NDK
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
+      - name: Cache on-device voice model
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/asr
+          key: asr-model-${{ hashFiles('securekeyboard-project/asr/MODEL_SHA256', 'securekeyboard-project/ci/fetch_model.sh') }}
+      - name: Fetch and verify on-device voice model
+        env:
+          ALLOW_UNPINNED: '0'
+        run: bash securekeyboard-project/ci/fetch_model.sh
+      - name: Build one signed release APK
+        env:
+          SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
+          SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
+          printf '%s' "$SK_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/sk.jks"
+          keytool -list -keystore "$RUNNER_TEMP/sk.jks" -storepass "$PW" -alias securekeyboard >/dev/null
+          export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
+          export SK_KEYSTORE_PASSWORD="$PW"
+          export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
+          if [ "$SK_VERSION_CODE" -le 4711 ]; then export SK_VERSION_CODE=4712; fi
+          export SK_VERSION_NAME="1.0.11"
+          # Test APK only. Whisper runs as x86_64 so the emulator is not translating arm64.
+          # The artifact uploaded for install stays arm64-v8a (this env var is not set there).
+          export SK_TEST_ABIS=x86_64
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          mkdir -p release-apks
+          cp app/build/outputs/apk/release/*.apk release-apks/sk-dictate.apk
+          unzip -l release-apks/sk-dictate.apk | awk '/lib\// {print}'
+      - name: Download published v1.0.9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.0.9 --repo zenv99/Secure-Keyboard --pattern SecureKeyboard-v1.0.9.apk --dir release-apks --clobber
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
+      - name: Compare hold-to-dictate with v1.0.9
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: |
+            bash securekeyboard-project/ci/build_tapbench.sh
+            PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/dictate_check.py compare-v109 release-apks/SecureKeyboard-v1.0.9.apk release-apks/sk-dictate.apk
+      - name: Upload dictation comparison log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictate-x86-compare
+          path: dictate-x86.log
+          if-no-files-found: ignore
+
+  dictate-arm64:
+    # Hold Send on an arm64 Android image so the arm64 speech library runs natively.
+    # The APK is built on x86. ndk-build does not run on an aarch64 host.
+    needs: [android-build-and-privacy]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Host architecture
+        run: |
+          uname -m
+          ls -l /dev/kvm || echo "NO_KVM"
+      - name: Install Android command-line tools when the image has none
+        run: bash securekeyboard-project/ci/setup_android_sdk.sh
+      - name: Install Android SDK platform and build-tools
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-34' 'build-tools;37.0.0'
+      - name: Download the signed release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: secure-keyboard-release-apk
+          path: release-apks
+      - name: Name the release APK
+        run: |
+          set -euo pipefail
+          apk="$(find release-apks -name '*.apk' | head -1)"
+          test -n "$apk"
+          cp "$apk" release-apks/sk-dictate.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "NO_KVM"
+      - name: Cache the arm64 emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd
+            ~/.android/adb*
+            /home/runner/android-sdk/system-images/android-34
+            /home/runner/android-sdk/emulator
+          key: avd-34-google-apis-arm64-v8a-home
+      - name: Install the arm64 emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh 'system-images;android-34;google_apis;arm64-v8a'
+      - name: Hold to dictate on arm64
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: arm64-v8a
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: |
+            bash securekeyboard-project/ci/build_tapbench.sh
+            PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/dictate_check.py hold release-apks/sk-dictate.apk
+      - name: Upload arm64 dictation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictate-arm64
+          path: dictate-arm64.log
+          if-no-files-found: ignore
+
   publish:
-    # Only builds that passed the unit tests AND the emulator smoke tests are ever published.
-    needs: [python-tests, android-build-and-privacy, emulator-smoke]
+    # Publish only after unit tests, the privacy build, the emulator smoke tests, and the v1.0.9 upgrade.
+    needs: [python-tests, android-build-and-privacy, emulator-smoke, upgrade-from-v109, gate2, dictate-x86-v109, dictate-arm64]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -262,14 +785,58 @@ jobs:
           export GH_REPO="$GITHUB_REPOSITORY"
           cp apk/*.apk release/SecureKeyboard.apk
           VERSION_NAME="$(tr -d '[:space:]' < buildinfo/version_name || true)"
-          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ] || [ "$VERSION_NAME" = "1.0.9" ]; then
+          if [ "$VERSION_NAME" = "1.0" ] || [ "$VERSION_NAME" = "1.0.1" ] || [ "$VERSION_NAME" = "1.0.2" ] || [ "$VERSION_NAME" = "1.0.3" ] || [ "$VERSION_NAME" = "1.0.4" ] || [ "$VERSION_NAME" = "1.0.5" ] || [ "$VERSION_NAME" = "1.0.6" ] || [ "$VERSION_NAME" = "1.0.7" ] || [ "$VERSION_NAME" = "1.0.8" ] || [ "$VERSION_NAME" = "1.0.9" ] || [ "$VERSION_NAME" = "1.0.10" ] || [ "$VERSION_NAME" = "1.0.11" ]; then
             TAG="v${VERSION_NAME}"
           else
             TAG="v1.0.${GITHUB_RUN_NUMBER}"
           fi
           cp release/SecureKeyboard.apk "release/SecureKeyboard-${TAG}.apk"
           (cd release && sha256sum "SecureKeyboard-${TAG}.apk" > SHA256SUMS.txt)
-          if [ "$TAG" = "v1.0.9" ]; then
+          if [ "$TAG" = "v1.0.11" ]; then
+            cat > release/notes.md <<EOF
+          Secure Keyboard v1.0.11 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
+
+          What changed
+          - The period key matches the check key, one standard gap away. The width comes from the space bar.
+          - Autofill suggestions from the autofill service you already chose stay hidden until you open Autofill in the plus menu.
+          - Dictation stays on the device. Hold the microphone to speak. Releasing it keeps the words.
+          - Autocorrect and next-word suggestions use the dictionary on the phone.
+
+          Privacy
+          - No internet permission. Nothing you type or say is sent off the phone.
+          - No location permission. The keyboard does not read where you are.
+          - Microphone permission is used only while the dictate button is held.
+
+          License
+          Secure Keyboard is free software under the GNU General Public License v3.0. It is a modified version of HeliBoard (copyright Helium314 and contributors), which is based on OpenBoard and the Android Open Source Keyboard (Apache License 2.0).
+
+          Signing certificate SHA-256
+          33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4
+
+          Install: download SecureKeyboard-v1.0.11.apk, then enable Secure Keyboard in Settings > System > Keyboard. Check the file against SHA256SUMS.txt before installing.
+          EOF
+          elif [ "$TAG" = "v1.0.10" ]; then
+            cat > release/notes.md <<EOF
+          Secure Keyboard v1.0.10 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
+
+          What changed
+          - Autocorrect uses the dictionary on the device, including short words and words kept from earlier typing.
+          - After a space or punctuation, the strip shows the three most likely next words. Tapping one inserts it with a trailing space.
+          - The English dictionary is bundled with the app. Nothing is downloaded.
+          - Setup is one screen: enable the keyboard, select it, confirm the dictionary, and optionally allow the microphone.
+          - Dictation stays on the device. Hold the big button to speak. Releasing it keeps the words and leaves the keyboard open.
+          - Sliding the space bar moves the cursor. The trackpad surface stays up until the finger lifts.
+          - Once the field has text, the big button sends.
+
+          License
+          Secure Keyboard is free software under the GNU General Public License v3.0. It is a modified version of HeliBoard (copyright Helium314 and contributors), which is based on OpenBoard and the Android Open Source Keyboard (Apache License 2.0).
+
+          Signing certificate SHA-256
+          33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4
+
+          Install: download SecureKeyboard-v1.0.10.apk, then enable Secure Keyboard in Settings > System > Keyboard. Check the file against SHA256SUMS.txt before installing.
+          EOF
+          elif [ "$TAG" = "v1.0.9" ]; then
             cat > release/notes.md <<EOF
           Secure Keyboard v1.0.9 (commit ${GITHUB_SHA:0:8}). Not yet independently audited.
 
@@ -491,13 +1058,26 @@ jobs:
             echo "Refusing to publish: the APK was not signed with the release key." >&2
             exit 1
           fi
+          APKSIGNER="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
+          if [ ! -x "$APKSIGNER" ]; then
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0'
+          fi
+          CERT="$("$APKSIGNER" verify --print-certs "release/SecureKeyboard.apk" | sed -n 's/.*SHA-256 digest: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
+          echo "publish cert $CERT"
+          if [ "$CERT" != "33eacd63355ee1b19abca1f997ea25a7946960bbf934411691273dde053c78d4" ]; then
+            echo "Refusing to publish: signing certificate does not match." >&2
+            exit 1
+          fi
           cp release/SecureKeyboard.apk "release/SecureKeyboard-${TAG}.apk"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists. Leaving it in place."
             exit 0
           fi
           # v1.0.6 is a full release. Older tags stay as they are and are never replaced.
-          if [ "$TAG" = "v1.0.9" ] || [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
+          if [ "$TAG" = "v1.0.11" ] || [ "$TAG" = "v1.0.10" ]; then
+            gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
+              --latest --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
+          elif [ "$TAG" = "v1.0.9" ] || [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
             gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
               --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
           else

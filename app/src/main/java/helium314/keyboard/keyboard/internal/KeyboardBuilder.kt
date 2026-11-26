@@ -247,7 +247,41 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         mParams.mOccupiedHeight = mParams.mOccupiedHeight.coerceAtLeast(actualHeight)
     }
 
+    /**
+     * The period key is the same visible size as the check: the 35dp action oval.
+     * One standard horizontal gap (the 6pt key gap) sits between those faces.
+     * The space bar gives up the width. The check key itself is not resized.
+     */
+    private fun seatPeriodBesideTheCheck() {
+        if (!mParams.mId.element.isAlphabet || mParams.mId.isSplitLayout) return
+        val row = keysInRows.lastOrNull() ?: return
+        val actionIndex = row.indexOfLast {
+            it.mCode == Constants.CODE_ENTER || it.mBackgroundType == Key.BACKGROUND_TYPE_ACTION
+        }
+        if (actionIndex <= 0) return
+        val period = row[actionIndex - 1]
+        if (period.isSpacer || period.mCode == Constants.CODE_SPACE) return
+        if (period.mBackgroundType != Key.BACKGROUND_TYPE_FUNCTIONAL) return
+        val spaceIndex = row.indexOfLast { it.mCode == Constants.CODE_SPACE && it.xPos < period.xPos }
+        if (spaceIndex < 0) return
+        val action = row[actionIndex]
+        val space = row[spaceIndex]
+        val gap = mParams.mHorizontalGap.toFloat()
+        val oval = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP, 35f, mResources.displayMetrics)
+        if (oval <= 0f || gap < 0f) return
+        // The check oval is right-aligned in the action key. The period face ends one gap before it.
+        val actionVisualRight = action.xPos + action.mAbsoluteWidth - gap / 2f
+        val checkLeft = actionVisualRight - oval
+        val periodVisualRight = checkLeft - gap
+        period.mAbsoluteWidth = oval + gap
+        period.xPos = periodVisualRight - oval - gap / 2f
+        if (period.xPos <= space.xPos) return
+        space.mAbsoluteWidth = period.xPos - space.xPos
+    }
+
     private fun addKeysToParams() {
+        seatPeriodBesideTheCheck()
         // need to reset it, we need to sum it up to get the height nicely
         // (though in the end we could just not touch it at all, final used value is the same as the one before resetting)
         mCurrentY = 0

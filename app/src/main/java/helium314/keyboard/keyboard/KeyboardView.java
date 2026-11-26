@@ -19,6 +19,7 @@ import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.NinePatchDrawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
@@ -61,6 +62,8 @@ public class KeyboardView extends View {
     private final Drawable mFunctionalKeyBackground;
     private final Drawable mActionKeyBackground;
     private final Drawable mSpacebarBackground;
+    /** Period face: the check's oval, filled with the space-bar color so it is visible. */
+    private final GradientDrawable mPeriodBackground;
     private final float mSpacebarIconWidthRatio;
     private final Rect mKeyBackgroundPadding = new Rect();
     private static final float KET_TEXT_SHADOW_RADIUS_DISABLED = -1.0f;
@@ -90,8 +93,12 @@ public class KeyboardView extends View {
     private Bitmap mOffscreenBuffer;
     /** Flag for whether the key hints should be displayed */
     private boolean mShowsHints;
-    /** 255 shows labels. A space-bar trackpad fades them without hiding the keys. */
+    /** 255 shows labels. A space-bar trackpad blanks them until the finger lifts. */
     private int mTrackpadLabelAlpha = Constants.Color.ALPHA_OPAQUE;
+    /** True for the whole space-bar trackpad gesture. A redraw must not clear it. */
+    private boolean mTrackpadHighlight;
+    /** Survives a keyboard reload while the finger is still down. */
+    private static boolean sTrackpadHighlightRequested;
     /** Scale for downscaling icons and fixed size backgrounds if keyboard height is set below 80% */
     private float mIconScaleFactor;
     /** The canvas for the above mutable keyboard bitmap */
@@ -120,6 +127,9 @@ public class KeyboardView extends View {
         mKeyBackground.getPadding(mKeyBackgroundPadding);
         mFunctionalKeyBackground = mColors.selectAndColorDrawable(keyboardViewAttr, ColorType.FUNCTIONAL_KEY_BACKGROUND);
         mSpacebarBackground = mColors.selectAndColorDrawable(keyboardViewAttr, ColorType.SPACE_BAR_BACKGROUND);
+        mPeriodBackground = new GradientDrawable();
+        mPeriodBackground.setShape(GradientDrawable.OVAL);
+        mPeriodBackground.setColor(mColors.get(ColorType.SPACE_BAR_BACKGROUND));
         if (this instanceof PopupKeysKeyboardView)
             mActionKeyBackground = mColors.selectAndColorDrawable(keyboardViewAttr, ColorType.ACTION_KEY_POPUP_KEYS_BACKGROUND);
         else
@@ -158,10 +168,30 @@ public class KeyboardView extends View {
     }
 
     public void setTrackpadLabelAlpha(final float fraction) {
+        if (mTrackpadHighlight && fraction >= 1f) return;
         final int alpha = Math.max(0, Math.min(Constants.Color.ALPHA_OPAQUE, Math.round(fraction * Constants.Color.ALPHA_OPAQUE)));
         if (alpha == mTrackpadLabelAlpha) return;
         mTrackpadLabelAlpha = alpha;
         invalidateAllKeys();
+    }
+
+    /** Blank the keys and show the trackpad surface. Only a finger lift turns this off. */
+    public void setTrackpadHighlight(final boolean shown) {
+        sTrackpadHighlightRequested = shown;
+        if (shown == mTrackpadHighlight) return;
+        mTrackpadHighlight = shown;
+        mTrackpadLabelAlpha = shown ? 0 : Constants.Color.ALPHA_OPAQUE;
+        if (shown) {
+            setContentDescription("trackpad-highlight");
+        } else if ("trackpad-highlight".contentEquals(String.valueOf(getContentDescription()))) {
+            setContentDescription(null);
+        }
+        android.util.Log.i("SecureKeyboard.Trackpad", "highlight=" + (shown ? 1 : 0));
+        invalidateAllKeys();
+    }
+
+    public boolean isTrackpadHighlightShown() {
+        return mTrackpadHighlight;
     }
 
     private static void blendAlpha(@NonNull final Paint paint, final int alpha) {
@@ -193,6 +223,10 @@ public class KeyboardView extends View {
         }
 
         mKeyboard = keyboard;
+        if (sTrackpadHighlightRequested) {
+            mTrackpadHighlight = true;
+            mTrackpadLabelAlpha = 0;
+        }
         mKeyScaleForText = (float) Math.sqrt(1 / Settings.getValues().mKeyboardHeightScale);
         int scale = Math.min(2 * keyboard.mMostCommonKeyWidth, keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap);
         int scaledKeySize = (int) (scale * mKeyScaleForText);
@@ -332,6 +366,13 @@ public class KeyboardView extends View {
             }
         }
 
+        if (mTrackpadHighlight) {
+            paint.setAlpha(255);
+            paint.clearShadowLayer();
+            paint.setColor(0xF2E4E4EA);
+            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
+        }
+
         mInvalidatedKeys.clear();
         mInvalidateAllKeys = false;
     }
@@ -348,11 +389,17 @@ public class KeyboardView extends View {
         params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
 
         if (!key.isSpacer()) {
-            final Drawable background = key.selectBackgroundDrawable(
+            Drawable background = key.selectBackgroundDrawable(
                     mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, mActionKeyBackground);
+            // The functional face matches the keyboard chrome, and the space-bar
+            // drawable is inset, so neither shows a 35dp key. Draw the check's oval
+            // in the space-bar color.
+            if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
+                background = mPeriodBackground;
+            }
             onDrawKeyBackground(key, canvas, background);
         }
-        onDrawKeyTopVisuals(key, canvas, paint, params);
+        if (!mTrackpadHighlight) onDrawKeyTopVisuals(key, canvas, paint, params);
 
         canvas.translate(-keyDrawX, -keyDrawY);
     }
@@ -363,13 +410,26 @@ public class KeyboardView extends View {
         final int keyWidth = key.getDrawWidth();
         final int keyHeight = key.getHeight();
         final int bgWidth, bgHeight, bgX, bgY;
-        if (key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)
+        final int periodOval = key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()
+                ? Math.round(35f * getResources().getDisplayMetrics().density) : 0;
+        if (periodOval > 0) {
+            // Same face as the check oval, filling this key. The key is seated one gap left of the check.
+            bgWidth = periodOval;
+            bgHeight = periodOval;
+            bgX = Math.max(0, keyWidth - bgWidth);
+            bgY = bottomRowFaceTop(keyHeight, bgHeight);
+        } else if (key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)
                 // HACK: To disable expanding normal/functional key background.
                 && !key.hasCustomActionLabel()) {
             bgWidth = (int) (background.getIntrinsicWidth() * mIconScaleFactor);
             bgHeight = (int) (background.getIntrinsicHeight() * mIconScaleFactor);
-            bgX = (keyWidth - bgWidth) / 2;
-            bgY = (keyHeight - bgHeight) / 2;
+            // The check mark's right edge is the key's right edge, in line with backspace.
+            // Its bottom matches the space bar, which is inset 9.5dp, so every bottom-row
+            // face has the same padding above the nav inset.
+            bgX = key.getCode() == Constants.CODE_ENTER ? keyWidth - bgWidth : (keyWidth - bgWidth) / 2;
+            bgY = key.getCode() == Constants.CODE_ENTER
+                    ? bottomRowFaceTop(keyHeight, bgHeight)
+                    : (keyHeight - bgHeight) / 2;
         } else {
             final Rect padding = mKeyBackgroundPadding;
             bgWidth = keyWidth + padding.left + padding.right;
@@ -381,6 +441,12 @@ public class KeyboardView extends View {
         canvas.translate(bgX, bgY);
         background.draw(canvas);
         canvas.translate(-bgX, -bgY);
+    }
+
+    /** Top of a bottom-row face that ends 9.5dp above the key, like the space bar. */
+    private int bottomRowFaceTop(final int keyHeight, final int faceHeight) {
+        final int inset = Math.round(9.5f * getResources().getDisplayMetrics().density);
+        return Math.max(0, keyHeight - faceHeight - inset);
     }
 
     // Draw key top visuals.
@@ -407,8 +473,13 @@ public class KeyboardView extends View {
             // Vertical label text alignment.
             labelBaseline = centerY + labelCharHeight / 2.0f;
 
-            // Horizontal label text alignment
-            if (key.isAlignLabelOffCenter() && mShowsHints) {
+            // The dot is centered in the 35dp face, level with the check mark.
+            if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
+                paint.setTextAlign(Align.CENTER);
+                final int oval = Math.round(35f * getResources().getDisplayMetrics().density);
+                labelX = Math.max(0, keyWidth - oval) + oval / 2f;
+                labelBaseline = bottomRowFaceTop(keyHeight, oval) + oval / 2f + labelCharHeight / 2f;
+            } else if (key.isAlignLabelOffCenter() && mShowsHints) {
                 // The label is placed off center of the key. Currently used only on "phone number" layout
                 // to have letter hints shown nicely. We don't want to align it off center if hints are off.
                 // use a non-negative number to avoid label starting left of the letter for high keyboard scale on holo phone layout
@@ -547,10 +618,17 @@ public class KeyboardView extends View {
                 ? (int) (keyWidth * mSpacebarIconWidthRatio * mIconScaleFactor)
                 : (int) (Math.min(icon.getIntrinsicWidth(), keyWidth) * mIconScaleFactor);
             int iconHeight = (int) (icon.getIntrinsicHeight() * mIconScaleFactor);
+            final boolean enter = key.getCode() == Constants.CODE_ENTER;
             int iconY = key.isAlignIconToBottom()
                 ? keyHeight - iconHeight
-                : (keyHeight - iconHeight) / 2; // Align vertically center.
-            int iconX = (keyWidth - iconWidth) / 2; // Align horizontally center.
+                : enter
+                    ? bottomRowFaceTop(keyHeight, Math.round(35f * getResources().getDisplayMetrics().density))
+                        + (Math.round(35f * getResources().getDisplayMetrics().density) - iconHeight) / 2
+                    : (keyHeight - iconHeight) / 2; // Align vertically center.
+            int iconX = enter
+                    ? keyWidth - Math.round(35f * getResources().getDisplayMetrics().density)
+                        + (Math.round(35f * getResources().getDisplayMetrics().density) - iconWidth) / 2
+                    : (keyWidth - iconWidth) / 2;
             setKeyIconColor(key, icon, keyboard);
             drawIcon(canvas, icon, iconX, iconY, iconWidth, iconHeight);
         }

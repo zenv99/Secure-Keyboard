@@ -57,17 +57,17 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.removeFirst
 import helium314.keyboard.latin.utils.removePinnedKey
 import helium314.keyboard.latin.utils.setToolbarButtonsActivatedStateOnPrefChange
+import helium314.keyboard.latin.utils.suggestionStripStartOrder
+import helium314.keyboard.latin.utils.letterRowEdgeInsetPx
+import helium314.keyboard.latin.utils.stripIconGapPx
+import helium314.keyboard.latin.utils.packedStripKeyLayout
+import helium314.keyboard.latin.utils.StripStartKey
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.min
 import androidx.core.view.isGone
 import helium314.keyboard.latin.utils.onClickToolbarKey
 import helium314.keyboard.latin.utils.onLongClickToolbarKey
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @SuppressLint("InflateParams")
 class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int) :
@@ -173,15 +173,18 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             if (pinnedKeyInToolbar != null && Settings.getValues().mQuickPinToolbarKeys)
                 pinnedKeyInToolbar.background = enabledToolKeyBackground
         }
-        // Emoji opens the same panel the old bottom-row key opened (KeyCode.EMOJI). It sits at the top left.
+        // Emoji opens the same panel the old bottom-row key opened (KeyCode.EMOJI).
+        // Plus stays the first child. Emoji is the same size and the next child, with no
+        // extra weight, so the two icons sit against each other. Suggestions start after that.
         val emoji = createToolbarKey(context, ToolbarKey.EMOJI)
-        emoji.layoutParams = toolbarKeyLayoutParams
-        setupKey(emoji, colors)
+        emoji.layoutParams = packedStripKeyLayout(toolbarExpandKey.layoutParams.width)
+        setupKey(emoji, colors, expand = false)
         stripEmojiKey = emoji
         val wrapper = findViewById<ViewGroup>(R.id.suggestions_strip_wrapper)
-        wrapper.addView(emoji, 0)
+        val emojiIndex = suggestionStripStartOrder().indexOf(StripStartKey.EMOJI)
+        wrapper.addView(emoji, emojiIndex)
         leftKeys.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
-        wrapper.addView(leftKeys, 2)
+        wrapper.addView(leftKeys, emojiIndex + 1)
         // The big mic is always there, even when restored settings / an old backup say otherwise.
         if (pinnedKeys.findViewWithTag<View>(ToolbarKey.VOICE) == null) {
             val mic = createToolbarKey(context, ToolbarKey.VOICE)
@@ -225,6 +228,33 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     // public stuff
 
     val isShowingMoreSuggestionPanel get() = moreSuggestionsView.isShowingInParent
+
+    private var applyingStripInset = false
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (applyingStripInset || width <= 0) return
+        val fraction = resources.getFraction(R.fraction.config_key_horizontal_gap_holo, 1, 1)
+        val gap = stripIconGapPx(resources.displayMetrics.density)
+        val inset = letterRowEdgeInsetPx(width, fraction)
+        val plusLp = toolbarExpandKey.layoutParams as android.view.ViewGroup.MarginLayoutParams
+        val emojiLp = stripEmojiKey?.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        val voiceLp = voiceKeyView?.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        if (paddingStart == inset && paddingEnd == 0 && plusLp.marginEnd == 0
+            && emojiLp?.marginStart == gap && voiceLp?.marginEnd == inset
+        ) return
+        applyingStripInset = true
+        plusLp.marginStart = 0
+        plusLp.marginEnd = 0
+        // One key-gap between the plus and the emoji. The mic ends on the same inset as p.
+        emojiLp?.marginStart = gap
+        emojiLp?.marginEnd = 0
+        voiceLp?.marginEnd = inset
+        setPaddingRelative(inset, paddingTop, 0, paddingBottom)
+        applyingStripInset = false
+        // Margins changed after this pass. Lay out once more so the icons actually move.
+        post { if (!applyingStripInset) requestLayout() }
+    }
 
     /** A connection back to the input method. */
     fun setListener(newListener: Listener, inputView: View) {
@@ -323,7 +353,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         setToolbarButtonsActivatedStateOnPrefChange(pinnedKeys, key)
         setToolbarButtonsActivatedStateOnPrefChange(toolbar, key)
         if (key == Settings.PREF_ALWAYS_INCOGNITO_MODE)
-            GlobalScope.launch { delay(10); withContext(Dispatchers.Main) { updateKeys() } }
+            postDelayed({ updateKeys() }, 10)
     }
 
     override fun onVisibilityChanged(view: View, visibility: Int) {
@@ -612,16 +642,26 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         pinnedKeys.addView(copy)
     }
 
-    private fun setupKey(view: ImageButton, colors: Colors) {
+    private fun setupKey(view: ImageButton, colors: Colors, expand: Boolean = true) {
         view.setOnClickListener(this)
         view.setOnLongClickListener(this)
-        (view.layoutParams as LinearLayout.LayoutParams).weight = 1f
+        (view.layoutParams as LinearLayout.LayoutParams).weight = if (expand) 1f else 0f
         colors.setColor(view, ColorType.TOOL_BAR_KEY)
         colors.setBackground(view, ColorType.STRIP_BACKGROUND)
         if (view.tag == ToolbarKey.VOICE) setupPushToTalkKey(view)
     }
 
     private var voiceKeyView: ImageButton? = null
+
+    /** Screen rect of the mic/Send key, so a test can press the key the keyboard actually laid out. */
+    fun voiceKeyScreenRect(): IntArray? {
+        val view = voiceKeyView ?: return null
+        if (view.width <= 0 || view.height <= 0) return null
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return intArrayOf(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
+    }
+
     private var micIcon: android.graphics.drawable.Drawable? = null
     private var sendMode = false
 

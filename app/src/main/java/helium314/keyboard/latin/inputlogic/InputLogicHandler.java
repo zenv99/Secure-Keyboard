@@ -40,6 +40,11 @@ class InputLogicHandler implements Handler.Callback {
         mNonUIThreadHandler.removeCallbacksAndMessages(null);
     }
 
+    /** Drop queued suggestion work so a probe word is not stuck behind earlier keystrokes. */
+    public void dropPendingSuggestions() {
+        mNonUIThreadHandler.removeMessages(MSG_GET_SUGGESTED_WORDS);
+    }
+
     /**
      * Handle a message.
      * @see android.os.Handler.Callback#handleMessage(android.os.Message)
@@ -47,8 +52,15 @@ class InputLogicHandler implements Handler.Callback {
     // Called on the Non-UI handler thread by the Handler code.
     @Override
     public boolean handleMessage(final Message msg) {
-        if (msg.what == MSG_GET_SUGGESTED_WORDS)
-            ((Runnable)msg.obj).run();
+        if (msg.what == MSG_GET_SUGGESTED_WORDS) {
+            try {
+                ((Runnable) msg.obj).run();
+            } catch (RuntimeException e) {
+                // One failed lookup must not kill this thread. The UI side waits
+                // on a latch; a dead handler leaves that wait parked for good.
+                android.util.Log.e("InputLogicHandler", "suggestion lookup failed", e);
+            }
+        }
         return true;
     }
 

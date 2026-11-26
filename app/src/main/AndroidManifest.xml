@@ -8,11 +8,12 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Optional keypress haptics. Off unless the user turns them on. -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Asked only when Location is tapped. Never background. -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- A private keyboard does not read location. Drop the permission even if a library merges it. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
 
     <application android:label="@string/english_ime_name"
             android:name="helium314.keyboard.latin.App"
@@ -97,17 +98,11 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
         <activity android:name="helium314.keyboard.latin.attach.AttachPickerActivity" android:exported="false"
             android:theme="@style/TransparentActivityTheme" android:excludeFromRecents="true" android:noHistory="true"/>
 
-        <activity android:name="helium314.keyboard.latin.attach.LocationTrampolineActivity" android:exported="false"
-            android:theme="@style/TransparentActivityTheme" android:excludeFromRecents="true" android:noHistory="true"/>
-
-        <!-- Broadcast receivers -->
+        <!-- Broadcast receivers. Package replace and locale change need no boot permission. -->
         <receiver android:name="SystemBroadcastReceiver"
                 android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
-                <action android:name="android.intent.action.USER_INITIALIZE" />
                 <action android:name="android.intent.action.LOCALE_CHANGED" />
             </intent-filter>
         </receiver>
@@ -123,7 +118,7 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
                 android:resource="@xml/clipboard_provider_path"/>
         </provider>
 
-        <!-- necessary for sending mail attachments, remove when data gathering phase is done (end of 2026 latest) -->
+        <!-- Camera capture writes one photo into app cache, then hands that file to the field. -->
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="@string/attach_provider_authority"
             android:exported="false"
@@ -131,16 +126,6 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/attach_provider_paths"/>
-        </provider>
-
-        <provider android:name="helium314.keyboard.settings.screens.gesturedata.GestureFileProvider"
-            android:authorities="@string/gesture_data_provider_authority"
-            android:enabled="true"
-            android:grantUriPermissions="true"
-            android:exported="false">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/gesture_data_path"/>
         </provider>
     </application>
 

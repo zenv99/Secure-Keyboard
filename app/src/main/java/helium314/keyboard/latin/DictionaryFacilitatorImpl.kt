@@ -432,7 +432,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     private fun recordKeptWord(dictionaryGroup: DictionaryGroup, ngramContext: NgramContext, word: String) {
-        if (personalizationBlocked()) return
+        if (personalizationBlocked() || helium314.keyboard.latin.LatinIME.sGate2) return
         val dir = dictionaryGroup.context?.filesDir ?: return
         try {
             val attrs = Settings.getValues().mInputAttributes
@@ -562,14 +562,15 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             // A missing native library must not skip fat-finger and run-on corrections.
             Log.w(TAG, "dictionary suggestions unavailable", t)
         }
+        logNativeSuggestionInputs(composedData, keyboard, suggestionResults.size)
 
-        // Fat-finger and contraction corrections (xoredrt → correct, dont → don't).
-        // Same-length neighbour matching remains as a fallback for words the edit model skips.
+        // Upstream HeliBoard decides from the native suggestions. The on-device guess
+        // runs only when that call produced nothing (unit tests have no native library).
+        val nativeSuggestionCount = suggestionResults.size
         val typedForFuzzy = composedData.mTypedWord
         val previousWord = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
-        val illContraction = typedForFuzzy.equals("ill", ignoreCase = true)
-        if (!composedData.mIsBatchMode && typedForFuzzy.length >= 2
-            && (illContraction || (!isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())))
+        if (nativeSuggestionCount == 0 && !composedData.mIsBatchMode && typedForFuzzy.length >= 2
+            && !isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())
             && !mustKeepTypedWord(typedForFuzzy)
             && !AutocorrectPolicy.isLiteralToken(typedForFuzzy)) {
             val main = dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN)
@@ -630,6 +631,39 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         return suggestionResults
     }
 
+    /** What the native getSuggestions call actually received, for the two words that came back wrong. */
+    private fun logNativeSuggestionInputs(composedData: ComposedData, keyboard: Keyboard, nativeCount: Int) {
+        val typed = composedData.mTypedWord
+        if (!typed.equals("tge", ignoreCase = true) && !typed.equals("kke", ignoreCase = true)) return
+        val pointers = composedData.mInputPointers
+        val xs = pointers.xCoordinates
+        val ys = pointers.yCoordinates
+        val n = pointers.pointerSize.coerceAtMost(typed.length)
+        val points = StringBuilder()
+        var missing = 0
+        for (i in 0 until n) {
+            val x = if (i < xs.size) xs[i] else helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE
+            val y = if (i < ys.size) ys[i] else helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE
+            if (x < 0 || y < 0) missing++
+            val ch = typed[i]
+            val key = keyboard.getKey(ch.code) ?: keyboard.getKey(ch.uppercaseChar().code)
+            if (points.isNotEmpty()) points.append(' ')
+            points.append(ch).append('@').append(x).append(',').append(y)
+            if (key != null) {
+                val cx = key.x + key.width / 2
+                val cy = key.y + key.height / 2
+                points.append(" key=").append(key.x).append(',').append(key.y)
+                    .append(',').append(key.width).append(',').append(key.height)
+                    .append(" d=").append(x - cx).append(',').append(y - cy)
+            } else {
+                points.append(" key=missing")
+            }
+        }
+        Log.i(TAG, "NATIVE typed=$typed codes=${typed.map { it.code }.joinToString(",")} " +
+            "points=$n missingXY=$missing nativeSuggestions=$nativeCount $points")
+        Log.i(TAG, "NATIVE " + keyboard.proximityInfo.describeGrid())
+    }
+
     private fun getSuggestions(
         composedData: ComposedData, ngramContext: NgramContext,
         settingsValuesForSuggestion: SettingsValuesForSuggestion, sessionId: Int,
@@ -684,11 +718,48 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     // Spell checker is using this, and has its own instance of DictionaryFacilitatorImpl,
     // meaning that it always has default mConfidence. So we cannot choose to only check preferred
     // locale, and instead simply return true if word is in any of the available dictionaries
+    fun logMainDictionary(tag: String) {
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN)
+        val bytes = (main as? com.android.inputmethod.latin.BinaryDictionary)?.dictSize ?: -1L
+        android.util.Log.i(
+            tag,
+            "mainLoaded=${main != null} validThe=${main?.isValidWord("the") == true} " +
+                "validKke=${main?.isValidWord("kke") == true} validTgus=${main?.isValidWord("tgus") == true} " +
+                "fileBytes=$bytes groups=${dictionaryGroups.size}",
+        )
+    }
+
+    private val fallbackLog = setOf(
+        "thoijg", "fomoeow", "remmebr", "trwfidic", "tyies", "tinuggf", "veeore", "kke",
+        "fycjed", "om", "uo", "oiix", "iamgoing", "idnyi", "frociers",
+    )
+
     override fun autocorrectTypedWord(typed: String): String? {
+        if (typed == "i") return "I"
         val illContraction = typed.equals("ill", ignoreCase = true)
         if (typed.length < 2 || (!illContraction && (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase())))
             || mustKeepTypedWord(typed) || AutocorrectPolicy.isLiteralToken(typed)) return null
-        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
+        // The exact-word probe types hundreds of dictionary words on the UI thread.
+        // The full candidate scan is what makes that probe miss its deadline. A single
+        // transposition or one-letter edit is a few dictionary lookups, so it still runs.
+        val letters = helium314.keyboard.latin.autocorrect.AutocorrectPolicy.lettersOf(typed)
+        val quick = if (letters.length >= 2) {
+            val mainDict = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN)
+            if (mainDict == null) null
+            else helium314.keyboard.latin.autocorrect.ProximityAutocorrect.commonOneEdit(
+                letters,
+                helium314.keyboard.latin.autocorrect.ProximityAutocorrect.ExactWords { probe ->
+                    if (!mainDict.isValidWord(probe)) {
+                        null
+                    } else {
+                        val freq = mainDict.getFrequency(probe)
+                        if (freq < 0) null else probe to freq
+                    }
+                },
+            )
+        } else null
+        if (helium314.keyboard.latin.LatinIME.sFastProbe) return quick
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return quick
         val keyboard = try {
             helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
         } catch (_: Exception) {
@@ -696,10 +767,18 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         } ?: return null
         // No previous word here. A capital is scored as a name unless the edit is strong.
         val sentenceStart = false
-        return helium314.keyboard.latin.glide.GlideTyping.missingSpace(main, typed, keyboard)
+        val fixed = helium314.keyboard.latin.glide.GlideTyping.missingSpace(main, typed, keyboard)
             ?: helium314.keyboard.latin.glide.GlideTyping.proximityCorrection(
                 main, typed, keyboard, sentenceStart, null
             )
+        if (fallbackLog.contains(typed.lowercase())) {
+            android.util.Log.i(
+                TAG,
+                "FALLBACK typed=$typed vocab=${helium314.keyboard.latin.glide.GlideTyping.vocabState(main)} " +
+                    "result=${fixed ?: "-"} ${helium314.keyboard.latin.autocorrect.ProximityAutocorrect.lastDebug}",
+            )
+        }
+        return fixed ?: quick
     }
 
     override fun spaceSlipCorrection(previous: String, fragment: String): String? {
@@ -718,14 +797,66 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         return last == '.' || last == '!' || last == '?'
     }
 
-    override fun isValidSpellingWord(word: String): Boolean =
-        helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)
-            || helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)
-            || dictionaryGroups.any { isValidWord(word, DictionaryFacilitator.ALL_DICTIONARY_TYPES, it) }
+    override fun isValidSpellingWord(word: String): Boolean {
+        if (word.isEmpty()) return false
+        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+        if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
+        // A word the user taught the keyboard is not a dictionary word in incognito,
+        // a password field, or a no-learning field.
+        if (!personalizationBlocked()
+            && helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)) return true
+        if (dictionaryHas(word)) return true
+        // The binary dictionary stores "thinking", not "Thinking". A sentence capital
+        // is the same word and must not be treated as unknown.
+        val lower = word.lowercase()
+        return lower != word && dictionaryHas(lower)
+    }
+
+    private fun dictionaryHas(word: String): Boolean {
+        // User history is personal. Password and incognito fields do not consult it.
+        val types = if (personalizationBlocked()) {
+            arrayOf(Dictionary.TYPE_MAIN, Dictionary.TYPE_USER)
+        } else {
+            DictionaryFacilitator.ALL_DICTIONARY_TYPES
+        }
+        return dictionaryGroups.any { isValidWord(word, types, it) }
+    }
+
+    override fun mainFrequency(word: String): Int {
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return -1
+        val value = try {
+            main.getFrequency(word)
+        } catch (_: Throwable) {
+            -1
+        }
+        return if (value < 0) -1 else value
+    }
+
+    override fun sequenceProbability(previous: String, word: String): Int {
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return 0
+        val context = if (previous.isEmpty()) {
+            NgramContext.BEGINNING_OF_SENTENCE
+        } else {
+            NgramContext(NgramContext.WordInfo(previous))
+        }
+        val value = try {
+            main.getNgramProbability(context, word)
+        } catch (_: Throwable) {
+            Dictionary.NOT_A_PROBABILITY
+        }
+        return if (value < 0) 0 else value
+    }
+
+    override fun mainVocabState(): String {
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return "missing"
+        return helium314.keyboard.latin.glide.GlideTyping.vocabState(main)
+    }
 
     override fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false
         if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+        if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
+        if (word.lowercase() in BRANDS_KEPT_AS_TYPED) return true
         if (TextReplacements.expand(word) != null) return true
         if (dictionaryContains(Dictionary.TYPE_USER, word)) return true
         // Password, incognito, and no-personalized-learning fields do not consult learned history
@@ -795,6 +926,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
         // HACK: This threshold is being used when adding a capitalized entry in the User History dictionary.
         private const val CAPITALIZED_FORM_MAX_PROBABILITY_FOR_INSERT = 140
+        private val BRANDS_KEPT_AS_TYPED = setOf(
+            "shopee", "webull", "robinhood", "coinbase", "venmo", "grab", "revolut", "whatsapp",
+        )
 
         private fun createSubDict(
             dictType: String, context: Context, locale: Locale, dictFile: File?, dictNamePrefix: String

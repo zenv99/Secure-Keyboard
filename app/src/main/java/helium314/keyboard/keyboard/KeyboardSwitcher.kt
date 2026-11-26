@@ -21,6 +21,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.HorizontalScrollView
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import helium314.keyboard.event.Event
@@ -145,6 +147,7 @@ class KeyboardSwitcher private constructor() {
         updateKeyboardThemeAndContextThemeWrapper(displayContext, getKeyboardTheme(displayContext))
         val inputView = InputViewBinding.inflate(LayoutInflater.from(themeContext))
         this.inputView = inputView
+        liftKeyboardAboveTheNavBar(inputView.root)
         emojiPalettes = null
         clipboardHistory = null
         inputView.wrapperView.keyboardActionListener = latinIME.mKeyboardActionListener
@@ -265,6 +268,54 @@ class KeyboardSwitcher private constructor() {
         outInsets.contentTopInsets = visibleTopY
         outInsets.visibleTopInsets = visibleTopY
         insetsUpdater.setInsets(outInsets, inputView.root)
+        applyNavigationInset(inputView.root)
+    }
+
+    /**
+     * The keyboard's own bottom padding is the 9pt under the last key. The system
+     * navigation inset sits below that, so the 9pt stays visible above the gesture
+     * or 3-button bar. The listener is on the full-screen input view: padding there
+     * lifts the keyboard instead of painting keyboard gray through the nav bar.
+     */
+    private fun liftKeyboardAboveTheNavBar(root: View) {
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            val lift = if (nav > 0) nav else fallbackNavigationInsetPx(view.context)
+            if (view.paddingBottom != lift) {
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, lift)
+            }
+            insets
+        }
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                ViewCompat.requestApplyInsets(v)
+                v.post { applyNavigationInset(v) }
+            }
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
+    }
+
+    private fun applyNavigationInset(root: View) {
+        val fromWindow = ViewCompat.getRootWindowInsets(root)
+            ?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        val lift = if (fromWindow > 0) fromWindow else fallbackNavigationInsetPx(root.context)
+        if (root.paddingBottom != lift) {
+            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, lift)
+        }
+    }
+
+    /** Used when the IME window reports no navigation inset. Gesture nav is the short inset. */
+    private fun fallbackNavigationInsetPx(context: Context): Int {
+        val res = context.resources
+        val id = res.getIdentifier("navigation_bar_height", "dimen", "android")
+        if (id == 0) return 0
+        val full = res.getDimensionPixelSize(id)
+        val mode = try {
+            android.provider.Settings.Secure.getInt(context.contentResolver, "navigation_mode")
+        } catch (_: Throwable) {
+            0
+        }
+        return if (mode == 2) (16f * res.displayMetrics.density).toInt() else full
     }
 
     private fun hasSuggestionStripView() = Settings.getValues().mToolbarMode != ToolbarMode.HIDDEN && !latinIME.isEmojiSearch

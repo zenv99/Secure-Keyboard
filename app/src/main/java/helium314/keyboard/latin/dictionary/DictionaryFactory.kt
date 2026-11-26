@@ -53,6 +53,13 @@ object DictionaryFactory {
             val extractedFile = DictionaryInfoUtils.extractAssetsDictionary(filename, locale, context) ?: return@forEach
             checkAndAddDictionaryToListIfNewType(extractedFile, dictList, locale)
         }
+        // A cached main.dict that failed to open must not hide the copy in the APK.
+        // English being switched off in the language menu wins over the bundled list.
+        if (locale.language == "en" && BundledMainDictionary.englishEnabled()
+            && dictList.none { it.mDictType == Dictionary.TYPE_MAIN }) {
+            val bundled = BundledMainDictionary.installIfNeeded(context)
+            if (bundled != null) checkAndAddDictionaryToListIfNewType(bundled, dictList, locale)
+        }
         return dictList
     }
 
@@ -67,6 +74,8 @@ object DictionaryFactory {
             ?.forEach { (dictType, dicts) ->
                 if (cachedDicts.any { it.name == "$dictType.dict" })
                     return@forEach // dictionary is already extracted (can't be old because of cleanup on upgrade)
+                if (dictType == Dictionary.TYPE_MAIN && locale.language == "en" && BundledMainDictionary.userDisabled(context))
+                    return@forEach
                 val bestMatch = LocaleUtils.getBestMatch(locale, dicts) {
                     DictionaryInfoUtils.extractLocaleFromAssetsDictionaryFile(it)
                 } ?: return@forEach

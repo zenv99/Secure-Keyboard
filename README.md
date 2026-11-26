@@ -2,7 +2,19 @@
 
 A private Android keyboard. It works like the iOS keyboard, and nothing you type or say ever leaves your phone.
 
-By Zen V. Based on [HeliBoard](https://github.com/HeliBorg/HeliBoard) (GPL-3.0), which is based on OpenBoard and AOSP LatinIME (Apache-2.0). Free software, GPL-3.0. See [NOTICE](NOTICE) for the other keyboards whose behavior this app follows.
+Based on [HeliBoard](https://github.com/HeliBorg/HeliBoard) (GPL-3.0), which is based on OpenBoard and AOSP LatinIME (Apache-2.0). Free software, GPL-3.0. See [NOTICE](NOTICE) for the other keyboards whose behavior this app follows.
+
+## Setup
+
+The English (US) dictionary is included in the app. After you enable Secure Keyboard, words are corrected. Nothing is downloaded.
+
+To stop using that included list: open the keyboard's Settings, choose Dictionaries, tap English (United States), then "Don't use the included dictionary". The list is removed from this phone. Turning English off in Languages does the same. An update does not put the included list back.
+
+To use a different list: on that same screen, add a dictionary file from this phone. A file you add is kept, and the included list is not written over it.
+
+If the language you are typing has no dictionary, Settings says so: "This language has no dictionary, so words are not corrected." Open Languages, tap the language, and add a dictionary file from this phone.
+
+The English word list is HeliBoard's experimental AOSP build (`main_en_us__experimental`), Creative Commons Attribution 4.0. HeliBoard, OpenBoard, and AOSP LatinIME are credited in [NOTICE](NOTICE).
 
 ## What it does
 
@@ -43,6 +55,6 @@ Builds and checks run in GitHub Actions. See [securekeyboard-project/README.md](
 
 ## License and credits
 
-Secure Keyboard is licensed under the [GNU General Public License v3.0](LICENSE). It is a modified version of HeliBoard (copyright Helium314 and contributors), which is based on OpenBoard and the Android Open Source Keyboard. This is not the official HeliBoard. The original HeliBoard readme is kept in [docs/HELIBOARD_README.md](docs/HELIBOARD_README.md).
+Secure Keyboard is licensed under the [GNU General Public License v3.0](LICENSE). It is a modified version of HeliBoard (copyright Helium314 and contributors), which is based on OpenBoard and the Android Open Source Keyboard. This is not the official HeliBoard. The original HeliBoard readme is kept in [docs/HELIBOARD_README.md](docs/HELIBOARD_README.md). A founder note is in [docs/ABOUT.md](docs/ABOUT.md).
 
 Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

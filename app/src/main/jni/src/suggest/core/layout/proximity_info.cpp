@@ -71,7 +71,7 @@ ProximityInfo::ProximityInfo(JNIEnv *env, const int keyboardWidth, const int key
                   && sweetSpotCenterYs && sweetSpotRadii),
           mProximityCharsArray(new int[GRID_WIDTH * GRID_HEIGHT * MAX_PROXIMITY_CHARS_SIZE
                   /* proximityCharsLength */]),
-          mLowerCodePointToKeyMap() {
+          mLowerCodePointToKeyMap(), mDxScale(1.0f), mDyScale(1.0f) {
     /* Let's check the input array length here to make sure */
     const jsize proximityCharsLength = env->GetArrayLength(proximityChars);
     if (proximityCharsLength != GRID_WIDTH * GRID_HEIGHT * MAX_PROXIMITY_CHARS_SIZE) {
@@ -130,8 +130,10 @@ float ProximityInfo::getNormalizedSquaredDistanceFromCenterFloatG(
         const int keyId, const int x, const int y, const bool isGeometric) const {
     const float centerX = static_cast<float>(getKeyCenterXOfKeyIdG(keyId, x, isGeometric));
     const float centerY = static_cast<float>(getKeyCenterYOfKeyIdG(keyId, y, isGeometric));
-    const float touchX = static_cast<float>(x);
-    const float touchY = static_cast<float>(y);
+    // Scale into the pitch the model was tuned on. A taller drawn row must not
+    // make the key above look farther than it did for the locked Gate 2 run.
+    const float touchX = centerX + (static_cast<float>(x) - centerX) * mDxScale;
+    const float touchY = centerY + (static_cast<float>(y) - centerY) * mDyScale;
     return ProximityInfoUtils::getSquaredDistanceFloat(centerX, centerY, touchX, touchY)
             / GeometryUtils::SQUARE_FLOAT(static_cast<float>(getMostCommonKeyWidth()));
 }
@@ -167,6 +169,70 @@ void ProximityInfo::initializeG() {
         mLowerCodePointToKeyMap[lowerCode] = i;
         mKeyIndexToOriginalCodePoint[i] = code;
         mKeyIndexToLowerCodePointG[i] = lowerCode;
+    }
+    // Locked Gate 2 keyboard: a column step is 1.123 letter widths, a row step 1.353.
+    mDxScale = 1.0f;
+    mDyScale = 1.0f;
+    int letterX[26];
+    int letterY[26];
+    int letterW[26];
+    int letterCount = 0;
+    for (int i = 0; i < KEY_COUNT && letterCount < 26; ++i) {
+        const int code = mKeyIndexToLowerCodePointG[i];
+        if (code < 'a' || code > 'z') continue;
+        letterX[letterCount] = mCenterXsG[i];
+        letterY[letterCount] = mCenterYsG[i];
+        letterW[letterCount] = mKeyWidths[i];
+        ++letterCount;
+    }
+    if (letterCount >= 10) {
+        int widths[26];
+        for (int i = 0; i < letterCount; ++i) widths[i] = letterW[i];
+        std::sort(widths, widths + letterCount);
+        const float keyW = static_cast<float>(widths[letterCount / 2]);
+        int order[26];
+        for (int i = 0; i < letterCount; ++i) order[i] = i;
+        std::sort(order, order + letterCount, [&](int a, int b) { return letterY[a] < letterY[b]; });
+        int rowStart[8];
+        int rowCount = 0;
+        rowStart[0] = 0;
+        for (int i = 1; i < letterCount; ++i) {
+            if (letterY[order[i]] - letterY[order[rowStart[rowCount]]] > keyW * 0.45f) {
+                if (rowCount + 1 < 8) {
+                    ++rowCount;
+                    rowStart[rowCount] = i;
+                }
+            }
+        }
+        ++rowCount;
+        float gapsX[32];
+        int gapXCount = 0;
+        float rowCenterY[8];
+        for (int r = 0; r < rowCount; ++r) {
+            const int begin = rowStart[r];
+            const int end = (r + 1 < rowCount) ? rowStart[r + 1] : letterCount;
+            int xs[26];
+            int n = 0;
+            int ySum = 0;
+            for (int i = begin; i < end && n < 26; ++i) {
+                xs[n++] = letterX[order[i]];
+                ySum += letterY[order[i]];
+            }
+            if (n > 0) rowCenterY[r] = static_cast<float>(ySum) / static_cast<float>(n);
+            std::sort(xs, xs + n);
+            for (int i = 1; i < n && gapXCount < 32; ++i) gapsX[gapXCount++] = static_cast<float>(xs[i] - xs[i - 1]);
+        }
+        std::sort(gapsX, gapsX + gapXCount);
+        const float pitchX = gapXCount > 0 ? gapsX[gapXCount / 2] : keyW;
+        float gapsY[8];
+        int gapYCount = 0;
+        for (int r = 1; r < rowCount && gapYCount < 8; ++r) {
+            gapsY[gapYCount++] = rowCenterY[r] - rowCenterY[r - 1];
+        }
+        std::sort(gapsY, gapsY + gapYCount);
+        const float pitchY = gapYCount > 0 ? gapsY[gapYCount / 2] : keyW;
+        if (pitchX > 1.0f && keyW > 1.0f) mDxScale = (1.123f * keyW) / pitchX;
+        if (pitchY > 1.0f && keyW > 1.0f) mDyScale = (1.353f * keyW) / pitchY;
     }
     for (int i = 0; i < KEY_COUNT; i++) {
         mKeyKeyDistancesG[i][i] = 0;

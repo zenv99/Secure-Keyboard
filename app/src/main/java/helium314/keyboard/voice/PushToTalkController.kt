@@ -35,8 +35,10 @@ class PushToTalkController @JvmOverloads constructor(
     private var sessionId = 0 // increases with every hold of the mic
     private var lastTextSession = -1
     private var pressedAt = 0L
+    private var releasedAt = 0L
     private var awaiting = false // a dictation session is open: only then is incoming text accepted
     private var committedAny = false // this hold already inserted text; the Done state is shown once, at the end
+    private var rebinds = 0
     /** New holds of the mic. A second press must increment this; a stuck hold must not. */
     var pressesForTest: Int = 0
         private set
@@ -50,9 +52,10 @@ class PushToTalkController @JvmOverloads constructor(
                 val now = System.currentTimeMillis()
                 val accept = awaiting // stray/duplicate deliveries outside a session are dropped
                 if (isLast) awaiting = false
-                // Never insert the same text twice in one hold (duplicate delivery guard). Saying the same
-                // thing again in a NEW hold is of course allowed.
-                if (accept && text.isNotBlank() && !(text == lastText && sessionId == lastTextSession)) {
+                // A messenger retry can deliver the same result twice within a few hundred milliseconds.
+                // The same words spoken again later in this hold are still inserted.
+                val duplicate = text == lastText && sessionId == lastTextSession && now - lastTextTime < 400
+                if (accept && text.isNotBlank() && !duplicate) {
                     lastText = text
                     lastTextTime = now
                     lastTextSession = sessionId
@@ -60,6 +63,9 @@ class PushToTalkController @JvmOverloads constructor(
                     onText(text)
                 }
                 if (isLast) {
+                    if (releasedAt > 0) {
+                        DictationLog.add(context, "release-to-text ms=" + (now - releasedAt))
+                    }
                     // No toast here. A toast takes a window and Android hides the keyboard.
                     onFinished(committedAny)
                 }
@@ -91,17 +97,24 @@ class PushToTalkController @JvmOverloads constructor(
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
-            // the :asr process died (e.g. out of memory); the next press rebinds
+            // the :asr process died (e.g. out of memory). A hold that is still down
+            // starts again, so the words are not lost with the process.
             DictationLog.add(context, "voice service stopped unexpectedly (held=$held)")
             service = null
             bound = false
+            val resume = held
             sessionStarted = false
+            if (resume && rebinds < 2) {
+                rebinds++
+                bind()
+            }
         }
     }
 
     /** Mic key went down. Returns false if the permission screen was opened instead. */
     fun onPress(): Boolean {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            DictationLog.add(context, "no microphone permission")
             context.startActivity(
                 Intent(context, MicPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
@@ -109,6 +122,7 @@ class PushToTalkController @JvmOverloads constructor(
         }
         if (held) return true // repeated down events must not start a second session
         // A previous hold that never delivered its last message must not block this one.
+        rebinds = 0
         awaiting = false
         committedAny = false
         sessionStarted = false
@@ -123,7 +137,10 @@ class PushToTalkController @JvmOverloads constructor(
 
     /** Mic key went up (or the touch was cancelled). */
     fun onRelease() {
-        if (held) DictationLog.add(context, "release after " + (System.currentTimeMillis() - pressedAt) + " ms, session=" + sessionStarted)
+        if (held) {
+            releasedAt = System.currentTimeMillis()
+            DictationLog.add(context, "release after " + (releasedAt - pressedAt) + " ms, session=" + sessionStarted)
+        }
         if (held) bump() // small click when the finger lifts, like the one on press
         held = false
         if (sessionStarted) send(AsrService.MSG_STOP)

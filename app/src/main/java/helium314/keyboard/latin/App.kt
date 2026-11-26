@@ -31,6 +31,7 @@ class App : Application() {
         TextReplacements.ensureLoaded(ctx)
         AcceptedTypedWords.ensureLoaded(ctx.filesDir)
         helium314.keyboard.latin.autocorrect.LearnedWords.ensureLoaded(ctx.filesDir)
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.ensureLoaded(ctx.filesDir)
         DebugFlags.init(this) // needed by several other inits, so do it first
 
         val scope = CoroutineScope(Dispatchers.Default)
@@ -43,6 +44,8 @@ class App : Application() {
                 SubtypeSettings.init(ctx)
                 RichInputMethodManager.init(ctx)
                 checkVersionUpgrade(ctx)
+                // After an update deletes the extracted copy, and on a fresh install.
+                helium314.keyboard.latin.dictionary.BundledMainDictionary.installIfNeeded(ctx)
             },
             scope.launch { FoldableUtils.init(ctx) },
             // Debug builds may add a toolbar key between installs. This only adds that key

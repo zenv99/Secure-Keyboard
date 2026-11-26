@@ -57,15 +57,25 @@ public class KeyDetector {
         mAdaptive = adaptive;
     }
 
+    /** View coordinate converted into the keyboard's own space, before the learned tap shift. */
+    public int getLayoutX(final int x) {
+        return x + mCorrectionX;
+    }
+
+    /** View coordinate converted into the keyboard's own space, before the learned tap shift. */
+    public int getLayoutY(final int y) {
+        return y + mCorrectionY;
+    }
+
     public int getTouchX(final int x) {
         final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetX(mKeyboard.mMostCommonKeyWidth) : 0;
-        return x + mCorrectionX + learned;
+        return getLayoutX(x) + learned;
     }
 
     // TODO: Remove vertical correction.
     public int getTouchY(final int y) {
         final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetY(mKeyboard.mMostCommonKeyHeight) : 0;
-        return y + mCorrectionY + learned;
+        return getLayoutY(y) + learned;
     }
 
     public Keyboard getKeyboard() {
@@ -92,7 +102,11 @@ public class KeyDetector {
 
         int minDistance = Integer.MAX_VALUE;
         Key primaryKey = null;
-        for (final Key key: mKeyboard.getNearestKeys(touchX, touchY)) {
+        // Every key, not only the proximity cell. A crowded cell used to omit the letter
+        // under the finger, and the tap produced nothing.
+        final java.util.List<Key> candidates = mKeyboard.getSortedKeys();
+        for (final Key key: candidates) {
+            if (key.isSpacer()) continue;
             // An edge key always has its enlarged hitbox to respond to an event that occurred in
             // the empty area around the key. (@see Key#markAsLeftEdge(KeyboardParams)} etc.)
             if (!key.isOnKey(touchX, touchY)) {
@@ -117,6 +131,10 @@ public class KeyDetector {
                     touchX, primaryKey.getHitBox().left, primaryKey.getHitBox().right)) {
                 primaryKey = space;
             }
+        }
+        // Likely next letters claim the gap. A tap still inside its own key is left alone.
+        if (primaryKey != null) {
+            primaryKey = NextKeyBias.prefer(mKeyboard, primaryKey, touchX, touchY);
         }
         return primaryKey;
     }

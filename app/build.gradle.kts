@@ -1,4 +1,11 @@
 import com.android.build.api.variant.ApplicationVariant
+import org.gradle.api.tasks.testing.TestDescriptor
+import org.gradle.api.tasks.testing.TestListener
+import org.gradle.api.tasks.testing.TestResult
+import java.io.File
+import java.util.Timer
+import java.util.TimerTask
+import java.util.concurrent.ConcurrentHashMap
 
 plugins {
     id("com.android.application")
@@ -18,7 +25,13 @@ android {
         versionName = System.getenv("SK_VERSION_NAME") ?: "1.0"
         ndk {
             abiFilters.clear()
-            abiFilters.add("arm64-v8a") // on-device Whisper (:asr) is built for arm64 only
+            // Shipped builds stay arm64-v8a. The x86 dictation job sets SK_TEST_ABIS=x86_64.
+            val testAbis = System.getenv("SK_TEST_ABIS")
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            (if (testAbis.isEmpty()) listOf("arm64-v8a") else testAbis).forEach { abiFilters.add(it) }
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
@@ -121,6 +134,39 @@ android {
                     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
                 }
                 it.maxHeapSize = "3g"
+                // A leaked looper or classloader from one class must not freeze the rest of the suite.
+                it.forkEvery = 20
+                it.maxParallelForks = 1
+                it.addTestListener(object : TestListener {
+                    private val timers = ConcurrentHashMap<String, Timer>()
+                    override fun beforeSuite(suite: TestDescriptor) {}
+                    override fun afterSuite(suite: TestDescriptor, result: TestResult) {}
+                    override fun beforeTest(test: TestDescriptor) {
+                        val name = "${test.className}.${test.name}"
+                        val timer = Timer("jstack-$name", true)
+                        timer.schedule(object : TimerTask() {
+                            override fun run() {
+                                val out = File("build/test-hang-${test.name}.txt")
+                                out.parentFile?.mkdirs()
+                                val text = StringBuilder("stall $name\n")
+                                ProcessHandle.current().descendants().forEach { child ->
+                                    val cmd = child.info().command().orElse("")
+                                    if (!cmd.contains("java")) return@forEach
+                                    text.append("jcmd ").append(child.pid()).append(" Thread.print\n")
+                                    val proc = ProcessBuilder("jcmd", child.pid().toString(), "Thread.print")
+                                        .redirectErrorStream(true).start()
+                                    text.append(proc.inputStream.bufferedReader().readText())
+                                }
+                                out.writeText(text.toString())
+                                System.err.println(text)
+                            }
+                        }, 30_000)
+                        timers[name] = timer
+                    }
+                    override fun afterTest(test: TestDescriptor, result: TestResult) {
+                        timers.remove("${test.className}.${test.name}")?.cancel()
+                    }
+                })
                 // known environment-dependent tests (network / locale / hangs on CI); everything else gates releases
                 it.filter {
                     excludeTestsMatching("*XLinkTest*")

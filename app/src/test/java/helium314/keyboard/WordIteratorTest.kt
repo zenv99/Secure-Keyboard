@@ -8,14 +8,13 @@ import helium314.keyboard.latin.common.stepsToCharCount
 import helium314.keyboard.latin.settings.SpacingAndPunctuations
 import helium314.keyboard.latin.utils.TextAtCursor
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 class WordIteratorTest {
     // for testing default behavior and comparing with SpacingAndPunctuationsWordIterator
     @Test fun breakIteratorBehavior() {

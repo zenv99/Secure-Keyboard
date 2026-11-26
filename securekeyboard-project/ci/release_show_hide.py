@@ -77,6 +77,7 @@ def main() -> int:
     if "Success" not in install.stdout:
         print(install.stderr)
         return 1
+    subprocess.run(["adb", "uninstall", "app.securekeyboard.tapbench"], capture_output=True)
     subprocess.check_call(["adb", "install", "-r", str(host)])
     sh(f"ime enable {IME}")
     sh(f"ime set {IME}")

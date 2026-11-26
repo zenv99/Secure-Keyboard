@@ -18,6 +18,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -385,6 +386,21 @@ final class SuggestionStripLayoutHelper {
      * @param width the maximum width for layout in pixels.
      * @return the {@link TextView} containing the suggested word appropriately formatted.
      */
+    /** The center bubble: the correction space will commit, shown before it is inserted. */
+    static boolean isPendingCorrection(final SuggestedWords suggestedWords, final int indexInSuggestedWords) {
+        return suggestedWords != null
+                && suggestedWords.getWillAutoCorrect()
+                && indexInSuggestedWords == SuggestedWords.INDEX_OF_AUTO_CORRECTION;
+    }
+
+    private static Drawable correctionBubble(final TextView wordView, final int color) {
+        final float density = wordView.getResources().getDisplayMetrics().density;
+        final GradientDrawable bubble = new GradientDrawable();
+        bubble.setCornerRadius(14f * density);
+        bubble.setColor(Color.argb(48, Color.red(color), Color.green(color), Color.blue(color)));
+        return bubble;
+    }
+
     private TextView layoutWord(final Context context, final int positionInStrip, final int width) {
         final TextView wordView = mWordViews.get(positionInStrip);
         final CharSequence word = wordView.getText();
@@ -397,10 +413,12 @@ final class SuggestionStripLayoutHelper {
         }
         // {@link StyleSpan} in a content description may cause an issue of TTS/TalkBack.
         // Use a simple {@link String} to avoid the issue.
+        final boolean pendingCorrection = Boolean.TRUE.equals(wordView.getTag(R.id.sk_pending_correction));
+        final String spoken = TextUtils.isEmpty(word) ? "" : word.toString();
         wordView.setContentDescription(
                 TextUtils.isEmpty(word)
                     ? context.getResources().getString(R.string.spoken_empty_suggestion)
-                    : word.toString());
+                    : (pendingCorrection ? spoken + ", pending correction" : spoken));
         final CharSequence text = getEllipsizedTextWithSettingScaleX(
                 word, width, wordView.getPaint());
         final float scaleX = wordView.getTextScaleX();
@@ -449,6 +467,8 @@ final class SuggestionStripLayoutHelper {
             final TextView wordView = mWordViews.get(positionInStrip);
             wordView.setText(null);
             wordView.setTag(null);
+            wordView.setTag(R.id.sk_pending_correction, null);
+            wordView.setBackground(null);
             // Make this inactive for touches in {@link #layoutWord(int,int)}.
             if (SuggestionStripView.DEBUG_SUGGESTIONS) {
                 mDebugInfoViews.get(positionInStrip).setText(null);
@@ -467,9 +487,13 @@ final class SuggestionStripLayoutHelper {
             // {@link TextView#getTag()} is used to get the index in suggestedWords at
             // {@link SuggestionStripView#onClick(View)}.
             wordView.setTag(indexInSuggestedWords);
+            final boolean pending = isPendingCorrection(suggestedWords, indexInSuggestedWords);
+            wordView.setTag(R.id.sk_pending_correction, pending ? Boolean.TRUE : null);
             wordView.setText(getStyledSuggestedWord(suggestedWords, indexInSuggestedWords));
             wordView.setTextColor(getSuggestionTextColor(suggestedWords, indexInSuggestedWords));
+            wordView.setBackground(pending ? correctionBubble(wordView, mColorAutoCorrect) : null);
             KeyboardTypeface.applyToTextView(wordView);
+            if (pending) wordView.setTypeface(wordView.getTypeface(), Typeface.BOLD);
             if (SuggestionStripView.DEBUG_SUGGESTIONS) {
                 mDebugInfoViews.get(positionInStrip).setText(suggestedWords.getDebugString(indexInSuggestedWords));
             }

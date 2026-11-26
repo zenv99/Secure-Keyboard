@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Runs inside the emulator: installs the debug keyboard, makes it the active keyboard, runs the smoke tests.
 set -euo pipefail
+python3 securekeyboard-project/ci/emulator_ready.py settle
 PKG=app.securekeyboard.keyboard.debug
 # A cached emulator image can still have the release package. Its provider
 # authority clashes with the debug package, so the debug install is refused.
 adb shell pm uninstall app.securekeyboard.keyboard >/dev/null 2>&1 || true
 adb shell pm uninstall "$PKG" >/dev/null 2>&1 || true
-./gradlew --no-daemon :app:installDebugNoMinify
+./gradlew --no-daemon --no-configuration-cache :app:installDebugNoMinify
 IME="$(adb shell ime list -a -s | tr -d '\r' | grep "$PKG" | head -1)"
 echo "IME: $IME"
 test -n "$IME"
@@ -21,7 +22,7 @@ adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 # Dictation hold, send, the trackpad, the plus menu, and the mic/Send face
 # (Settings search and a field that never reports a selection) live in this package.
 set +e
-./gradlew --no-daemon :app:connectedDebugNoMinifyAndroidTest \
+./gradlew --no-daemon --no-configuration-cache :app:connectedDebugNoMinifyAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.package=helium314.keyboard.smoke
 instrumented=$?
 python3 securekeyboard-project/ci/device_release_checks.py
@@ -29,6 +30,13 @@ device_checks=$?
 # The release-signed build of this commit. Debug and release cannot be installed together.
 python3 securekeyboard-project/ci/release_show_hide.py release-apks/sk-4460.apk
 show_hide=$?
+HOLD_CRASH_IS_EMULATOR=1 python3 securekeyboard-project/ci/release_v110_gates.py release-apks/sk-4460.apk
+v110=$?
+python3 securekeyboard-project/ci/release_dictation_timing.py
+timing=$?
+v110=$((v110 || timing))
+# Stock HeliBoard on the same sentences. A miss here does not fail the keyboard gate.
+PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/heli_compare.py || true
 set -e
 mkdir -p emulator-screenshots
 adb shell ls -l /data/local/tmp/sk-*.png
@@ -48,4 +56,4 @@ for name in trackpad-left trackpad-right trackpad-up trackpad-down send-single s
   test -s "emulator-screenshots/sk-${name}.png"
 done
 find emulator-screenshots -type f -name '*.png' -print
-exit "$(( instrumented || device_checks || show_hide ))"
+exit "$(( instrumented || device_checks || show_hide || v110 ))"

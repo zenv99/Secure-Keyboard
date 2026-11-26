@@ -9,14 +9,14 @@ import helium314.keyboard.latin.common.Constants.Separators
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.prefs
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(application = android.app.Application::class)
 class PlusMenuTest {
     @Test fun plusMenuIsTheShortStandardSetInOrder() {
@@ -24,9 +24,9 @@ class PlusMenuTest {
             listOf(
                 ToolbarKey.PHOTO,
                 ToolbarKey.CAMERA,
-                ToolbarKey.LOCATION,
                 ToolbarKey.CONTACT,
                 ToolbarKey.DOCUMENT,
+                ToolbarKey.AUTOFILL,
                 ToolbarKey.EMOJI,
                 ToolbarKey.CLIPBOARD,
                 ToolbarKey.TEXT_REPLACEMENT,
@@ -39,6 +39,7 @@ class PlusMenuTest {
     @Test fun plusMenuHidesDebugCursorAndNetworkItems() {
         val shown = enabledToolbarKeys(defaultToolbarPref).toSet()
         assertFalse(ToolbarKey.BACKGROUND_GATHERING in shown)
+        assertFalse(ToolbarKey.LOCATION in shown)
         assertFalse(ToolbarKey.LEFT in shown)
         assertFalse(ToolbarKey.RIGHT in shown)
         assertFalse(ToolbarKey.NUMPAD in shown)

@@ -8,6 +8,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
 import androidx.core.content.edit
 import androidx.core.view.forEach
 import helium314.keyboard.event.HapticEvent
@@ -19,11 +20,40 @@ import helium314.keyboard.latin.common.Constants.Separators
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.ToolbarKey.*
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.util.EnumMap
 import java.util.Locale
+
+/** Start edge of the suggestion strip, then the next key. Not stored in preferences. */
+enum class StripStartKey { PLUS, EMOJI }
+
+/**
+ * Plus is the expand key already in the strip layout. Emoji is inserted immediately
+ * after it, so a right-to-left layout keeps plus on the start edge and emoji beside it.
+ * A custom pinned-key list is a different preference and is not rewritten for this order.
+ */
+fun suggestionStripStartOrder(): List<StripStartKey> = listOf(StripStartKey.PLUS, StripStartKey.EMOJI)
+
+/** Same inset as a letter key: half the horizontal gap, so plus lines up with q and the mic with p. */
+fun letterRowEdgeInsetPx(widthPx: Int, horizontalGapFraction: Float): Int =
+    (widthPx * horizontalGapFraction / 2f).toInt()
+
+/**
+ * Margin between the plus and emoji buttons. The plus circle and the emoji glyph
+ * do not fill those buttons (about 9.9dp of leftover at the drawn edges), so the
+ * margin is negative and the icons land about 7pt apart without overlapping.
+ */
+fun stripIconGapPx(density: Float): Int {
+    val sevenPt = 7f / 0.955f * density
+    val buttonChrome = 9.9f * density
+    return kotlin.math.round(sevenPt - buttonChrome).toInt()
+}
+
+/** Emoji beside the plus: fixed size, no share of the spare strip width. */
+fun packedStripKeyLayout(sizePx: Int) = LinearLayout.LayoutParams(sizePx, LinearLayout.LayoutParams.MATCH_PARENT).apply {
+    weight = 0f
+    marginStart = 0
+    marginEnd = 0
+}
 
 fun createToolbarKey(context: Context, key: ToolbarKey): ImageButton {
     val button = ImageButton(context, null, R.attr.suggestionWordStyle)
@@ -44,10 +74,10 @@ fun setToolbarButtonsActivatedStateOnPrefChange(buttonsGroup: ViewGroup, key: St
         && key?.startsWith(Settings.PREF_ONE_HANDED_MODE_PREFIX) == false)
         return
 
-    GlobalScope.launch {
-        delay(10) // need to wait until SettingsValues are reloaded
+    // A coroutine here outlives the test and deadlocks Robolectric's looper on the next class.
+    buttonsGroup.postDelayed({
         buttonsGroup.forEach { if (it is ImageButton) setToolbarButtonActivatedState(it) }
-    }
+    }, 10)
 }
 
 private fun setToolbarButtonActivatedState(button: ImageButton) {
@@ -87,6 +117,7 @@ fun getCodeForToolbarKey(key: ToolbarKey) = Settings.getInstance().getCustomTool
     DOCUMENT -> KeyCode.ATTACH_DOCUMENT
     CONTACT -> KeyCode.ATTACH_CONTACT
     LOCATION -> KeyCode.ATTACH_LOCATION
+    AUTOFILL -> KeyCode.AUTOFILL
     LEFT -> KeyCode.ARROW_LEFT
     RIGHT -> KeyCode.ARROW_RIGHT
     UP -> KeyCode.ARROW_UP
@@ -129,7 +160,7 @@ enum class ToolbarKey {
     VOICE, CLIPBOARD, NUMPAD, DPAD, UNDO, REDO, SETTINGS, SELECT_ALL, SELECT_WORD, COPY, CUT, PASTE, ONE_HANDED, FLOATING, SPLIT,
     INCOGNITO, AUTOCORRECT, CLEAR_CLIPBOARD, CLOSE_HISTORY, EMOJI, LEFT, RIGHT, UP, DOWN, WORD_LEFT, WORD_RIGHT,
     PAGE_UP, PAGE_DOWN, FULL_LEFT, FULL_RIGHT, PAGE_START, PAGE_END, BACKGROUND_GATHERING, TEXT_REPLACEMENT, LANGUAGE,
-    PHOTO, CAMERA, LOCATION, DOCUMENT, CONTACT
+    PHOTO, CAMERA, LOCATION, DOCUMENT, CONTACT, AUTOFILL
 }
 
 enum class ToolbarMode {
@@ -140,6 +171,11 @@ val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java))
 
 /** What the (+) button opens. Short, and in the order used on an iOS keyboard. */
 val standardPlusMenu = listOf(
+    PHOTO, CAMERA, CONTACT, DOCUMENT, AUTOFILL, EMOJI, CLIPBOARD, TEXT_REPLACEMENT, SETTINGS,
+)
+
+/** The plus row before Autofill was added. An unmodified copy of this gains Autofill. */
+fun plusMenuBeforeAutofill() = listOf(
     PHOTO, CAMERA, LOCATION, CONTACT, DOCUMENT, EMOJI, CLIPBOARD, TEXT_REPLACEMENT, SETTINGS,
 )
 
@@ -150,7 +186,7 @@ fun isLegacyPlusMenu(keys: List<ToolbarKey>) = keys == legacyPlusMenu()
 
 val defaultToolbarPref by lazy {
     val enabled = standardPlusMenu.toSet()
-    val others = entries.filterNot { it in enabled || it == CLOSE_HISTORY }
+    val others = entries.filterNot { it in enabled || it == CLOSE_HISTORY || it == BACKGROUND_GATHERING || it == LOCATION }
     standardPlusMenu.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
@@ -158,7 +194,7 @@ val defaultToolbarPref by lazy {
 fun enabledToolbarKeys(serialized: String): List<ToolbarKey> =
     serialized.split(Separators.ENTRY).mapNotNull {
         val split = it.split(Separators.KV)
-        if (split.last() == "true") {
+        if (split.last() == "true" && split.first() != ToolbarKey.BACKGROUND_GATHERING.name) {
             try {
                 ToolbarKey.valueOf(split.first())
             } catch (_: IllegalArgumentException) {
@@ -167,13 +203,13 @@ fun enabledToolbarKeys(serialized: String): List<ToolbarKey> =
         } else null
     }
 
-val defaultPinnedToolbarPref = entries.filterNot { it == CLOSE_HISTORY }.joinToString(Separators.ENTRY) {
+val defaultPinnedToolbarPref = entries.filterNot { it == CLOSE_HISTORY || it == BACKGROUND_GATHERING || it == LOCATION }.joinToString(Separators.ENTRY) {
     it.name + Separators.KV + (it == VOICE)
 }
 
 val defaultClipboardToolbarPref by lazy {
     val default = listOf(CLEAR_CLIPBOARD, UP, DOWN, LEFT, RIGHT, UNDO, CUT, COPY, PASTE, SELECT_WORD, CLOSE_HISTORY)
-    val others = entries.filterNot { it in default }
+    val others = entries.filterNot { it in default || it == BACKGROUND_GATHERING || it == LOCATION }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
@@ -192,6 +228,29 @@ fun plusMenuBeforeLocation() = listOf(
 fun heliBoardDefaultPlusMenu() = listOf(
     SETTINGS, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT,
 )
+
+/** Location is not a keyboard feature. Turn the key off wherever a saved menu still has it. */
+fun stripLocationFromToolbar(prefs: SharedPreferences) {
+    for (pref in listOf(
+        Settings.PREF_TOOLBAR_KEYS,
+        Settings.PREF_PINNED_TOOLBAR_KEYS,
+        Settings.PREF_CLIPBOARD_TOOLBAR_KEYS,
+    )) {
+        val value = prefs.getString(pref, null) ?: continue
+        val off = ToolbarKey.LOCATION.name + Separators.KV + false
+        val stripped = value.split(Separators.ENTRY).joinToString(Separators.ENTRY) {
+            if (it.substringBefore(Separators.KV) == ToolbarKey.LOCATION.name) off else it
+        }
+        if (stripped != value) prefs.edit { putString(pref, stripped) }
+    }
+}
+
+/** An unmodified current plus row gains Autofill. A custom or reordered row is left alone. */
+fun ensureAutofillOnUnmodifiedPlusMenu(prefs: SharedPreferences) {
+    if (!prefs.contains(Settings.PREF_TOOLBAR_KEYS)) return
+    if (getEnabledToolbarKeys(prefs) != plusMenuBeforeAutofill()) return
+    prefs.edit { putString(Settings.PREF_TOOLBAR_KEYS, defaultToolbarPref) }
+}
 
 /**
  * One-time menu replacement. Only an unmodified built-in default is replaced.

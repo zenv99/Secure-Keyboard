@@ -12,6 +12,7 @@ import kotlin.test.assertTrue
 
 class DictationSendPolicyTest {
     @Test fun pressNeverSendsAndOnlyAnEmptyFieldStartsTheMic() {
+        assertEquals(300L, DictationSendPolicy.HOLD_TO_DICTATE_MS)
         assertEquals(false, DictationSendPolicy.pressSends())
         assertEquals(true, DictationSendPolicy.startsMicOnPress(sendFace = false))
         assertEquals(false, DictationSendPolicy.startsMicOnPress(sendFace = true))
@@ -157,6 +158,52 @@ class DictationSendPolicyTest {
         assertTrue(events.none { it == "newline" })
     }
 
+    @Test fun xComposeRestoresTheOriginalTextWhenEnterInsertsSeveralNewlines() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
+        var text = "hello"
+        val keys = mutableListOf<Int>()
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_UNSPECIFIED,
+            snapshot = { "$text\u0001" },
+            performAction = { false },
+            sendKey = { code, _ ->
+                keys.add(code)
+                // X compose inserts more than one newline, and a one-character delete does not undo it.
+                if (code == android.view.KeyEvent.KEYCODE_ENTER) text += "\n\n\n"
+                true
+            },
+            commitNewline = { text += "\n"; true },
+            undoNewline = { if (text.endsWith("\n")) text = text.dropLast(1) },
+            restore = { snapshot -> text = snapshot.substringBefore('\u0001') },
+        )
+        assertEquals("hello", text)
+        assertTrue(keys.isNotEmpty())
+    }
+
+    @Test fun xDirectMessageStillSends() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
+        var text = "hey"
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_SEND,
+            snapshot = { "$text\u0001" },
+            performAction = { id ->
+                if (id == EditorInfo.IME_ACTION_SEND) text = ""
+                true
+            },
+            sendKey = { _, _ -> true },
+            commitNewline = { true },
+        )
+        assertEquals("", text)
+    }
+
     @Test fun doneMultilineIsSendAndDoesNotPressEnter() {
         val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         val options = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
@@ -221,6 +268,7 @@ class DictationSendPolicyTest {
         assertEquals(EditorInfo.IME_ACTION_SEND, plan[0].actionId)
         assertTrue(plan.any { it.isEnter })
         assertTrue(plan.any { it.isNumpadEnter })
+        assertTrue(plan.none { it.isNewline })
     }
 
     @Test fun urlAndSearchKeepTheirOwnAction() {
@@ -272,6 +320,7 @@ class DictationSendPolicyTest {
             Row("Shopee", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
             Row("X compose", EditorInfo.IME_ACTION_UNSPECIFIED or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
             Row("X reply", EditorInfo.IME_ACTION_UNSPECIFIED or noEnter or EditorInfo.IME_FLAG_NO_EXTRACT_UI, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
+            Row("Grab", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
             Row("web textarea", EditorInfo.IME_ACTION_NONE or noEnter, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
             Row("Gmail body", EditorInfo.IME_ACTION_NONE or noEnter, chat, "no-action-multiline", EditorInfo.IME_ACTION_SEND),
             Row("K-9 body", EditorInfo.IME_ACTION_DONE or noEnter, chat, "done-as-send", EditorInfo.IME_ACTION_SEND),
@@ -288,6 +337,80 @@ class DictationSendPolicyTest {
             assertTrue(plan.none { it.isNewline }, row.name)
             assertEquals(DictationSendPolicy.FACE_SEND, DictationSendPolicy.face(true))
         }
+    }
+
+    @Test fun grabStyleEnterThatOnlyAddsANewlineIsRestored() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
+        assertEquals(EditorInfo.IME_ACTION_SEND, plan.first().actionId)
+        assertTrue(plan.none { it.isNewline })
+        var text = "Your driver is arriving"
+        var actions = 0
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_NONE,
+            snapshot = { "$text\u0001" },
+            performAction = {
+                actions++
+                text += "\n"
+                true
+            },
+            sendKey = { code, _ ->
+                if (code == android.view.KeyEvent.KEYCODE_ENTER) text += "\n"
+                true
+            },
+            commitNewline = { text += "\n"; true },
+            restore = { snapshot -> text = snapshot.substringBefore('\u0001') },
+        )
+        assertTrue(actions >= 1)
+        assertEquals("Your driver is arriving", text)
+        assertFalse(text.contains("\n"))
+    }
+
+    @Test fun anEditorActionThatOnlyInsertsANewlineIsRestored() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val options = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+        val plan = DictationSendPolicy.sendPlan(options, input, 0, false)
+        var text = "pay"
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_SEND,
+            snapshot = { "$text\u0001" },
+            performAction = {
+                text += "\n"
+                true
+            },
+            sendKey = { code, _ ->
+                if (code == android.view.KeyEvent.KEYCODE_ENTER) text += "\n"
+                true
+            },
+            commitNewline = { text += "\n"; true },
+            restore = { snapshot -> text = snapshot.substringBefore('\u0001') },
+        )
+        assertEquals("pay", text)
+    }
+
+    @Test fun enterThatTheAppConsumesClearsTheMessage() {
+        val input = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val plan = DictationSendPolicy.sendPlan(EditorInfo.IME_ACTION_NONE, input, 0, false)
+        var text = "ping"
+        DictationSendPolicy.executeSendPlan(
+            plan,
+            input,
+            EditorInfo.IME_ACTION_NONE,
+            snapshot = { "$text\u0001" },
+            performAction = { false },
+            sendKey = { code, meta ->
+                if (code == android.view.KeyEvent.KEYCODE_ENTER && meta == 0) text = ""
+                true
+            },
+            commitNewline = { text += "\n"; true },
+            restore = { snapshot -> text = snapshot.substringBefore('\u0001') },
+        )
+        assertEquals("", text)
     }
 
     @Test fun ctrlEnterSendsAfterPlainEnterWasOnlyANewline() {

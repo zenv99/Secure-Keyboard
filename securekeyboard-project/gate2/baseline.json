@@ -1,0 +1,21 @@
+{
+  "established": true,
+  "source": "tsv",
+  "run": "45545355030",
+  "commit": "c3164aa9",
+  "fix_rate": 0.7589,
+  "fixed": 4174,
+  "typo": 5500,
+  "false_positives": 3,
+  "false_positive_denom": 3376,
+  "guard_bad": 0,
+  "guard_n": 360,
+  "top1000_bad": 1,
+  "top1000_n": 1000,
+  "words_deleted": 0,
+  "new_valid_changes": 0,
+  "policy_kept": 2,
+  "nonword_lost": 124,
+  "nonword_lost_tracked": true,
+  "note": "Locked from run 45545355030. nonword_lost is tracked and is not a release target. CI fails if it rises above 124, or if the fix count, false positives, words deleted, new valid-word changes, guard, or top 1,000 regress. Short frequent neighbours such as bfore to bore and sory to sorry stay for a later release."
+}

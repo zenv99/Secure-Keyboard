@@ -49,6 +49,8 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
             final SettingsValuesForSuggestion settingsValuesForSuggestion,
             final int sessionId, final float weightForLocale,
             final float[] inOutWeightOfLangModelVsSpatialModel) {
+        // One attempt. Sleeping here blocked the key thread for up to 160 ms while
+        // the vocabulary walk held the lock. A miss returns no suggestions.
         if (mLock.readLock().tryLock()) {
             try {
                 return mBinaryDictionary.getSuggestions(composedData, ngramContext,
@@ -58,11 +60,15 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
                 mLock.readLock().unlock();
             }
         }
+        helium314.keyboard.latin.autocorrect.DictionaryBusy.skipped.incrementAndGet();
         return null;
     }
 
     @Override
     public boolean isInDictionary(final String word) {
+        // A missed lock is not "this is not a word". Treating it as unknown let a
+        // common word such as "thinking" be replaced while the dictionary was busy.
+        // Do not sleep on the key thread waiting for the lock.
         if (mLock.readLock().tryLock()) {
             try {
                 return mBinaryDictionary.isInDictionary(word);
@@ -70,15 +76,26 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
                 mLock.readLock().unlock();
             }
         }
-        return false;
+        helium314.keyboard.latin.autocorrect.DictionaryBusy.skipped.incrementAndGet();
+        return true;
     }
 
     @Override
     public void forEachWord(final WordVisitor visitor) {
         int token = 0;
         do {
-            // lock per word, so closing the dictionary is never blocked for long
-            if (!mLock.readLock().tryLock()) return;
+            // A failed tryLock used to abandon the rest of the dictionary, so the
+            // autocorrect vocabulary was a short prefix and most typos never matched.
+            int spins = 0;
+            while (!mLock.readLock().tryLock()) {
+                if (++spins > 40) return;
+                try {
+                    Thread.sleep(25);
+                } catch (final InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
             final BinaryDictionary.GetNextWordPropertyResult result;
             try {
                 result = mBinaryDictionary.getNextWordProperty(token);
@@ -104,6 +121,18 @@ public final class ReadOnlyBinaryDictionary extends Dictionary {
             }
         }
         return false;
+    }
+
+    @Override
+    public int getNgramProbability(final NgramContext ngramContext, final String word) {
+        if (mLock.readLock().tryLock()) {
+            try {
+                return mBinaryDictionary.getNgramProbability(ngramContext, word);
+            } finally {
+                mLock.readLock().unlock();
+            }
+        }
+        return NOT_A_PROBABILITY;
     }
 
     @Override

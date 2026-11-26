@@ -296,6 +296,11 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         return Constants.isValidCoordinate(y) ? mKeyDetector.getTouchY(y) : y;
     }
 
+    /** The key a real tap at this point would press, including the hidden next-letter bias. */
+    public Key detectHitKey(final int x, final int y) {
+        return mKeyDetector.detectHitKey(x, y);
+    }
+
     /**
      * Attaches a keyboard to this view. The keyboard can be switched at any time and the
      * view will re-layout itself to accommodate the keyboard.

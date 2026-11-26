@@ -30,7 +30,6 @@ import helium314.keyboard.latin.common.stepsToCharCount
 import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.BackgroundGatheringCache
-import helium314.keyboard.latin.utils.GestureDataGatheringSettings
 import helium314.keyboard.latin.utils.RecapitalizeMode
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.prefs
@@ -116,23 +115,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
                 latinIME.setGestureDataGatheringMode(latinIME.currentInputEditorInfo, false)
                 return
             }
-            KeyCode.BACKGROUND_GATHERING -> {
-                if (BackgroundGatheringCache.isEmpty) {
-                    // only enable, no toggle
-                    GestureDataGatheringSettings.setBackgroundGatheringEnabled(latinIME.prefs(), true)
-                    latinIME.setGestureDataGatheringMode(latinIME.currentInputEditorInfo, false)
-                } else {
-                    if (GestureDataGatheringSettings.isDiscardByDefault(latinIME))
-                        BackgroundGatheringCache.save(latinIME)
-                    else
-                        BackgroundGatheringCache.clear()
-                }
-                return
-            }
-            KeyCode.BACKGROUND_GATHERING_TEMP_OFF -> {
-                GestureDataGatheringSettings.tempDisableBackgroundGathering(latinIME.prefs())
+            KeyCode.BACKGROUND_GATHERING, KeyCode.BACKGROUND_GATHERING_TEMP_OFF -> {
                 BackgroundGatheringCache.clear()
-                latinIME.setGestureDataGatheringMode(latinIME.currentInputEditorInfo, false)
                 return
             }
         }
@@ -329,8 +313,16 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     private var trackpadArrows = false
     private val trackpadFrame = Choreographer.FrameCallback {
         trackpadFramePosted = false
+        holdTrackpadHighlight()
         val steps = trackpadMotion.consume(System.nanoTime())
         applyTrackpadSteps(steps)
+    }
+
+    /** A keyboard reload mid-drag must not bring the key labels back. */
+    private fun holdTrackpadHighlight() {
+        if (!trackpadActive) return
+        val view = keyboardSwitcher.mainKeyboardView ?: return
+        if (!view.isTrackpadHighlightShown) view.setTrackpadHighlight(true)
     }
 
     private fun beginTrackpad() {
@@ -348,8 +340,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             Resources.getSystem().displayMetrics.density,
             settings.current.mTouchpadSensitivity
         )
-        // Labels fade. The keys stay put, and this gesture does not buzz.
-        keyboardSwitcher.mainKeyboardView?.setTrackpadLabelAlpha(0.2f)
+        // Blank the keys and keep that surface up until the finger lifts.
+        keyboardSwitcher.mainKeyboardView?.setTrackpadHighlight(true)
     }
 
     private fun endTrackpad() {
@@ -358,7 +350,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             trackpadFramePosted = false
             applyTrackpadSteps(trackpadMotion.consume(System.nanoTime()))
         }
-        keyboardSwitcher.mainKeyboardView?.setTrackpadLabelAlpha(1f)
+        keyboardSwitcher.mainKeyboardView?.setTrackpadHighlight(false)
         // Arrow-key moves do not update the cached selection. Setting it from that cache
         // is what jumped the caret to the end of the field.
         if (!trackpadArrows) {
@@ -372,6 +364,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     override fun onTouchpadDelta(dxPx: Float, dyPx: Float, eventNs: Long) {
         if (!trackpadActive) return
+        holdTrackpadHighlight()
         trackpadMotion.offer(dxPx, dyPx, eventNs)
         if (!trackpadFramePosted) {
             trackpadFramePosted = true
@@ -384,11 +377,26 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         // Vertical movement is a visual line. Wrapped text has no newline, so DPAD_UP/DOWN
         // is the move every editor already clamps at the top and bottom.
         if (steps.lines != 0) {
-            val vertical = if (steps.lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
-            repeat(abs(steps.lines)) { tapKey(vertical) }
-            trackpadArrows = true
+            if (!moveLinesByText(steps.lines)) {
+                val vertical = if (steps.lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+                repeat(abs(steps.lines)) { tapKey(vertical) }
+                trackpadArrows = true
+            }
         }
         if (steps.graphemes != 0) moveGraphemes(steps.graphemes)
+    }
+
+    /** A newline in the field is a line. Arrow keys stay for wrapped text, which has no newline. */
+    private fun moveLinesByText(lines: Int): Boolean {
+        if (trackpadArrows) return false
+        val start = connection.expectedSelectionStart
+        if (start < 0) return false
+        val before = connection.getTextBeforeCursor(4000, 0)?.toString() ?: return false
+        val after = connection.getTextAfterCursor(4000, 0)?.toString() ?: return false
+        if (!before.contains('\n') && !after.contains('\n')) return false
+        val doc = TrackpadDocument(before, after)
+        doc.move(0, lines)
+        return connection.moveCursorTo(doc.charOffset())
     }
 
     private fun moveGraphemes(delta: Int) {

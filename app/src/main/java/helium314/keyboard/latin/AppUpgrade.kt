@@ -24,6 +24,7 @@ import helium314.keyboard.latin.settings.SettingsSubtype
 import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSubtype
 import helium314.keyboard.latin.settings.createPrefKeyForBooleanSettings
 import helium314.keyboard.latin.utils.DeviceProtectedUtils
+import helium314.keyboard.latin.utils.IosKeyboardGeometry
 import helium314.keyboard.latin.utils.JsonUtils
 import helium314.keyboard.latin.utils.LayoutType
 import helium314.keyboard.latin.utils.LayoutType.Companion.folder
@@ -41,6 +42,8 @@ import helium314.keyboard.latin.utils.mainLayoutNameOrQwerty
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.protectedPrefs
 import helium314.keyboard.latin.utils.migrateKnownPlusMenu
+import helium314.keyboard.latin.utils.ensureAutofillOnUnmodifiedPlusMenu
+import helium314.keyboard.latin.utils.stripLocationFromToolbar
 import helium314.keyboard.latin.utils.upgradeToolbarPrefs
 import helium314.keyboard.latin.utils.writeCustomKeyCodes
 import helium314.keyboard.settings.screens.colorPrefsAndResIds
@@ -96,7 +99,10 @@ private object AppUpgrade {
         val oldVersion = prefs.getInt(Settings.PREF_VERSION_CODE, 0)
         if (oldVersion == 0) {
             // fresh install -> no need to upgrade, as this does things like keeping old defaults which is on wanted on actual upgrade
-            prefs.edit(commit = true) { putInt(Settings.PREF_VERSION_CODE, newVersion) }
+            prefs.edit(commit = true) {
+                putInt(Settings.PREF_VERSION_CODE, newVersion)
+                putBoolean(IosKeyboardGeometry.APPLIED, true)
+            }
             return
         }
         // Replace only the extracted asset dictionary, so a newer main dictionary is
@@ -757,6 +763,10 @@ private object AppUpgrade {
             migrateKnownPlusMenu(prefs)
         }
         upgradeToolbarPrefs(prefs)
+        ensureAutofillOnUnmodifiedPlusMenu(prefs)
+        stripLocationFromToolbar(prefs)
+        // New portrait size applies when the height scale was never saved. A saved scale keeps its pixel height.
+        IosKeyboardGeometry.applyUnlessHeightWasCustomized(context, prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure
         prefs.edit(commit = true) { putInt(Settings.PREF_VERSION_CODE, newVersion) }
     }

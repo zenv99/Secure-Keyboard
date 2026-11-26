@@ -116,10 +116,15 @@ class KeyboardSmokeTest {
         val x = b.centerX()
         val y = wrapper.visibleBounds.top + b.centerY()
         val before = text().length
-        // one long touch: down, (optional drift), hold ~3 s, up
-        // `input swipe` with a duration is a real press-and-hold (identical start/end = a stationary finger)
-        device.executeShellCommand("input swipe $x $y ${x - drift} $y 3000")
-        Thread.sleep(500)
+        // Separate events. One 3s `input swipe` that also moves holds the input
+        // dispatcher until it reports keyDispatchingTimedOut and aborts the run.
+        val endX = x - drift
+        device.executeShellCommand("input motionevent DOWN $x $y")
+        Thread.sleep(350)
+        if (drift != 0) device.executeShellCommand("input motionevent MOVE $endX $y")
+        Thread.sleep(1800)
+        device.executeShellCommand("input motionevent UP $endX $y")
+        Thread.sleep(400)
         val after = text().length
         // A slow emulator can deliver fewer repeats in 3 seconds. The regression is "almost nothing
         // deleted" or the finger drift turning into a text selection.

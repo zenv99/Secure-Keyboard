@@ -19,11 +19,29 @@ object DictationPipeline {
     /** Overlap kept when a hold crosses a whisper window, so a word on the cut is in both clips. */
     const val OVERLAP_SAMPLES = SAMPLE_RATE
     const val MAX_CHUNK_SECONDS = 28
+    /** A hold must keep recording at least this long, including pauses. The service allows longer. */
+    const val MIN_HOLD_SECONDS = 120
+    /** A gap this long is a pause between phrases, not the end of the hold. */
+    const val PAUSE_SPLIT_SAMPLES = SAMPLE_RATE * 350 / 1000
     const val WINDOW_SAMPLES = SAMPLE_RATE * 25
     /** At or under this length one whisper pass sees the whole clip (the model window is 30 s). */
     const val SINGLE_PASS_MAX_SAMPLES = SAMPLE_RATE * 29
+    /** Decode a still-open phrase once it has been going this long, so release is only the tail. */
+    const val STREAM_WINDOW_SAMPLES = SAMPLE_RATE * 8
     const val VAD_WINDOW = SAMPLE_RATE / 50
+    /** Old fixed bar. A quiet voice sits under this, so it is now only a ceiling. */
     const val VAD_MEAN_ABS = 300
+    /**
+     * Do not multiply a segment by more than this. 24 reaches a -30 dBFS phrase
+     * (peak about 1036) up to [GAIN_TARGET_PEAK] without turning room hiss into speech.
+     */
+    const val GAIN_CAP = 24f
+    /** -3 dBFS on the 16-bit scale: 32768 * 10^(-3/20). Clipped at full scale. */
+    const val GAIN_TARGET_PEAK = 23_198
+    /** Below this peak the buffer is silence and is not amplified. */
+    const val SILENCE_PEAK = 40
+    /** Shorter than this is a click, not a word. */
+    private const val MIN_LOUD_WINDOWS = 4
     const val TRIM_LEAD_SAMPLES = SAMPLE_RATE / 2
     /** Was 300 ms. 500 ms keeps a soft final syllable and the release tail. */
     const val TRIM_TRAIL_SAMPLES = SAMPLE_RATE / 2
@@ -32,13 +50,57 @@ object DictationPipeline {
 
     fun wordCount(text: String) = wordsOf(text).size
 
+    /**
+     * A one-token hallucination ("9") from a noise window. A real one-letter word is only "a" or "i".
+     */
+    fun isJunkHallucination(text: String): Boolean {
+        val words = wordsOf(text)
+        if (words.size != 1) return false
+        val word = words[0].trim { !it.isLetterOrDigit() }
+        if (word.length == 1 && word.lowercase() !in setOf("a", "i")) return true
+        return word.isNotEmpty() && word.all { it.isDigit() }
+    }
+
+    /** One whisper window: floats in [-1, 1], plus the seconds of speech those floats came from. */
+    class WhisperWindow(val samples: FloatArray, val seconds: Double)
+
+    /**
+     * The buffers [AsrService] passes to whisper. 16 kHz mono, PCM16 scaled by 1/32768,
+     * with 0.3 s of leading silence so the first word is not on the clip edge.
+     */
+    fun whisperWindows(speech: ShortArray, split: Boolean = true): List<WhisperWindow> {
+        if (speech.size < SAMPLE_RATE / 4) return emptyList()
+        if (split) {
+            val phrases = speechSegments(speech)
+            if (phrases.size > 1) {
+                return phrases.flatMap { range ->
+                    val piece = speech.copyOfRange(range.first, range.last + 1)
+                    whisperWindows(piece, split = false)
+                }
+            }
+        }
+        val ranges = if (speech.size <= SINGLE_PASS_MAX_SAMPLES) listOf(0 until speech.size)
+            else windows(speech.size)
+        val lead = SAMPLE_RATE * 3 / 10
+        val out = ArrayList<WhisperWindow>()
+        for (range in ranges) {
+            val piece = speech.copyOfRange(range.first, range.last + 1)
+            if (piece.size < SAMPLE_RATE / 4) continue
+            val trimmed = trimSilence(piece) ?: continue
+            if (trimmed.size < SAMPLE_RATE / 4) continue
+            val body = normalizeForDecode(trimmed)
+            out.add(WhisperWindow(FloatArray(lead) + body, trimmed.size / SAMPLE_RATE.toDouble()))
+        }
+        return out
+    }
+
     fun norm(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
 
     /**
      * Encoder frames that cover [seconds] of audio. 0 means the full 30 s model window.
      * 50 frames per second. A window shorter than the clip drops the ending.
      * Floor of 640 (12.8 s): tighter windows previously looped on short clips.
-     * Keep this in sync with whisper_jni.cpp.
+     * Keep this in sync with whisper_decode.cpp.
      */
     fun audioContextFrames(seconds: Double): Int {
         val frames = ceil(seconds * 50.0).toInt() + 50
@@ -123,14 +185,64 @@ object DictationPipeline {
         return words.joinToString(" ")
     }
 
+    fun rms(pcm: ShortArray): Int {
+        if (pcm.isEmpty()) return 0
+        var sum = 0.0
+        for (sample in pcm) sum += sample.toDouble() * sample
+        return kotlin.math.sqrt(sum / pcm.size).toInt()
+    }
+
     fun voicedSeconds(pcm: ShortArray): Double {
+        val threshold = activityThreshold(pcm)
         var loud = 0
         var i = 0
         while (i + VAD_WINDOW <= pcm.size) {
-            if (loudWindow(pcm, i)) loud++
+            if (loudWindow(pcm, i, threshold)) loud++
             i += VAD_WINDOW
         }
         return loud * 0.02
+    }
+
+    /**
+     * Level that counts as voice in this clip.
+     *
+     * The noise floor is the quiet fifth of the 20 ms frames. Voice has to rise clearly
+     * above that floor, and it never has to be louder than the old fixed bar of 300.
+     * A clip that is only hiss returns a bar nothing can clear, so it is not decoded.
+     */
+    fun activityThreshold(pcm: ShortArray): Int {
+        val frames = pcm.size / VAD_WINDOW
+        if (frames <= 0) return Int.MAX_VALUE
+        val energy = IntArray(frames)
+        for (w in 0 until frames) energy[w] = windowMeanAbs(pcm, w * VAD_WINDOW)
+        energy.sort()
+        val noise = energy[(frames * 0.20f).toInt().coerceIn(0, frames - 1)]
+        val peak = energy[((frames - 1) * 0.95f).toInt().coerceIn(0, frames - 1)]
+        if (peak < 36) return Int.MAX_VALUE
+        // No quiet gap. A steady loud signal is speech. A steady hiss is not.
+        if (peak < noise * 2) {
+            // A phrase cut out of a sentence is steady and not very loud. That is still speech.
+            // Only a near-silent buffer is hiss.
+            return if (peak >= 80) min(VAD_MEAN_ABS, maxOf(40, peak / 4)) else Int.MAX_VALUE
+        }
+        val fromNoise = (noise * 2.5f).toInt().coerceAtLeast(30)
+        val fromPeak = (peak * 0.12f).toInt().coerceAtLeast(30)
+        return min(VAD_MEAN_ABS, maxOf(fromNoise, fromPeak))
+    }
+
+    /**
+     * Brings a quiet phrase up to a normal level. The multiplier stops at [GAIN_CAP],
+     * and a near-silent buffer is left at zero so noise is not turned into a voice.
+     */
+    fun normalizeForDecode(pcm: ShortArray): FloatArray {
+        var peak = 0
+        for (v in pcm) {
+            val a = kotlin.math.abs(v.toInt())
+            if (a > peak) peak = a
+        }
+        if (peak < SILENCE_PEAK) return FloatArray(pcm.size)
+        val gain = if (peak < GAIN_TARGET_PEAK) min(GAIN_CAP, GAIN_TARGET_PEAK.toFloat() / peak) else 1f
+        return FloatArray(pcm.size) { (pcm[it] * gain).coerceIn(-32767f, 32767f) / 32768f }
     }
 
     /**
@@ -142,14 +254,95 @@ object DictationPipeline {
         trailSamples: Int = TRIM_TRAIL_SAMPLES,
         leadSamples: Int = TRIM_LEAD_SAMPLES,
     ): ShortArray? {
-        var first = 0
-        while (first < pcm.size - VAD_WINDOW && !loudWindow(pcm, first)) first += VAD_WINDOW
-        if (first >= pcm.size - VAD_WINDOW) return null
-        var last = pcm.size
-        while (last > first + VAD_WINDOW && !loudWindow(pcm, last - VAD_WINDOW)) last -= VAD_WINDOW
+        val threshold = activityThreshold(pcm)
+        var first = -1
+        var last = -1
+        var loud = 0
+        var i = 0
+        while (i + VAD_WINDOW <= pcm.size) {
+            if (loudWindow(pcm, i, threshold)) {
+                if (first < 0) first = i
+                last = i + VAD_WINDOW
+                loud++
+            }
+            i += VAD_WINDOW
+        }
+        if (first < 0 || loud < MIN_LOUD_WINDOWS) return null
         val from = maxOf(0, first - leadSamples)
         val to = min(pcm.size, last + trailSamples)
         return pcm.copyOfRange(from, to)
+    }
+
+    /**
+     * Phrases separated by a pause. Whisper ends a no-timestamp decode at the first
+     * pause and then skips the rest of that window, so each phrase is transcribed
+     * on its own. The ranges include a little audio before and after the voice.
+     */
+    fun speechSegments(pcm: ShortArray, gapSamples: Int = PAUSE_SPLIT_SAMPLES): List<IntRange> {
+        if (pcm.isEmpty()) return emptyList()
+        val threshold = activityThreshold(pcm)
+        val loudAt = ArrayList<Int>()
+        var i = 0
+        while (i + VAD_WINDOW <= pcm.size) {
+            if (loudWindow(pcm, i, threshold)) loudAt.add(i)
+            i += VAD_WINDOW
+        }
+        if (loudAt.size < MIN_LOUD_WINDOWS) return emptyList()
+        val ranges = ArrayList<IntRange>()
+        var start = loudAt[0]
+        var prev = loudAt[0]
+        for (at in loudAt) {
+            if (at - (prev + VAD_WINDOW) > gapSamples) {
+                ranges.add(padded(pcm.size, start, prev + VAD_WINDOW))
+                start = at
+            }
+            prev = at
+        }
+        ranges.add(padded(pcm.size, start, prev + VAD_WINDOW))
+        return ranges
+    }
+
+    /**
+     * How much of [pcm] can be decoded while the button is still down.
+     * A finished phrase is ready. A phrase that never pauses is cut at [STREAM_WINDOW_SAMPLES].
+     * Zero means keep listening. The caller leaves an overlap for the next piece.
+     */
+    fun streamCut(pcm: ShortArray): Int {
+        if (pcm.size < SAMPLE_RATE / 2) return 0
+        val threshold = activityThreshold(pcm)
+        val loud = ArrayList<Int>()
+        var at = 0
+        while (at + VAD_WINDOW <= pcm.size) {
+            if (windowMeanAbs(pcm, at) > threshold) loud.add(at)
+            at += VAD_WINDOW
+        }
+        // No voice yet. Keep the samples. Dropping them here threw away a quiet or
+        // not-yet-classified clip before the final decode.
+        if (loud.isEmpty()) return 0
+        var phraseStart = loud[0]
+        var phraseEnd = loud[0] + VAD_WINDOW
+        var previousEnd = -1
+        var prev = loud[0]
+        for (frame in loud) {
+            if (frame - (prev + VAD_WINDOW) > PAUSE_SPLIT_SAMPLES) {
+                previousEnd = phraseEnd
+                phraseStart = frame
+            }
+            phraseEnd = frame + VAD_WINDOW
+            prev = frame
+        }
+        if (pcm.size - phraseEnd >= PAUSE_SPLIT_SAMPLES) return phraseEnd
+        if (previousEnd > 0) return previousEnd
+        if (phraseEnd - phraseStart >= STREAM_WINDOW_SAMPLES) {
+            return (phraseStart + STREAM_WINDOW_SAMPLES).coerceAtMost(pcm.size)
+        }
+        return 0
+    }
+
+    private fun padded(length: Int, from: Int, to: Int): IntRange {
+        val start = maxOf(0, from - TRIM_LEAD_SAMPLES)
+        val end = min(length, to + TRIM_TRAIL_SAMPLES)
+        return start until end
     }
 
     /**
@@ -208,13 +401,16 @@ object DictationPipeline {
         return data ?: error("wav has no data chunk")
     }
 
-    private fun loudWindow(pcm: ShortArray, start: Int): Boolean {
+    private fun windowMeanAbs(pcm: ShortArray, start: Int): Int {
         val end = min(pcm.size, start + VAD_WINDOW)
-        if (end <= start) return false
+        if (end <= start) return 0
         var sum = 0L
         for (i in start until end) sum += kotlin.math.abs(pcm[i].toInt())
-        return sum / (end - start) > VAD_MEAN_ABS
+        return (sum / (end - start)).toInt()
     }
+
+    private fun loudWindow(pcm: ShortArray, start: Int, threshold: Int): Boolean =
+        windowMeanAbs(pcm, start) > threshold
 
     private fun le16(b: ByteArray, at: Int) = (b[at].toInt() and 0xff) or (b[at + 1].toInt() shl 8)
 

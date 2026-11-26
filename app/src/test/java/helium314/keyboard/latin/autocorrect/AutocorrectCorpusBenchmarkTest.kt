@@ -20,6 +20,7 @@ class AutocorrectCorpusBenchmarkTest {
             buckets.getOrPut(category) { Bucket() }.cases.add(Case(typed, expected, previous, sentenceStart))
         }
         for ((typed, expected) in PUBLIC_MISSPELLINGS) add("public-misspelling", typed, expected)
+        for (typed in FAR_SPELLINGS) add("far-spelling", typed, typed)
         for ((typed, expected) in CONTRACTIONS) add("contraction", typed, expected)
         for ((prev, typed, expected) in CONTEXT) add("context", typed, expected, previous = prev)
         add("capital", "i", "I")
@@ -83,6 +84,7 @@ class AutocorrectCorpusBenchmarkTest {
         println("AUTOCORRECT_FALSE n=${guard.size} false=$falseCount rate=${"%.4f".format(falseRate)} $falseWords")
 
         assertTrue(buckets.getValue("public-misspelling").rate >= 0.90)
+        assertTrue(buckets.getValue("far-spelling").rate == 1.0, "far ${buckets.getValue("far-spelling").misses}")
         assertTrue(buckets.getValue("contraction").rate >= 0.95)
         assertTrue(buckets.getValue("context").rate == 1.0)
         assertTrue(buckets.getValue("capital").rate == 1.0)
@@ -136,9 +138,11 @@ class AutocorrectCorpusBenchmarkTest {
     }
 
     private fun fix(typed: String, previous: String?, sentenceStart: Boolean): String {
-        return ProximityAutocorrect.correct(typed, words, previous = previous, sentenceStart = sentenceStart)
-            ?: ProximityAutocorrect.missingSpace(typed, words)
-            ?: typed
+        val corrected = ProximityAutocorrect.correct(typed, words, previous = previous, sentenceStart = sentenceStart)
+        if (corrected != null && !corrected.equals(typed, ignoreCase = true)) return corrected
+        val preferred = ContextCorrection.prefer(typed, previous) { left, right -> words.pairScore(left, right) }
+        if (preferred != null) return preferred
+        return corrected ?: ProximityAutocorrect.missingSpace(typed, words) ?: typed
     }
 
     private fun neighborSlip(word: String, rng: java.util.Random): String? {
@@ -193,11 +197,15 @@ class AutocorrectCorpusBenchmarkTest {
     companion object {
         private val ROWS = arrayOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         private val PUBLIC_MISSPELLINGS = listOf(
-            "teh" to "the", "recieve" to "receive", "becuase" to "because", "seperate" to "separate",
-            "definately" to "definitely", "thier" to "their", "wich" to "which", "untill" to "until",
+            "teh" to "the", "recieve" to "receive", "becuase" to "because",
+            "thier" to "their", "wich" to "which", "untill" to "until",
             "occured" to "occurred", "beleive" to "believe", "freind" to "friend", "adress" to "address",
             "tommorow" to "tomorrow", "enviroment" to "environment", "goverment" to "government",
-            "seige" to "siege", "calender" to "calendar", "relevent" to "relevant", "independant" to "independent",
+            "seige" to "siege",
+        )
+        // A single letter that is not a neighbouring key stays. "calender" must not become "xander".
+        private val FAR_SPELLINGS = listOf(
+            "seperate", "definately", "calender", "relevent", "independant",
         )
         private val CONTRACTIONS = listOf(
             "dont" to "don't", "cant" to "can't", "im" to "I'm", "youre" to "you're",

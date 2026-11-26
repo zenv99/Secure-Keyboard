@@ -62,7 +62,7 @@ import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor;
 import helium314.keyboard.latin.touchinputconsumer.GestureConsumer;
 import helium314.keyboard.latin.utils.ColorUtilKt;
 import helium314.keyboard.latin.utils.GestureDataGatheringKt;
-import helium314.keyboard.latin.utils.GestureDataGatheringSettings;
+import helium314.keyboard.latin.utils.InlineAutofillKt;
 import helium314.keyboard.latin.utils.InlineAutofillUtils;
 import helium314.keyboard.latin.utils.InputMethodPickerKt;
 import helium314.keyboard.latin.utils.JniUtils;
@@ -96,6 +96,12 @@ public class LatinIME extends InputMethodService implements
         SuggestionStripView.Listener, SuggestionStripViewAccessor,
         DictionaryFacilitator.DictionaryInitializationListener {
     static final String TAG = LatinIME.class.getSimpleName();
+    /** The signed autocorrect probe is on the main thread. Don't let old suggestion work pile up. */
+    public static volatile boolean sFastProbe;
+    /** Bumped when a new exact-word probe starts, so the previous chunk stops posting. */
+    private int mNoiseGeneration;
+    /** Gate 2 is measuring. Do not learn from the corpus, and do not flood the log. */
+    public static volatile boolean sGate2;
     private static final boolean TRACE = false;
 
     private static final int PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT = 2;
@@ -711,6 +717,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onStartInput(final EditorInfo editorInfo, final boolean restarting) {
+        if (!restarting) mHeldInlineSuggestions = null;
         mHandler.onStartInput(editorInfo, restarting);
     }
 
@@ -828,6 +835,7 @@ public class LatinIME extends InputMethodService implements
 
         // In landscape mode, this method gets called without the input view being created.
         if (mainKeyboardView == null) {
+            mHandler.post(this::logKeyLayout);
             return;
         }
 
@@ -863,6 +871,8 @@ public class LatinIME extends InputMethodService implements
             // We also tell the input logic about the combining rules for the current subtype, so
             // it can adjust its combiners if needed.
             mInputLogic.startInput(mRichImm.getCombiningRulesExtraValueOfCurrentSubtype(), currentSettingsValues);
+            mInputLogic.mConnection.noteEditorInfo(editorInfo);
+            mInputLogic.mConnection.monitorExtractedText();
 
             resetDictionaryFacilitatorIfNecessary();
 
@@ -929,9 +939,12 @@ public class LatinIME extends InputMethodService implements
                 currentSettingsValues.mGestureTrailEnabled,
                 currentSettingsValues.mGestureFloatingPreviewTextEnabled);
 
-        // A new / restarted field: the mic must show the mode of THIS field (mic when empty, send arrow when it has text),
-        // not the mode left over from the previous field.
+        // Mic when a read says the field is empty. Any text, including a draft already there, is Send.
         updateVoiceKeyMode();
+        logAutocorrectState();
+        if (!restarting) mProbeWord = null;
+        scheduleProbe(editorInfo);
+        mHandler.post(this::logKeyLayout);
 
         if (TRACE) Debug.startMethodTracing("/data/trace/latinime");
     }
@@ -984,6 +997,7 @@ public class LatinIME extends InputMethodService implements
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
                                   int composingSpanStart, int composingSpanEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+        mInputLogic.mConnection.noteSelection(newSelStart, newSelEnd);
         updateVoiceKeyMode();
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
@@ -1007,6 +1021,13 @@ public class LatinIME extends InputMethodService implements
                 return;
             mKeyboardSwitcher.updateShiftState(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
         }
+    }
+
+    @Override
+    public void onUpdateExtractedText(final int token, final android.view.inputmethod.ExtractedText text) {
+        super.onUpdateExtractedText(token, text);
+        if (text != null) mInputLogic.mConnection.noteExtractedText(text.text);
+        updateVoiceKeyMode();
     }
 
     /**
@@ -1228,27 +1249,40 @@ public class LatinIME extends InputMethodService implements
         return InlineAutofillUtils.createInlineSuggestionRequest(mDisplayContext);
     }
 
+    /** Latest inline suggestions from the user's autofill service. Not drawn until Autofill is opened. */
+    @Nullable
+    private List<InlineSuggestion> mHeldInlineSuggestions;
+
     @Override
     @RequiresApi(api = Build.VERSION_CODES.R)
     public boolean onInlineSuggestionsResponse(@NonNull InlineSuggestionsResponse response) {
         Log.d(TAG,"onInlineSuggestionsResponse called");
-        if (Settings.getValues().mSuggestionStripHiddenPerUserSettings) {
-            return false;
+        mHeldInlineSuggestions = response.getInlineSuggestions();
+        // The suggestion strip keeps word suggestions. Chips open from the plus menu.
+        if (InlineAutofillKt.showInlineAutofillInStripByDefault()
+                && mSuggestionStripView != null
+                && mHeldInlineSuggestions != null
+                && !mHeldInlineSuggestions.isEmpty()) {
+            showHeldInlineSuggestions();
         }
-
-        final List<InlineSuggestion> inlineSuggestions = response.getInlineSuggestions();
-        if (inlineSuggestions.isEmpty()) {
-            return false;
-        }
-
-        final View inlineSuggestionView = InlineAutofillUtils.createView(inlineSuggestions, mDisplayContext);
-
-        // Without this function the inline autofill suggestions will not be visible
-        mHandler.cancelResumeSuggestions();
-
-        mSuggestionStripView.setExternalSuggestionView(inlineSuggestionView, true);
-
         return true;
+    }
+
+    /** Plus-menu Autofill. Shows the held chips, or a short empty state. */
+    public void showHeldInlineSuggestions() {
+        if (mSuggestionStripView == null) return;
+        final int held = mHeldInlineSuggestions == null ? 0 : mHeldInlineSuggestions.size();
+        final String emptyMessage = InlineAutofillKt.inlineAutofillEmptyMessage(mDisplayContext, held);
+        if (emptyMessage != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            final android.widget.TextView empty = new android.widget.TextView(mDisplayContext);
+            empty.setText(emptyMessage != null ? emptyMessage : mDisplayContext.getString(R.string.autofill_none));
+            empty.setGravity(android.view.Gravity.CENTER);
+            empty.setTextColor(Settings.getValues().mColors.get(ColorType.KEY_TEXT));
+            mSuggestionStripView.setExternalSuggestionView(empty, true);
+            return;
+        }
+        final View inlineSuggestionView = InlineAutofillUtils.createView(mHeldInlineSuggestions, mDisplayContext);
+        mSuggestionStripView.setExternalSuggestionView(inlineSuggestionView, true);
     }
 
     public int getCurrentAutoCapsState() {
@@ -1324,6 +1358,7 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
+        updateVoiceKeyMode();
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
 
@@ -1337,8 +1372,10 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onSendKey() {
-        // A short tap, and only a short tap, on the send face. A press or a hold never gets here.
-        if (!fieldHasText()) return;
+        // A short tap, and only a short tap, on the send face. A hold never gets here.
+        // A confirmed-empty field is the mic, so this does not run. An unreadable field is Send,
+        // and the plan below still must not leave a newline.
+        if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
         performShortTapSend();
     }
 
@@ -1383,19 +1420,61 @@ public class LatinIME extends InputMethodService implements
                 (keyCode, meta) -> sendDownUp(ic, keyCode, meta),
                 () -> ic.commitText("\n", 1),
                 () -> {
-                    // The policy already checked that this enter key added only a newline.
                     ic.deleteSurroundingText(1, 0);
+                    return kotlin.Unit.INSTANCE;
+                },
+                snapshot -> {
+                    restoreField(ic, snapshot);
                     return kotlin.Unit.INSTANCE;
                 });
         updateVoiceKeyMode();
     }
 
-    /** Text around the caret, or null when the editor will not say. The text itself is not logged. */
+    /** The whole field and the caret, or null when the editor will not say. The text itself is not logged. */
     private static String fieldSnapshot(final android.view.inputmethod.InputConnection ic) {
-        final CharSequence before = ic.getTextBeforeCursor(240, 0);
-        final CharSequence after = ic.getTextAfterCursor(240, 0);
+        final android.view.inputmethod.ExtractedTextRequest request = new android.view.inputmethod.ExtractedTextRequest();
+        request.hintMaxChars = 100000;
+        final android.view.inputmethod.ExtractedText extracted = ic.getExtractedText(request, 0);
+        if (extracted != null && extracted.text != null && extracted.partialStartOffset < 0) {
+            final String all = extracted.text.toString();
+            int cursor = extracted.selectionStart;
+            if (cursor < 0 || cursor > all.length()) cursor = all.length();
+            return all.substring(0, cursor) + "\u0001" + all.substring(cursor);
+        }
+        final CharSequence before = ic.getTextBeforeCursor(10000, 0);
+        final CharSequence after = ic.getTextAfterCursor(10000, 0);
         if (before == null && after == null) return null;
         return String.valueOf(before) + "\u0001" + String.valueOf(after);
+    }
+
+    /** Puts the field back to [snapshot] exactly, including the caret. A failed send must not leave newlines. */
+    private static void restoreField(final android.view.inputmethod.InputConnection ic, final String snapshot) {
+        final int split = snapshot.indexOf('\u0001');
+        if (split < 0) return;
+        final String before = snapshot.substring(0, split);
+        final String after = snapshot.substring(split + 1);
+        final String original = before + after;
+        ic.finishComposingText();
+        ic.beginBatchEdit();
+        final android.view.inputmethod.ExtractedTextRequest request = new android.view.inputmethod.ExtractedTextRequest();
+        request.hintMaxChars = 100000;
+        final android.view.inputmethod.ExtractedText extracted = ic.getExtractedText(request, 0);
+        if (extracted != null && extracted.text != null && extracted.partialStartOffset < 0) {
+            ic.setSelection(0, extracted.text.length());
+            ic.commitText(original, 1);
+            final int cursor = Math.min(before.length(), original.length());
+            ic.setSelection(cursor, cursor);
+        } else {
+            final CharSequence nowBefore = ic.getTextBeforeCursor(10000, 0);
+            final CharSequence nowAfter = ic.getTextAfterCursor(10000, 0);
+            if (nowBefore != null && nowAfter != null) {
+                ic.deleteSurroundingText(nowBefore.length(), nowAfter.length());
+                ic.commitText(original, 1);
+                final int cursor = Math.min(before.length(), original.length());
+                ic.setSelection(cursor, cursor);
+            }
+        }
+        ic.endBatchEdit();
     }
 
     private static boolean sendDownUp(final android.view.inputmethod.InputConnection ic, final int keyCode, final int meta) {
@@ -1405,31 +1484,508 @@ public class LatinIME extends InputMethodService implements
         return true;
     }
 
-    /** Observed by tests. The big button is Send exactly when the field has text. */
+    private String mProbeWord;
+
+    /** Types [word] through the composer and a space, so a test can bypass screen coordinates. */
+    private void scheduleProbe(final EditorInfo editorInfo) {
+        final String word = probeWord(editorInfo);
+        if (word == null || word.isEmpty() || word.equals(mProbeWord)) return;
+        mProbeWord = word;
+        mHandler.post(() -> runProbeScript(word, 0));
+    }
+
+    private static String probeWord(final EditorInfo editorInfo) {
+        if (editorInfo == null) return null;
+        final String marker = "skprobe=";
+        final String options = editorInfo.privateImeOptions;
+        if (options != null) {
+            final int at = options.indexOf(marker);
+            if (at >= 0) {
+                final int start = at + marker.length();
+                int end = options.indexOf(',', start);
+                if (end < 0) end = options.length();
+                return options.substring(start, end);
+            }
+        }
+        if (editorInfo.hintText != null) {
+            final String hint = editorInfo.hintText.toString();
+            final int at = hint.indexOf(marker);
+            if (at >= 0) return hint.substring(at + marker.length());
+        }
+        return null;
+    }
+
+    private void typeProbe(final String word) {
+        logAutocorrectState();
+        android.util.Log.i("SecureKeyboard.Autocorrect", "probe=" + word);
+        for (int i = 0; i < word.length(); ) {
+            final int cp = word.codePointAt(i);
+            onEvent(helium314.keyboard.event.Event.createEventForCodePointFromUnknownSource(cp));
+            i += Character.charCount(cp);
+        }
+        onEvent(helium314.keyboard.event.Event.createEventForCodePointFromUnknownSource(' '));
+    }
+
+    /**
+     * Types a word, or a script of words separated by '+'.
+     * "sp" is space and "bs" is backspace. A plain word is typed and then a space.
+     */
+    private void runProbeScript(final String script, final int attempt) {
+        if (script.startsWith("gate2")) {
+            startGate2(attempt, script.contains("center"));
+            return;
+        }
+        if (script.startsWith("noise+")) {
+            runNoiseProbe(script, attempt);
+            return;
+        }
+        if (script.indexOf('+') < 0) {
+            injectProbeWord(script);
+            return;
+        }
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.MainKeyboardView probeView = mKeyboardSwitcher.getMainKeyboardView();
+        // The field is restarted for each script. Typing before it is focused leaves the field empty.
+        if (keyboard == null || probeView == null || probeView.getWidth() <= 0 || getCurrentInputConnection() == null) {
+            if (attempt < 200) {
+                mHandler.postDelayed(() -> runProbeScript(script, attempt + 1), 200);
+            } else {
+                android.util.Log.i("SecureKeyboard.Autocorrect", "probe keyboard not ready word=" + script);
+            }
+            return;
+        }
+        for (final String step : script.split("\\+")) {
+            if (step.isEmpty()) continue;
+            if ("sp".equals(step)) {
+                typeProbeCode(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+            } else if ("bs".equals(step)) {
+                typeProbeCode(helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode.DELETE);
+            } else {
+                for (int i = 0; i < step.length(); ) {
+                    final int cp = step.codePointAt(i);
+                    typeProbeCode(cp);
+                    i += Character.charCount(cp);
+                }
+            }
+        }
+    }
+
+    private void startGate2(final int attempt, final boolean centerOnly) {
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        // An empty sentence field opens shifted, so the letter keys are 'A' rather than 'a'.
+        final boolean letters = keyboard != null && (keyboard.getKey('a') != null || keyboard.getKey('A') != null);
+        if (keyboard == null || view == null || view.getWidth() <= 0 || !letters) {
+            if (attempt == 0 || attempt % 10 == 0) {
+                android.util.Log.i("SecureKeyboard.Gate2", "keyboard wait attempt=" + attempt
+                        + " keyboard=" + (keyboard != null)
+                        + " view=" + (view != null)
+                        + " width=" + (view == null ? -1 : view.getWidth())
+                        + " keyA=" + (keyboard != null && keyboard.getKey('a') != null)
+                        + " keyShiftA=" + (keyboard != null && keyboard.getKey('A') != null));
+            }
+            // 200ms * 200 = 40s. The view is often still at width 0 when the probe is armed.
+            if (attempt < 200) {
+                mHandler.postDelayed(() -> startGate2(attempt + 1, centerOnly), 200);
+            } else {
+                android.util.Log.i("SecureKeyboard.Gate2", "result {\"error\":\"keyboard\"}");
+            }
+            return;
+        }
+        sGate2 = true;
+        sFastProbe = true;
+        helium314.keyboard.latin.gate.Gate2Session.start(new helium314.keyboard.latin.gate.Gate2Session.Host() {
+            @Override public helium314.keyboard.keyboard.Keyboard keyboard() {
+                return mKeyboardSwitcher.getKeyboard();
+            }
+            @Override public void post(Runnable run) { mHandler.post(run); }
+            @Override public void postDelayed(Runnable run, long delayMs) { mHandler.postDelayed(run, delayMs); }
+            @Override public long letter(int code, int x, int y) {
+                final long started = android.os.SystemClock.elapsedRealtimeNanos();
+                onEvent(helium314.keyboard.event.Event.createSoftwareKeypressEvent(code, 0, x, y, false));
+                return android.os.SystemClock.elapsedRealtimeNanos() - started;
+            }
+            @Override public long space(int x, int y) {
+                final long started = android.os.SystemClock.elapsedRealtimeNanos();
+                mKeyboardActionListener.onCodeInput(
+                        helium314.keyboard.latin.common.Constants.CODE_SPACE, x, y, false);
+                return android.os.SystemClock.elapsedRealtimeNanos() - started;
+            }
+            @Override public String readField() {
+                final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return "";
+                final CharSequence text = ic.getTextBeforeCursor(800, 0);
+                return text == null ? "" : text.toString();
+            }
+            @Override public void clearField() {
+                final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return;
+                ic.finishComposingText();
+                ic.deleteSurroundingText(800, 800);
+            }
+            @Override public String vocabState() { return mDictionaryFacilitator.mainVocabState(); }
+            @Override public int skipped() {
+                return helium314.keyboard.latin.glide.GlideTyping.correctionsSkippedWhileLoading
+                        + helium314.keyboard.latin.autocorrect.DictionaryBusy.skipped.get();
+            }
+            @Override public void resetSkipped() {
+                helium314.keyboard.latin.glide.GlideTyping.correctionsSkippedWhileLoading = 0;
+                helium314.keyboard.latin.autocorrect.DictionaryBusy.skipped.set(0);
+            }
+            @Override public int frequency(String word) { return mDictionaryFacilitator.mainFrequency(word); }
+            @Override public java.io.InputStream openCorpus() {
+                try {
+                    return getAssets().open("gate2/corpus.tsv");
+                } catch (final java.io.IOException failure) {
+                    throw new RuntimeException(failure);
+                }
+            }
+            @Override public void dropVocab() {
+                helium314.keyboard.latin.glide.GlideTyping.dropCachedVocabulary();
+            }
+            @Override public void setIncognito(boolean on) {
+                final android.content.SharedPreferences prefs =
+                        helium314.keyboard.latin.utils.KtxKt.prefs(LatinIME.this);
+                prefs.edit().putBoolean(helium314.keyboard.latin.settings.Settings.PREF_ALWAYS_INCOGNITO_MODE, on).commit();
+                loadSettings();
+            }
+            @Override public void plantLearnedChoice(String typed, String chosen) {
+                final java.io.File dir = getFilesDir();
+                helium314.keyboard.latin.autocorrect.CorrectionChoices.reload(dir);
+                helium314.keyboard.latin.autocorrect.CorrectionChoices.note(dir, typed, chosen);
+                helium314.keyboard.latin.autocorrect.CorrectionChoices.note(dir, typed, chosen);
+            }
+            @Override public void clearLearnedChoice() {
+                final java.io.File dir = getFilesDir();
+                new java.io.File(dir, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME).delete();
+                helium314.keyboard.latin.autocorrect.CorrectionChoices.reload(dir);
+            }
+            @Override public void refreshSuggestions() {
+                mInputLogic.performUpdateSuggestionStripSync(mSettings.getCurrent(),
+                        helium314.keyboard.latin.InputStyle.PREDICTION);
+            }
+            @Override public String topSuggestions() {
+                final helium314.keyboard.latin.suggestions.SuggestedWords words = mInputLogic.mSuggestedWords;
+                final StringBuilder out = new StringBuilder();
+                final int n = Math.min(3, words.size());
+                for (int i = 0; i < n; i++) {
+                    if (i > 0) out.append('\t');
+                    out.append(words.getWord(i));
+                }
+                return out.toString();
+            }
+            @Override public String readWords() {
+                try {
+                    final java.io.File file = new java.io.File(getFilesDir(), "gate2-words.tsv");
+                    if (!file.isFile()) return "";
+                    return new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (final java.io.IOException ignored) {
+                    return "";
+                }
+            }
+            @Override public void writeWords(String tsv) {
+                try {
+                    final java.io.File file = new java.io.File(getFilesDir(), "gate2-words.tsv");
+                    try (java.io.FileWriter writer = new java.io.FileWriter(file, false)) {
+                        writer.write(tsv);
+                    }
+                } catch (final java.io.IOException ignored) {
+                    android.util.Log.i("SecureKeyboard.Gate2", "words write failed");
+                }
+            }
+            @Override public void writeResult(String json) {
+                sGate2 = false;
+                sFastProbe = false;
+                try {
+                    final java.io.File file = new java.io.File(getFilesDir(), "gate2-result.json");
+                    try (java.io.FileWriter writer = new java.io.FileWriter(file, false)) {
+                        writer.write(json);
+                    }
+                } catch (final java.io.IOException ignored) {
+                    android.util.Log.i("SecureKeyboard.Gate2", "write failed");
+                }
+            }
+        }, centerOnly);
+    }
+
+    /**
+     * Types [script] with each tap shifted by up to ±35% of that key's width.
+     * "noise+thinking+200+42" repeats one word. "noise+words+1+42+the+of+..." types each word once.
+     * The hit test is the real one, including the hidden next-letter bias.
+     */
+    private void runNoiseProbe(final String script, final int attempt) {
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (keyboard == null || view == null || view.getWidth() <= 0) {
+            if (attempt < 25) {
+                mHandler.postDelayed(() -> runNoiseProbe(script, attempt + 1), 200);
+            } else {
+                android.util.Log.i("SecureKeyboard.Autocorrect",
+                        "NOISE label=unavailable trials=0 replaced=-1 sample=keyboard");
+            }
+            return;
+        }
+        final String[] parts = script.split("\\+");
+        if (parts.length < 4) {
+            android.util.Log.i("SecureKeyboard.Autocorrect",
+                    "NOISE label=unavailable trials=0 replaced=-1 sample=script");
+            return;
+        }
+        final String mode = parts[1];
+        final int trials;
+        final long seed;
+        try {
+            trials = Integer.parseInt(parts[2]);
+            seed = Long.parseLong(parts[3]);
+        } catch (final NumberFormatException bad) {
+            android.util.Log.i("SecureKeyboard.Autocorrect",
+                    "NOISE label=unavailable trials=0 replaced=-1 sample=number");
+            return;
+        }
+        final boolean centerOnly = "exact".equals(mode);
+        final java.util.ArrayList<String> words = new java.util.ArrayList<>();
+        if ("thinking".equals(mode)) {
+            words.add("thinking");
+        } else {
+            for (int i = 4; i < parts.length; i++) {
+                if (!parts[i].isEmpty()) words.add(parts[i]);
+            }
+        }
+        final helium314.keyboard.keyboard.Key space = keyboard.getKey(
+                helium314.keyboard.latin.common.Constants.CODE_SPACE);
+        final int sx = space == null ? 0 : space.getX() + space.getWidth() / 2;
+        final int sy = space == null ? 0 : space.getY() + space.getHeight() / 2;
+        sFastProbe = true;
+        final int generation = ++mNoiseGeneration;
+        android.util.Log.i("SecureKeyboard.Autocorrect",
+                "NOISE start label=" + mode + " words=" + words.size());
+        // One trial per main-thread turn. The whole chunk used to run inside one
+        // message, so the system treated the keyboard as not responding and killed
+        // it before the result line was written. A new chunk cancels the previous one.
+        mHandler.post(new Runnable() {
+            int wordIndex = 0;
+            int trial = 0;
+            int total = 0;
+            int replaced = 0;
+            final StringBuilder sample = new StringBuilder();
+
+            @Override public void run() {
+                if (generation != mNoiseGeneration) return;
+                if (wordIndex >= words.size()) {
+                    sFastProbe = false;
+                    android.util.Log.i("SecureKeyboard.Autocorrect",
+                            "NOISE label=" + mode + " trials=" + total + " replaced=" + replaced
+                                    + " sample=" + sample);
+                    return;
+                }
+                final String word = words.get(wordIndex);
+                final int repeats = Math.max(1, trials);
+                total++;
+                android.util.Log.i("SecureKeyboard.Autocorrect",
+                        "NOISE progress label=" + mode + " n=" + total + " word=" + word);
+                mInputLogic.lastProbeCommit = null;
+                final helium314.keyboard.keyboard.TapNoise.Stream noise =
+                        new helium314.keyboard.keyboard.TapNoise.Stream(
+                                helium314.keyboard.keyboard.TapNoise.INSTANCE.trialSeed(seed, word, trial));
+                for (int i = 0; i < word.length(); ) {
+                    final int cp = word.codePointAt(i);
+                    final helium314.keyboard.keyboard.Key key = keyFor(keyboard, cp);
+                    final int width = key == null ? keyboard.mMostCommonKeyWidth : key.getWidth();
+                    final int[] off = centerOnly ? new int[] {0, 0} : noise.offset(Math.max(1, width));
+                    final int x = (key == null ? 0 : key.getX() + key.getWidth() / 2) + off[0];
+                    final int y = (key == null ? 0 : key.getY() + key.getHeight() / 2) + off[1];
+                    final helium314.keyboard.keyboard.Key hit = key == null ? null : view.detectHitKey(x, y);
+                    final int code = (hit != null && hit.getCode() > 0) ? hit.getCode() : cp;
+                    onEvent(helium314.keyboard.event.Event.createSoftwareKeypressEvent(code, 0, x, y, false));
+                    i += Character.charCount(cp);
+                }
+                mKeyboardActionListener.onCodeInput(
+                        helium314.keyboard.latin.common.Constants.CODE_SPACE, sx, sy, false);
+                final String commit = mInputLogic.lastProbeCommit == null
+                        ? "" : mInputLogic.lastProbeCommit;
+                final String got = commit.replaceAll("[^A-Za-z]", "").toLowerCase(java.util.Locale.ROOT);
+                if (!got.equals(word.toLowerCase(java.util.Locale.ROOT))) {
+                    replaced++;
+                    if (sample.length() < 180) {
+                        sample.append(word).append("->").append(got.isEmpty() ? "missing" : got).append(' ');
+                    }
+                }
+                final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+                if (ic != null) ic.deleteSurroundingText(80, 0);
+                trial++;
+                if (trial >= repeats) {
+                    trial = 0;
+                    wordIndex++;
+                }
+                mHandler.post(this);
+            }
+        });
+    }
+
+    private void typeProbeCode(final int code) {
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.Key key = keyboard == null ? null : keyFor(keyboard, code);
+        final int x = key == null ? helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE : key.getX() + key.getWidth() / 2;
+        final int y = key == null ? helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE : key.getY() + key.getHeight() / 2;
+        mKeyboardActionListener.onCodeInput(code, x, y, false);
+    }
+
+    /** Types [word] through the real key path, each letter at that key's center, then a space. */
+    public void injectProbeWord(final String word) {
+        injectProbeWord(word, 0);
+    }
+
+    private void injectProbeWord(final String word, final int attempt) {
+        final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (keyboard == null || view == null) {
+            if (attempt < 25) {
+                mHandler.postDelayed(() -> injectProbeWord(word, attempt + 1), 200);
+            } else {
+                android.util.Log.i("SecureKeyboard.Autocorrect", "probe keyboard not ready word=" + word);
+            }
+            return;
+        }
+        logAutocorrectState();
+        logKeyLayout();
+        android.util.Log.i("SecureKeyboard.Autocorrect", "probe=" + word);
+        for (int i = 0; i < word.length(); ) {
+            final int cp = word.codePointAt(i);
+            final helium314.keyboard.keyboard.Key key = keyFor(keyboard, cp);
+            final int x = key == null ? helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE : key.getX() + key.getWidth() / 2;
+            final int y = key == null ? helium314.keyboard.latin.common.Constants.NOT_A_COORDINATE : key.getY() + key.getHeight() / 2;
+            mKeyboardActionListener.onCodeInput(cp, x, y, false);
+            i += Character.charCount(cp);
+        }
+        final helium314.keyboard.keyboard.Key space = keyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+        final int sx = space == null ? 0 : space.getX() + space.getWidth() / 2;
+        final int sy = space == null ? 0 : space.getY() + space.getHeight() / 2;
+        mKeyboardActionListener.onCodeInput(helium314.keyboard.latin.common.Constants.CODE_SPACE, sx, sy, false);
+    }
+
+    private static helium314.keyboard.keyboard.Key keyFor(
+            final helium314.keyboard.keyboard.Keyboard keyboard, final int codePoint) {
+        final helium314.keyboard.keyboard.Key direct = keyboard.getKey(codePoint);
+        if (direct != null) return direct;
+        if (Character.isLetter(codePoint)) {
+            final int other = Character.isUpperCase(codePoint)
+                    ? Character.toLowerCase(codePoint) : Character.toUpperCase(codePoint);
+            return keyboard.getKey(other);
+        }
+        return null;
+    }
+
+    /** Screen center of every letter, plus shift, space, delete, and the mic/Send key. */
+    public void logKeyLayout() {
+        logKeyLayout(0);
+    }
+
+    private void logKeyLayout(final int attempt) {
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        final helium314.keyboard.keyboard.Keyboard keyboard = view == null ? null : view.getKeyboard();
+        if (view == null || keyboard == null || view.getWidth() <= 0) {
+            if (view != null && attempt == 0) {
+                view.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
+                    @Override
+                    public void onLayoutChange(android.view.View v, int left, int top, int right, int bottom,
+                            int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                        if (v.getWidth() <= 0) return;
+                        v.removeOnLayoutChangeListener(this);
+                        logKeyLayout(0);
+                    }
+                });
+            }
+            if (attempt < 80) mHandler.postDelayed(() -> logKeyLayout(attempt + 1), 100);
+            else android.util.Log.i("SecureKeyboard.Layout",
+                    "key=none width=" + (view == null ? -1 : view.getWidth()));
+            return;
+        }
+        if (layoutReport(view, keyboard) == null) return;
+        android.util.Log.i("SecureKeyboard.Layout", "ready");
+    }
+
+    /**
+     * Geometry only: the keyboard view's screen origin and each key as code, x, y, w, h.
+     * Screen position is the view's location plus the key's position inside it.
+     * No labels, and nothing the user typed.
+     */
+    private String layoutReport(final helium314.keyboard.keyboard.MainKeyboardView view,
+            final helium314.keyboard.keyboard.Keyboard keyboard) {
+        if (view.getWidth() <= 0 || view.getHeight() <= 0 || keyboard == null) return null;
+        final StringBuilder report = new StringBuilder();
+        final int[] origin = new int[2];
+        try {
+            view.getLocationOnScreen(origin);
+        } catch (final Exception ignored) {
+            origin[0] = 0;
+            origin[1] = 0;
+        }
+        report.append("view x=").append(origin[0]).append(" y=").append(origin[1])
+                .append(" w=").append(view.getWidth()).append(" h=").append(view.getHeight()).append('\n');
+        for (final helium314.keyboard.keyboard.Key key : keyboard.getSortedKeys()) {
+            report.append("key code=").append(key.getCode())
+                    .append(" x=").append(origin[0] + key.getX())
+                    .append(" y=").append(origin[1] + key.getY())
+                    .append(" w=").append(key.getWidth())
+                    .append(" h=").append(key.getHeight()).append('\n');
+        }
+        if (hasSuggestionStripView()) {
+            final int[] voice = mSuggestionStripView.voiceKeyScreenRect();
+            if (voice != null) {
+                report.append("voice x=").append(voice[0]).append(" y=").append(voice[1])
+                        .append(" w=").append(voice[2] - voice[0])
+                        .append(" h=").append(voice[3] - voice[1]).append('\n');
+            }
+        }
+        return report.toString();
+    }
+
+    @Override
+    protected void dump(final java.io.FileDescriptor fd, final java.io.PrintWriter writer, final String[] args) {
+        final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (view != null && view.getWidth() <= 0) view.post(() -> { view.requestLayout(); view.invalidate(); });
+        final helium314.keyboard.keyboard.Keyboard keyboard = view == null ? null : view.getKeyboard();
+        final String report = (view == null || keyboard == null) ? null : layoutReport(view, keyboard);
+        writer.println("SK_LAYOUT begin");
+        writer.print(report == null ? "height=0\n" : report);
+        writer.println("SK_LAYOUT end");
+    }
+
+    private void logAutocorrectState() {
+        final helium314.keyboard.latin.settings.SettingsValues values = mSettings.getCurrent();
+        if (values == null) return;
+        android.util.Log.i("SecureKeyboard.Autocorrect",
+                "enabled=" + values.mAutoCorrectEnabled
+                        + " autocap=" + values.mAutoCap
+                        + " threshold=" + values.mAutoCorrectionThreshold);
+        if (mDictionaryFacilitator instanceof helium314.keyboard.latin.DictionaryFacilitatorImpl) {
+            ((helium314.keyboard.latin.DictionaryFacilitatorImpl) mDictionaryFacilitator)
+                    .logMainDictionary("SecureKeyboard.Autocorrect");
+        }
+    }
+
+    /** Observed by tests. Mic until a read shows real text. */
     public static boolean voiceKeyIsSendForTest;
 
     private int mVoiceProbeTries;
     private final Runnable mVoiceProbe = this::updateVoiceKeyMode;
 
-    /** The big mic key becomes the send key while the field contains text, including text just dictated. */
+    /** Mic until a read shows real text. Blank, zero-width, and a late read stay the mic. */
     private void updateVoiceKeyMode() {
-        final boolean send = fieldHasText();
+        final int occupancy = mInputLogic.mConnection.fieldOccupancy();
+        final boolean send = occupancy == RichInputConnection.FIELD_TEXT;
         voiceKeyIsSendForTest = send;
         if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeySendMode(send);
-        // SearchView restarts input before the text is readable. One later look catches it.
+        android.util.Log.i("SecureKeyboard.Send", "face=" + (send ? "send" : "mic") + " occupancy=" + occupancy);
+        // X reports the field a moment after the keyboard opens. Look again, then once more.
         final boolean unreadable = mInputLogic.mConnection.wasTextUnreadable();
-        if (unreadable && mVoiceProbeTries < 3) {
+        if (occupancy == RichInputConnection.FIELD_UNKNOWN && mVoiceProbeTries < 4) {
             mVoiceProbeTries++;
             mHandler.removeCallbacks(mVoiceProbe);
-            mHandler.postDelayed(mVoiceProbe, 48);
+            mHandler.postDelayed(mVoiceProbe, 150);
         } else if (!unreadable) {
             mVoiceProbeTries = 0;
         }
-    }
-
-    private boolean fieldHasText() {
-        if (mInputLogic.getComposingLength() > 0) return true;
-        return mInputLogic.mConnection.fieldContainsText();
     }
 
     public void onPushToTalkRelease() {
@@ -1455,8 +2011,7 @@ public class LatinIME extends InputMethodService implements
                 toInsert = " " + toInsert;
         }
         onTextInput(toInsert);
-        // The button has to be Send before the finger comes back down. Waiting for a
-        // selection update left it as the mic, so the next tap dictated again.
+        // The field now has text, so the button is Send. Another sentence is a hold on Send.
         updateVoiceKeyMode();
     }
 
@@ -1467,6 +2022,7 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction = mInputLogic.onTextInput(mSettings.getCurrent(),
             event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
+        updateVoiceKeyMode();
         mInputLogic.restartSuggestionsOnWordTouchedByCursor(mSettings.getCurrent());
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
     }
@@ -1482,6 +2038,7 @@ public class LatinIME extends InputMethodService implements
 
     public void onEndBatchInput(final InputPointers batchPointers) {
         mInputLogic.onEndBatchInput(batchPointers);
+        updateVoiceKeyMode();
         mGestureConsumer.onGestureCompleted(batchPointers);
     }
 
@@ -1573,6 +2130,7 @@ public class LatinIME extends InputMethodService implements
         InputTransaction completeInputTransaction = mInputLogic.onPickSuggestionManually(
                 mSettings.getCurrent(), suggestionInfo, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
+        updateVoiceKeyMode();
     }
 
     /**
@@ -1758,15 +2316,11 @@ public class LatinIME extends InputMethodService implements
         startActivity(intent);
     }
 
-    /** One location fix, inserted as a maps link. The activity is not exported. */
+    /** Location is not offered. A leftover plus-menu key must not ask for a permission. */
     public void launchLocation() {
-        helium314.keyboard.latin.attach.AttachBridge.INSTANCE.setListener(result -> {
-            handleAttachResult(result);
-            return kotlin.Unit.INSTANCE;
-        });
-        final android.content.Intent intent = new android.content.Intent(this, helium314.keyboard.latin.attach.LocationTrampolineActivity.class);
-        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION | android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
-        startActivity(intent);
+        if (mDisplayContext != null) {
+            android.widget.Toast.makeText(mDisplayContext, R.string.location_unavailable, android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void handleAttachResult(final helium314.keyboard.latin.attach.AttachResult result) {
@@ -1889,22 +2443,11 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void setGestureDataGatheringMode(EditorInfo editorInfo, boolean restarting) {
-        // only for gesture data gathering, remove when data gathering phase is done (end of 2026 latest)
-        if (GestureDataGatheringSettings.INSTANCE.isInActiveGatheringMode(editorInfo)) {
-            mDictionaryFacilitator = GestureDataGatheringKt.getGestureDataActiveFacilitator();
-            GestureDataGatheringKt.useBackgroundGathering = false;
-            mKeyboardSwitcher.setBackgroundGatheringIndicator(false, false, false);
-        } else {
+        // Gesture data is never collected or shared. Keep the normal dictionary.
+        GestureDataGatheringKt.useBackgroundGathering = false;
+        if (mOriginalDictionaryFacilitator != null)
             mDictionaryFacilitator = mOriginalDictionaryFacilitator;
-
-            // no active mode, check for background mode
-            boolean useBackground = GestureDataGatheringKt.setUseBackgroundGathering(this, editorInfo);
-            mKeyboardSwitcher.setBackgroundGatheringIndicator(useBackground, false, false);
-            // restarting means we're still in the same field, so don't clear anything in discard-by-default mode
-            if (!restarting || !GestureDataGatheringSettings.INSTANCE.isDiscardByDefault(this))
-                BackgroundGatheringCache.saveOrClear(this);
-        }
-        GestureDataGatheringSettings.INSTANCE.showEndNotificationIfNecessary(this); // will do nothing for a long time
+        mKeyboardSwitcher.setBackgroundGatheringIndicator(false, false, false);
         mInputLogic.setFacilitator(mDictionaryFacilitator);
     }
 }

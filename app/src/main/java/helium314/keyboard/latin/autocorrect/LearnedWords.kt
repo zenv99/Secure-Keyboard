@@ -79,6 +79,26 @@ object LearnedWords {
     }
 
     @JvmStatic
+    @Synchronized
+    fun count(word: String): Int {
+        val key = normalize(word) ?: return 0
+        return counts[key] ?: 0
+    }
+
+    /** Words the user types often that continue [prefix], highest count first. */
+    @JvmStatic
+    @Synchronized
+    fun ranked(prefix: String): List<Pair<String, Int>> {
+        val key = prefix.trim().lowercase()
+        if (key.length < 2) return emptyList()
+        return counts.entries
+            .filter { it.key.startsWith(key) && it.key != key }
+            .sortedByDescending { it.value }
+            .take(4)
+            .map { it.key to it.value }
+    }
+
+    @JvmStatic
     fun completions(prefix: String): List<String> {
         val key = prefix.trim().lowercase()
         if (key.length < 2) return emptyList()

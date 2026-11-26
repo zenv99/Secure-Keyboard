@@ -15,6 +15,7 @@ object LearnedDataFiles {
         if (isUserHistoryName(name)) return true
         if (name == AcceptedTypedWords.FILE_NAME) return true
         if (name == "learned_words.txt" || name == "learned_bigrams.txt") return true
+        if (name == "correction_choices.txt") return true
         if (name == "text_replacements.txt" || name == "text_replacements.txt.bak") return true
         if (name.endsWith("user.dict")) return true
         if (name.startsWith("UserBinaryDictionary")) return true

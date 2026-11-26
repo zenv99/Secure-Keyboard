@@ -1,6 +1,7 @@
 package helium314.keyboard.settings.screens
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
@@ -42,7 +42,6 @@ import helium314.keyboard.keyboard.internal.keyboard_parser.LocaleKeyboardInfos
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.Constants.Separators
 import helium314.keyboard.latin.common.Constants.Subtype.ExtraValue
-import helium314.keyboard.latin.common.Links
 import helium314.keyboard.latin.common.LocaleUtils.constructLocale
 import helium314.keyboard.latin.common.LocaleUtils.localizedDisplayName
 import helium314.keyboard.latin.dictionary.getDictionaryLocales
@@ -52,6 +51,7 @@ import helium314.keyboard.latin.settings.SettingsSubtype
 import helium314.keyboard.latin.settings.SettingsSubtype.Companion.toSettingsSubtype
 import helium314.keyboard.latin.utils.LayoutType
 import helium314.keyboard.latin.utils.LayoutType.Companion.displayNameId
+import helium314.keyboard.latin.utils.IntentUtils
 import helium314.keyboard.latin.utils.LayoutUtils
 import helium314.keyboard.latin.utils.LayoutUtilsCustom
 import helium314.keyboard.latin.utils.Log
@@ -67,7 +67,6 @@ import helium314.keyboard.latin.utils.getStringResourceOrName
 import helium314.keyboard.latin.utils.htmlToAnnotated
 import helium314.keyboard.latin.utils.mainLayoutName
 import helium314.keyboard.latin.utils.prefs
-import helium314.keyboard.latin.utils.withHtmlLink
 import helium314.keyboard.settings.ActionRow
 import helium314.keyboard.latin.utils.DefaultButton
 import helium314.keyboard.latin.utils.DeleteButton
@@ -82,6 +81,7 @@ import helium314.keyboard.settings.dialogs.LayoutEditDialog
 import helium314.keyboard.settings.dialogs.ListPickerDialog
 import helium314.keyboard.settings.dialogs.MultiListPickerDialog
 import helium314.keyboard.settings.dialogs.ReorderDialog
+import helium314.keyboard.settings.dictionaryFilePicker
 import helium314.keyboard.settings.initPreview
 import helium314.keyboard.settings.layoutFilePicker
 import helium314.keyboard.settings.layoutIntent
@@ -150,6 +150,17 @@ fun SubtypeScreen(
                     .then(Modifier.padding(innerPadding)),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val dictPicker = dictionaryFilePicker(currentSubtype.locale)
+                ActionRow(onClick = {
+                    val intent = IntentUtils.getResolvableTypeIntent(ctx, "*/*")
+                        .setAction(Intent.ACTION_OPEN_DOCUMENT)
+                    dictPicker.launch(intent)
+                }) {
+                    Text(
+                        stringResource(R.string.add_new_dictionary_title),
+                        modifier = Modifier.padding(start = 10.dp),
+                    )
+                }
                 MainLayoutRow(currentSubtype, customMainLayouts) { setCurrentSubtype(it) }
                 if (availableLocalesForScript.size > 1) {
                     WithSmallTitle(stringResource(R.string.secondary_locale)) {
@@ -479,11 +490,8 @@ private fun MainLayoutRow(
             )
         }
         if (showAddLayoutDialog) {
-            val wikiLink = stringResource(R.string.dictionary_link_text).withHtmlLink(Links.LAYOUT_WIKI_URL)
-            val layoutText = stringResource(R.string.message_add_custom_layout, wikiLink).htmlToAnnotated()
-            val discussionLink = stringResource(R.string.discussion_section_link).withHtmlLink(Links.CUSTOM_LAYOUTS)
-            val discussionSectionText = stringResource(R.string.get_layouts_message, discussionLink).htmlToAnnotated()
-            val annotated = layoutText + AnnotatedString("\n") + discussionSectionText
+            val layoutText = stringResource(R.string.message_add_custom_layout, "in the layout editor").htmlToAnnotated()
+            val annotated = layoutText
 
             ConfirmationDialog(
                 onDismissRequest = { showAddLayoutDialog = false },

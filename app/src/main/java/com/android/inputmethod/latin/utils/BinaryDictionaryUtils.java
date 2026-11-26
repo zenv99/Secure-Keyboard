@@ -97,8 +97,17 @@ public final class BinaryDictionaryUtils {
     /** normalized score is >= 0, with 0 being a bad match, ~0.1 ok for autocorrect, and ~1.5 a very good match */
     public static float calcNormalizedScore(final String before, final String after,
             final int score) {
-        return calcNormalizedScoreNative(StringUtils.toCodePointArray(before),
-                StringUtils.toCodePointArray(after), score);
+        try {
+            return calcNormalizedScoreNative(StringUtils.toCodePointArray(before),
+                    StringUtils.toCodePointArray(after), score);
+        } catch (UnsatisfiedLinkError error) {
+            // The unit-test process has no libjni_latinime. Same formula as
+            // AutocorrectionThresholdUtils::calcNormalizedScore on the device.
+            final String typed = before == null ? "" : before;
+            final String suggestion = after == null ? "" : after;
+            return helium314.keyboard.latin.autocorrect.AospAutoCommit.INSTANCE.normalized(
+                    typed, suggestion, score);
+        }
     }
 
     /**

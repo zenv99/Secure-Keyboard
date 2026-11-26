@@ -10,6 +10,7 @@ import helium314.keyboard.keyboard.Key.KeyParams
 import helium314.keyboard.keyboard.Keyboard
 import helium314.keyboard.keyboard.KeyboardElement
 import helium314.keyboard.keyboard.KeyboardId
+import helium314.keyboard.keyboard.KeyboardMode
 import helium314.keyboard.keyboard.KeyboardLayoutSet
 import helium314.keyboard.keyboard.internal.KeySpecParser.KeySpecParserError
 import helium314.keyboard.keyboard.internal.KeyboardBuilder
@@ -28,7 +29,6 @@ import helium314.keyboard.latin.utils.POPUP_KEYS_LAYOUT
 import helium314.keyboard.latin.utils.SubtypeUtilsAdditional
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -42,7 +42,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 @Config(shadows = [
     ShadowInputMethodManager2::class,
     ShadowProximityInfo::class,
@@ -523,6 +523,133 @@ f""", // no newline at the end
         assertTrue(spaceWidth > row * 0.45f)
     }
 
+    @Test fun letterCentersWinAtPhoneSize() {
+        val editorInfo = EditorInfo()
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val layoutParams = KeyboardLayoutSet.Params()
+        KeyboardLayoutSet.Params::class.java.getDeclaredField("editorInfo").apply { isAccessible = true }.set(layoutParams, editorInfo)
+        KeyboardLayoutSet.Params::class.java.getDeclaredField("subtype").apply { isAccessible = true }.set(layoutParams, RichInputMethodSubtype.get(subtype))
+        KeyboardLayoutSet.Params::class.java.getDeclaredField("keyboardWidth").apply { isAccessible = true }.setInt(layoutParams, 1080)
+        KeyboardLayoutSet.Params::class.java.getDeclaredField("keyboardHeight").apply { isAccessible = true }.setInt(layoutParams, 585)
+        layoutParams.mode = KeyboardMode.TEXT
+        val id = KeyboardId(KeyboardElement.ALPHABET, layoutParams)
+        val builder = KeyboardBuilder(latinIME, KeyboardParams(UniqueKeysCache.NO_CACHE))
+        builder.load(id)
+        val keyboard = builder.build()
+        fun winner(x: Int, y: Int): helium314.keyboard.keyboard.Key? {
+            var best: helium314.keyboard.keyboard.Key? = null
+            var bestDist = Int.MAX_VALUE
+            for (key in keyboard.sortedKeys) {
+                if (key.isSpacer || !key.hitBox.contains(x, y)) continue
+                val distance = key.squaredDistanceToEdge(x, y)
+                if (best == null || distance < bestDist || (distance == bestDist && key.code > best.code)) {
+                    best = key
+                    bestDist = distance
+                }
+            }
+            return best
+        }
+        for (ch in 'a'..'z') {
+            val key = keyboard.sortedKeys.first { it.label == ch.toString() }
+            val cx = key.x + key.width / 2
+            val cy = key.y + key.height / 2
+            val hit = winner(cx, cy)
+            assertEquals(ch.toString(), hit?.label, "$ch center hit ${hit?.label} box=${key.hitBox}")
+            val nearest = keyboard.getNearestKeys(cx, cy)
+            assertTrue(nearest.any { it.label == ch.toString() }, "$ch missing from ${nearest.map { it.label }}")
+        }
+    }
+
+    @Test fun letterTapsAreNotSwallowedByTheBottomRow() {
+        val editorInfo = EditorInfo()
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
+        val space = keyboard.sortedKeys.first { it.code == Constants.CODE_SPACE }
+        val period = keyboard.sortedKeys.first { it.code == Constants.CODE_PERIOD }
+        val lowestFace = keyboard.sortedKeys.maxOf { it.y + it.height }
+        val pad = keyboard.mOccupiedHeight - lowestFace
+        assertTrue(pad > keyboard.mOccupiedHeight * 0.03, "pad $pad of ${keyboard.mOccupiedHeight}")
+        assertTrue(pad < keyboard.mOccupiedHeight * 0.06, "pad $pad of ${keyboard.mOccupiedHeight}")
+        for (ch in 'a'..'z') {
+            val key = keyboard.sortedKeys.first { it.label == ch.toString() }
+            val cx = key.x + key.width / 2
+            val cy = key.y + key.height / 2
+            assertTrue(key.hitBox.contains(cx, cy), "$ch center missed its own key")
+            assertTrue(!space.hitBox.contains(cx, cy), "$ch center is inside the space bar")
+            assertTrue(!period.hitBox.contains(cx, cy), "$ch center is inside the period key")
+            val nearest = keyboard.getNearestKeys(cx, cy)
+            assertTrue(nearest.size <= 16, "$ch cell has ${nearest.size} neighbors")
+            assertTrue(nearest.any { it.code == key.code }, "$ch is missing from its own cell")
+        }
+    }
+
+    @Test fun periodSitsAgainstEnterAndTheSpaceBarTakesThatGap() {
+        val layouts = listOf(
+            Locale.ENGLISH to "qwerty",
+            Locale.FRENCH to "azerty",
+            Locale.US to "dvorak",
+            Locale.US to "colemak",
+        )
+        for ((locale, layout) in layouts) {
+            for (mode in listOf(KeyboardMode.TEXT, KeyboardMode.EMAIL, KeyboardMode.URL)) {
+                assertPeriodAgainstEnter(locale, layout, mode, expectLabels = locale == Locale.ENGLISH && layout == "qwerty")
+            }
+        }
+    }
+
+    private fun assertPeriodAgainstEnter(locale: Locale, layout: String, mode: KeyboardMode, expectLabels: Boolean) {
+        val editorInfo = EditorInfo()
+        editorInfo.inputType = InputType.TYPE_CLASS_TEXT
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(locale, layout, true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET, mode = mode)
+        val bottomY = keyboard.sortedKeys.maxOf { it.y }
+        val bottom = keyboard.sortedKeys.filter { it.y == bottomY && !it.isSpacer }.sortedBy { it.x }
+        val shown = bottom.map { key ->
+            when {
+                key.code == Constants.CODE_SPACE -> "space"
+                key.code == Constants.CODE_ENTER -> "enter"
+                key.label == "?123" || key.code == KeyCode.SYMBOL_ALPHA -> "?123"
+                else -> key.label ?: ""
+            }
+        }
+        if ("." !in shown || "enter" !in shown) return
+        if (expectLabels) {
+            val labels = when (mode) {
+                KeyboardMode.EMAIL -> listOf("?123", "@", "space", ".", "enter")
+                KeyboardMode.URL -> listOf("?123", "/", "space", ".", "enter")
+                else -> listOf("?123", "space", ".", "enter")
+            }
+            assertEquals(labels.filter { it != "." && it != "enter" }, shown.filter { it != "." && it != "enter" })
+        }
+        val enter = bottom.first { it.code == Constants.CODE_ENTER }
+        val period = bottom.first { it.label == "." }
+        val gap = enter.horizontalGap
+        val spaceKey = bottom.first { it.code == Constants.CODE_SPACE }
+        val spaceToPeriod = period.x - (spaceKey.x + spaceKey.width)
+        assertTrue(kotlin.math.abs(spaceToPeriod - gap) <= 2, "space-to-period $spaceToPeriod gap $gap")
+        val density = latinIME.resources.displayMetrics.density
+        val oval = 35f * density
+        val checkLeft = (enter.x + enter.width) - oval
+        val faceGap = checkLeft - (period.x + period.width)
+        assertTrue(kotlin.math.abs(period.width - oval) <= 2f, "period width ${period.width} oval $oval")
+        assertTrue(kotlin.math.abs(period.height - enter.height) <= 2, "period height ${period.height} enter ${enter.height}")
+        assertTrue(kotlin.math.abs(faceGap - gap) <= 2, "period-to-check $faceGap gap $gap")
+        assertTrue(period.x + period.width < checkLeft, "period overlaps the check mark")
+        val letter = keyboard.sortedKeys.firstOrNull { it.label == "q" || it.label == "a" }
+        if (letter != null) assertTrue(spaceKey.width > letter.width, "space ${spaceKey.width} letter ${letter.width}")
+        val delete = keyboard.sortedKeys.first { it.code == KeyCode.DELETE }
+        assertTrue(kotlin.math.abs((delete.x + delete.width) - (enter.x + enter.width)) <= 2)
+        assertTrue(period.hitBox.left >= spaceKey.x + spaceKey.width - 2)
+        if (expectLabels && mode != KeyboardMode.TEXT) {
+            val symbol = bottom.first()
+            val variation = bottom[1]
+            // @ is 0.10 of the row and ?123 is 0.15, so the slots stay in that ratio.
+            val symbolSlot = symbol.width + gap
+            val variationSlot = variation.width + gap
+            assertTrue(kotlin.math.abs(variationSlot * 15 - symbolSlot * 10) <= 15)
+        }
+    }
+
     @Test fun simpleWithLabelPopupHasCode() {
         val keys = LayoutParser.parseSimpleString("""
             a symbol_alpha
@@ -603,7 +730,7 @@ f""", // no newline at the end
         }
     }
 
-    private fun buildKeyboard(editorInfo: EditorInfo, subtype: InputMethodSubtype, element: KeyboardElement, emojiKey: Boolean = false): Pair<Keyboard, List<List<KeyParams>>> {
+    private fun buildKeyboard(editorInfo: EditorInfo, subtype: InputMethodSubtype, element: KeyboardElement, emojiKey: Boolean = false, mode: KeyboardMode = KeyboardMode.TEXT): Pair<Keyboard, List<List<KeyParams>>> {
         val layoutParams = KeyboardLayoutSet.Params()
         val editorInfoField = KeyboardLayoutSet.Params::class.java.getDeclaredField("editorInfo").apply { isAccessible = true }
         editorInfoField.set(layoutParams, editorInfo)
@@ -616,11 +743,38 @@ f""", // no newline at the end
 
         val keysInRowsField = KeyboardBuilder::class.java.getDeclaredField("keysInRows").apply { isAccessible = true }
 
+        layoutParams.mode = mode
         val id = KeyboardId(element, layoutParams).let { if (emojiKey) it.copy(emojiKeyEnabled = true) else it }
         val builder = KeyboardBuilder(latinIME, KeyboardParams(UniqueKeysCache.NO_CACHE))
         builder.load(id)
         @Suppress("UNCHECKED_CAST")
         return builder.build() to keysInRowsField.get(builder) as ArrayList<ArrayList<KeyParams>>
+    }
+
+    @Test fun letterCentersMatchTheProximityRows() {
+        val editorInfo = EditorInfo()
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET, emojiKey = true)
+        fun key(label: String) = keyboard.sortedKeys.first { it.label == label }
+        val t = key("t"); val h = key("h"); val e = key("e"); val a = key("a"); val r = key("r")
+        fun center(k: helium314.keyboard.keyboard.Key) = k.hitBox.exactCenterX() to k.hitBox.exactCenterY()
+        fun dist(p: Pair<Float, Float>, q: Pair<Float, Float>): Float {
+            val dx = p.first - q.first; val dy = p.second - q.second
+            return kotlin.math.hypot(dx, dy)
+        }
+        val tc = center(t); val hc = center(h); val ec = center(e)
+        assertTrue(dist(tc, center(t)) < dist(tc, center(a)))
+        assertTrue(dist(tc, center(t)) < dist(tc, center(r)))
+        assertTrue(dist(hc, center(h)) < dist(hc, center(r)))
+        assertTrue(dist(ec, center(e)) < dist(ec, center(a)))
+        val stride = keyboard.mMostCommonKeyHeight
+        val rows = keyboard.sortedKeys.filter { (it.label?.length == 1) && it.label!!.first().isLetter() }
+            .groupBy { it.y / stride }
+        // t and e share the top letter row. h is the row below, not the row of a if a were shifted onto t.
+        assertEquals(t.y / stride, e.y / stride)
+        assertTrue(h.y / stride > t.y / stride)
+        assertEquals(a.y / stride, h.y / stride)
+        assertTrue(rows.size >= 3)
     }
 
     @Test fun iosSymbolsPagesMatchThePhoneLayout() {

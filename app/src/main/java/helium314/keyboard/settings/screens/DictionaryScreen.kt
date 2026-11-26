@@ -28,7 +28,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.R
-import helium314.keyboard.latin.common.Links
 import helium314.keyboard.latin.common.LocaleUtils
 import helium314.keyboard.latin.common.LocaleUtils.localizedDisplayName
 import helium314.keyboard.latin.common.splitOnWhitespace
@@ -38,7 +37,6 @@ import helium314.keyboard.latin.utils.IntentUtils
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.htmlToAnnotated
 import helium314.keyboard.latin.utils.locale
-import helium314.keyboard.latin.utils.withHtmlLink
 import helium314.keyboard.settings.SearchScreen
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.settings.dialogs.ConfirmationDialog
@@ -97,7 +95,7 @@ fun DictionaryScreen(
                     val (dicts, hasInternal) = getUserAndInternalDictionaries(ctx, locale)
                     val types = dicts.mapTo(mutableListOf()) { it.name.substringBefore("_${DictionaryInfoUtils.USER_DICTIONARY_SUFFIX}") }
                     if (hasInternal && !types.contains(Dictionary.TYPE_MAIN))
-                        types.add(0, stringResource(R.string.internal_dictionary_summary))
+                        types.add(0, stringResource(R.string.bundled_main_dictionary_in_use))
                     Text(locale.localizedDisplayName(LocalResources.current))
                     Text(
                         types.joinToString(", "),
@@ -118,8 +116,7 @@ fun DictionaryScreen(
             },
             title = { Text(stringResource(R.string.add_new_dictionary_title)) },
             content = {
-                val link = stringResource(R.string.dictionary_link_text).withHtmlLink(Links.DICTIONARY_URL)
-                val addDictString = stringResource(R.string.add_dictionary, link)
+                val addDictString = stringResource(R.string.add_dictionary, "from a file on this phone")
                 Text(addDictString.htmlToAnnotated())
             }
         )
@@ -145,8 +142,12 @@ fun getUserAndInternalDictionaries(context: Context, locale: Locale): Pair<List<
                 hasInternalDict = true
         }
     }
-    if (hasInternalDict)
+    if (hasInternalDict && !(locale.language == "en" && helium314.keyboard.latin.dictionary.BundledMainDictionary.userDisabled(context)
+            && userDicts.none { it.name.startsWith(DictionaryInfoUtils.MAIN_DICT_PREFIX) }))
         return userDicts to true
+    if (locale.language == "en" && helium314.keyboard.latin.dictionary.BundledMainDictionary.userDisabled(context)
+        && userDicts.none { it.name.startsWith(DictionaryInfoUtils.MAIN_DICT_PREFIX) })
+        return userDicts to false
     val internalDicts = DictionaryInfoUtils.getAssetsDictionaryList(context) ?: return userDicts to false
     val best = LocaleUtils.getBestMatch(locale, internalDicts.toList()) {
         DictionaryInfoUtils.extractLocaleFromAssetsDictionaryFile(it)

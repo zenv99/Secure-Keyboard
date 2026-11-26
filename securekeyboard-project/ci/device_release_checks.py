@@ -139,11 +139,8 @@ def ime_id() -> str:
 
 
 def enable_keyboard() -> None:
-    ime = ime_id()
-    adb("shell", "ime", "enable", ime)
-    adb("shell", "ime", "set", ime)
-    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
-    print("IME", ime)
+    from emulator_ready import select_ime
+    print("IME", select_ime(PKG))
 
 
 def prefs_file() -> str:
@@ -427,11 +424,8 @@ def chrome_package() -> str:
 
 
 def dismiss_blockers() -> None:
-    for label in ("Close app", "Wait"):
-        box = bounds_of(label)
-        if box:
-            tap(*center(box))
-            time.sleep(0.8)
+    from emulator_ready import dismiss_anr
+    dismiss_anr()
 
 
 def tap_editor() -> bool:
@@ -471,33 +465,33 @@ def screen_size() -> tuple[int, int]:
 
 
 def ime_frame() -> tuple[int, int, int, int] | None:
-    """The on-screen keyboard rectangle.
+    """The input method's own window, not Chrome's suggestion sheet.
 
-    API 34 no longer prints mImeFrame. While input is shown, the keyboard is
-    the wide tall window in the bottom half of the screen.
+    API 34 no longer prints mImeFrame. A wide panel in the bottom half of the
+    screen is also what the address-bar suggestions look like, so only a window
+    that belongs to the keyboard counts.
     """
-    method = adb("shell", "dumpsys", "input_method", check=False)
     windows = adb("shell", "dumpsys", "window", "windows", check=False)
     width, height = screen_size()
     candidates: list[tuple[int, int, int, int]] = []
-    for blob in (method, windows):
-        for match in re.finditer(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", blob):
+    for block in re.split(r"(?=Window )", windows):
+        if "InputMethod" not in block and PKG not in block:
+            continue
+        for match in re.finditer(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", block):
             box = tuple(int(n) for n in match.groups())
             box_w, box_h = box[2] - box[0], box[3] - box[1]
             if box_w > width * 0.8 and 280 < box_h < height * 0.7 and box[1] > height * 0.35:
                 candidates.append(box)  # type: ignore[arg-type]
     if candidates:
         return max(candidates, key=lambda box: (box[3] - box[1], box[1]))
-    if "mInputShown=true" in method:
-        return (0, int(height * 0.58), width, height)
     return None
 
 
 def wait_for_keyboard() -> None:
     enable_keyboard()
-    dismiss_blockers()
-    deadline = time.time() + 20
+    deadline = time.time() + 60
     while time.time() < deadline:
+        dismiss_blockers()
         if ime_frame():
             return
         tap_editor()
@@ -508,7 +502,8 @@ def wait_for_keyboard() -> None:
         if any(key in line for key in ("mCurMethodId", "mImeWindowVis", "mInputShown", "mServedView", "mImeFrame", "mInputFrame"))
     ]
     print("keyboard not shown:", " | ".join(interesting[:24]))
-    print(adb("shell", "logcat", "-d", "-t", "60", "*:E", check=False)[-2500:])
+    from emulator_ready import dump_keyboard_failure
+    dump_keyboard_failure()
     raise RuntimeError("keyboard window not found")
 
 

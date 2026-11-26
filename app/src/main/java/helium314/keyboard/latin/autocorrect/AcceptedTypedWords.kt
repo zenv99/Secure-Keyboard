@@ -50,6 +50,16 @@ object AcceptedTypedWords {
         write(dir)
     }
 
+    /** The user chose a correction again, so the earlier undo no longer blocks it. */
+    @JvmStatic
+    @Synchronized
+    fun forget(dir: File, typed: String) {
+        ensureLoaded(dir)
+        val key = normalize(typed) ?: return
+        if (!words.remove(key)) return
+        write(dir)
+    }
+
     @JvmStatic
     @Synchronized
     fun reload(dir: File) {

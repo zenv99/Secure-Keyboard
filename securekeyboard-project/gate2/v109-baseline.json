@@ -1,0 +1,9 @@
+{
+  "run": "45378204473",
+  "source_commit": "a57dd827fb335d45a23ee697c380344873e5c034",
+  "apk_sha256": "2dce3d8ff518ba2c5b67637b4a0e2332970a2ae4ac7acde4e5e5170588f0f1ba",
+  "apk_name": "SecureKeyboard-v1.0.9.apk",
+  "corpus_sha256": "e9e355a0e6515d5f10b941429ea683f141ab867f09c8f2bf295e5c9d07f0e078",
+  "words_file": "v109-words.tsv",
+  "note": "Per-word results from the v1.0.9 measurement run. Re-measure only when corpus_sha256 changes."
+}

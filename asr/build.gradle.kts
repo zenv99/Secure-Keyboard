@@ -12,14 +12,20 @@ android {
         consumerProguardFiles("consumer-rules.pro")
         ndk {
             abiFilters.clear()
-            abiFilters.add("arm64-v8a")
+            // The shipped APK is arm64-v8a. SK_TEST_ABIS=x86_64 builds a test APK whose
+            // Whisper library runs natively on the x86_64 emulator instead of under translation.
+            val testAbis = System.getenv("SK_TEST_ABIS")
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+            (if (testAbis.isEmpty()) listOf("arm64-v8a") else testAbis).forEach { abiFilters.add(it) }
         }
         externalNativeBuild {
             cmake {
                 arguments += listOf(
                     "-DANDROID_STL=c++_static",
                     "-DGGML_NATIVE=OFF",
-                    "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16",
                     "-DGGML_OPENMP=OFF",
                     "-DBUILD_SHARED_LIBS=OFF",
                     "-DWHISPER_BUILD_TESTS=OFF",

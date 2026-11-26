@@ -9,12 +9,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import helium314.keyboard.latin.settings.Defaults
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.locale
+import helium314.keyboard.latin.utils.prefs
 import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.JniUtils
@@ -29,8 +44,6 @@ import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SettingsWithoutKey
 import helium314.keyboard.latin.utils.previewDark
-import helium314.keyboard.settings.screens.gesturedata.END_DATE_EPOCH_MILLIS
-import helium314.keyboard.settings.screens.gesturedata.TWO_WEEKS_IN_MILLIS
 
 @Composable
 fun MainSettingsScreen(
@@ -40,7 +53,6 @@ fun MainSettingsScreen(
     onClickPreferences: () -> Unit,
     onClickToolbar: () -> Unit,
     onClickGestureTyping: () -> Unit,
-    onClickDataGathering: () -> Unit,
     onClickAdvanced: () -> Unit,
     onClickAppearance: () -> Unit,
     onClickLanguage: () -> Unit,
@@ -58,6 +70,7 @@ fun MainSettingsScreen(
             Column(
                 Modifier.verticalScroll(rememberScrollState()).then(Modifier.padding(innerPadding))
             ) {
+                MissingMainDictionaryNotice()
                 Preference(
                     name = stringResource(R.string.language_and_layouts_title),
                     description = enabledSubtypes.joinToString(", ") { it.displayName() },
@@ -83,13 +96,6 @@ fun MainSettingsScreen(
                     Preference(
                         name = stringResource(R.string.settings_screen_gesture),
                         onClick = onClickGestureTyping,
-                        icon = R.drawable.ic_settings_gesture
-                    ) { NextScreenIcon() }
-                // we don't even show the menu if data gathering phase ended more than 2 weeks ago
-                if (JniUtils.sHaveGestureLib && System.currentTimeMillis() < END_DATE_EPOCH_MILLIS + TWO_WEEKS_IN_MILLIS)
-                    Preference(
-                        name = stringResource(R.string.gesture_data_screen),
-                        onClick = onClickDataGathering,
                         icon = R.drawable.ic_settings_gesture
                     ) { NextScreenIcon() }
                 Preference(
@@ -132,13 +138,54 @@ fun MainSettingsScreen(
     }
 }
 
+/** Shown once in Settings, never on the keyboard, and only when the active language has no main dictionary. */
+@Composable
+private fun MissingMainDictionaryNotice() {
+    val ctx = LocalContext.current
+    val prefs = ctx.prefs()
+    var dismissed by remember {
+        mutableStateOf(prefs.getBoolean(
+            Settings.PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE,
+            Defaults.PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE,
+        ))
+    }
+    if (dismissed) return
+    val locale = SubtypeSettings.getSelectedSubtype(prefs).locale()
+    val (files, internal) = getUserAndInternalDictionaries(ctx, locale)
+    // Turning off the included English list is "no dictionary" even if the APK still
+    // contains the asset. A leftover main_ file the user added is their dictionary.
+    val bundledOff = locale.language == "en"
+        && helium314.keyboard.latin.dictionary.BundledMainDictionary.userDisabled(ctx)
+        && files.none { it.name.startsWith("main_") }
+    val hasMain = !bundledOff && (internal || files.any { it.name.startsWith("main") })
+    android.util.Log.i(
+        "BundledDict",
+        "notice locale=${locale.toLanguageTag()} hasMain=$hasMain bundledOff=$bundledOff internal=$internal files=${files.size}",
+    )
+    if (hasMain) return
+    Text(
+        stringResource(R.string.no_main_dictionary_notice),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics { contentDescription = "no-dictionary-notice" },
+    )
+    TextButton(onClick = {
+        prefs.edit { putBoolean(Settings.PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE, true) }
+        dismissed = true
+    }) {
+        Text(stringResource(R.string.no_main_dictionary_notice_dismiss))
+    }
+}
+
 @Preview
 @Composable
 private fun PreviewScreen() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
 }

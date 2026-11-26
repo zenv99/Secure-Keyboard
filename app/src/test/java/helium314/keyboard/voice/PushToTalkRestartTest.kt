@@ -4,14 +4,14 @@ package helium314.keyboard.voice
 import android.Manifest
 import android.app.Application
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import helium314.keyboard.StallGuardRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(StallGuardRunner::class)
 class PushToTalkRestartTest {
     @Test fun threePressesInARowEachCount() {
         @Suppress("DEPRECATION")

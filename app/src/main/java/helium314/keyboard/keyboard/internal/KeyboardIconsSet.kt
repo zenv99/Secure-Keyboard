@@ -163,6 +163,7 @@ class KeyboardIconsSet private constructor() {
                     ToolbarKey.DOCUMENT -> R.drawable.ic_attach_document
                     ToolbarKey.CONTACT -> R.drawable.ic_attach_contact
                     ToolbarKey.LOCATION -> R.drawable.ic_attach_location
+                    ToolbarKey.AUTOFILL -> R.drawable.ic_autofill
                     ToolbarKey.LANGUAGE -> R.drawable.sym_keyboard_language_switch_lxx
                 })
             }
@@ -234,6 +235,7 @@ class KeyboardIconsSet private constructor() {
                     ToolbarKey.DOCUMENT -> R.drawable.ic_attach_document
                     ToolbarKey.CONTACT -> R.drawable.ic_attach_contact
                     ToolbarKey.LOCATION -> R.drawable.ic_attach_location
+                    ToolbarKey.AUTOFILL -> R.drawable.ic_autofill
                     ToolbarKey.LANGUAGE -> R.drawable.sym_keyboard_language_switch_lxx
                 })
             }
@@ -305,6 +307,7 @@ class KeyboardIconsSet private constructor() {
                     ToolbarKey.DOCUMENT -> R.drawable.ic_attach_document
                     ToolbarKey.CONTACT -> R.drawable.ic_attach_contact
                     ToolbarKey.LOCATION -> R.drawable.ic_attach_location
+                    ToolbarKey.AUTOFILL -> R.drawable.ic_autofill
                     ToolbarKey.LANGUAGE -> R.drawable.sym_keyboard_language_switch_lxx
                 })
             }

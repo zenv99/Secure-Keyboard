@@ -91,8 +91,8 @@ object Defaults {
     @JvmField
     val PREF_KEYBOARD_HEIGHT_SCALE = Array(4) { DEFAULT_SIZE_SCALE }
     @JvmField
-    // taller bottom row (space bar) in portrait, normal in landscape; index order matches PREF_BOTTOM_PADDING_SCALE
-    val PREF_BOTTOM_ROW_SCALE = arrayOf(1.35f, DEFAULT_SIZE_SCALE, 1.35f, DEFAULT_SIZE_SCALE)
+    // Same row height as the letter rows, matching the iOS bottom row. Index order matches PREF_BOTTOM_PADDING_SCALE.
+    val PREF_BOTTOM_ROW_SCALE = arrayOf(DEFAULT_SIZE_SCALE, DEFAULT_SIZE_SCALE, DEFAULT_SIZE_SCALE, DEFAULT_SIZE_SCALE)
     @JvmField
     // DEFAULT_SIZE_SCALE for portrait, 0 for landscape (normal and folded)
     val PREF_BOTTOM_PADDING_SCALE = arrayOf(DEFAULT_SIZE_SCALE, 0f, DEFAULT_SIZE_SCALE, 0f)
@@ -176,6 +176,7 @@ object Defaults {
     const val PREF_SELECTED_SUBTYPE = ""
     const val PREF_URL_DETECTION = false
     const val PREF_DONT_SHOW_MISSING_DICTIONARY_DIALOG = false
+    const val PREF_DISMISSED_NO_MAIN_DICTIONARY_NOTICE = false
     const val PREF_TOOLBAR_MODE = "EXPANDABLE"
     const val PREF_TOOLBAR_HIDING_GLOBAL = true
     const val PREF_TOOLBAR_SWIPE_DOWN_TO_HIDE = false
