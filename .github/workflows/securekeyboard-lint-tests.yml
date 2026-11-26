@@ -3,7 +3,7 @@ name: Secure Keyboard lint and unit tests
 on:
   workflow_dispatch:
   push:
-    branches: ['cursor/shopee-send-7421', 'cursor/autocorrect-tune-7421', 'cursor/plus-menu-7421', 'cursor/autocorrect-quality-7421', 'cursor/x-send-7421', 'cursor/release-candidate-7421']
+    branches: [main]
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
@@ -33,8 +33,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: securekeyboard-quality-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: securekeyboard-lint-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint-and-unit-tests:
