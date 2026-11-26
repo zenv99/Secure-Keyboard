@@ -35,9 +35,10 @@ fun ReorderSwitchPreference(setting: Setting, default: String) {
     if (showDialog) {
         val ctx = LocalContext.current
         val prefs = ctx.prefs()
-        val items = prefs.getString(setting.key, default)!!.split(Separators.ENTRY).map {
+        val items = prefs.getString(setting.key, default)!!.split(Separators.ENTRY).mapNotNull {
             val both = it.split(Separators.KV)
-            KeyAndState(both.first(), both.last().toBoolean())
+            if (both.first() == "BACKGROUND_GATHERING") null
+            else KeyAndState(both.first(), both.last().toBoolean())
         }
         ReorderDialog(
             onConfirmed = { reorderedItems ->

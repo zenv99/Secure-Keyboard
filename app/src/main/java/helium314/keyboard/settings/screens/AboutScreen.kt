@@ -58,8 +58,6 @@ fun AboutScreen(
         SettingsWithoutKey.CREDITS,
         SettingsWithoutKey.DICTATION_LOG,
         SettingsWithoutKey.HIDDEN_FEATURES,
-        SettingsWithoutKey.GITHUB_WIKI,
-        SettingsWithoutKey.COMMUNITY_LINKS,
         SettingsWithoutKey.GITHUB,
         SettingsWithoutKey.SAVE_LOG,
     )
@@ -103,10 +101,19 @@ fun createAboutSettings(context: Context) = listOf(
             name = it.title,
             description = it.description,
             onClick = {
-                val intent = Intent()
-                intent.data = Links.LICENSE.toUri()
-                intent.action = Intent.ACTION_VIEW
-                ctx.startActivity(intent)
+                val text = ctx.assets.open("LICENSE").bufferedReader().use { it.readText() }
+                val view = android.widget.ScrollView(ctx).apply {
+                    addView(android.widget.TextView(ctx).apply {
+                        this.text = text
+                        setPadding(48, 24, 48, 24)
+                        setTextIsSelectable(true)
+                    })
+                }
+                AlertDialog.Builder(ctx)
+                    .setTitle(R.string.gnu_gpl)
+                    .setView(view)
+                    .setPositiveButton(R.string.dialog_close, null)
+                    .show()
             },
             icon = R.drawable.ic_settings_about_license
         )
@@ -155,9 +162,7 @@ fun createAboutSettings(context: Context) = listOf(
             onClick = {
                 // Compose dialogs are in a rather sad state. They don't understand HTML, and don't scroll without customization.
                 // this should be re-done in compose, but... bah
-                val link = ("<a href=\"https://developer.android.com/reference/android/content/Context#createDeviceProtectedStorageContext()\">"
-                        + ctx.getString(R.string.hidden_features_text) + "</a>")
-                val message = ctx.getString(R.string.hidden_features_message, link)
+                val message = ctx.getString(R.string.hidden_features_message, ctx.getString(R.string.hidden_features_text))
                 val dialogMessage = SpannableStringUtils.fromHtml(message)
                 val builder = AlertDialog.Builder(ctx)
                     .setIcon(R.drawable.ic_settings_about_hidden_features)
@@ -171,34 +176,6 @@ fun createAboutSettings(context: Context) = listOf(
             icon = R.drawable.ic_settings_about_hidden_features
         )
     },
-    Setting(context, SettingsWithoutKey.GITHUB_WIKI, R.string.about_wiki_link, R.string.about_wiki_link_description) {
-        val ctx = LocalContext.current
-        Preference(
-            name = it.title,
-            description = it.description,
-            onClick = {
-                val intent = Intent()
-                intent.data = Links.WIKI_URL.toUri()
-                intent.action = Intent.ACTION_VIEW
-                ctx.startActivity(intent)
-            },
-            icon = R.drawable.ic_settings_about_wiki
-        )
-    },
-    Setting(context, SettingsWithoutKey.COMMUNITY_LINKS, R.string.about_community_links, R.string.about_community_links_description) {
-        val ctx = LocalContext.current
-        Preference(
-            name = it.title,
-            description = it.description,
-            onClick = {
-                val intent = Intent()
-                intent.data = Links.COMMUNITY_LINKS.toUri()
-                intent.action = Intent.ACTION_VIEW
-                ctx.startActivity(intent)
-            },
-            icon = R.drawable.ic_settings_about_community
-        )
-     },
     Setting(context, SettingsWithoutKey.GITHUB, R.string.about_github_link) {
         val ctx = LocalContext.current
         Preference(

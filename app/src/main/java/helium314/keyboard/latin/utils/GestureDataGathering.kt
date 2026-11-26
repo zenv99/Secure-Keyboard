@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-// functionality for gesture data gathering as part of the NLNet Project https://nlnet.nl/project/GestureTyping/
+// Gathering stays off. Nothing is recorded for export and nothing is shared.
 // will be removed once the project is finished
 
 object BackgroundGatheringCache {
@@ -164,10 +164,9 @@ object BackgroundGatheringCache {
 var useBackgroundGathering = false
 
 fun setUseBackgroundGathering(context: Context, editorInfo: EditorInfo): Boolean {
-    useBackgroundGathering = isBackgroundGatheringUsed(context, editorInfo)
-    if (!useBackgroundGathering)
-        BackgroundGatheringCache.clear()
-    return useBackgroundGathering
+    useBackgroundGathering = false
+    BackgroundGatheringCache.clear()
+    return false
 }
 
 private fun isBackgroundGatheringUsed(context: Context, editorInfo: EditorInfo): Boolean {

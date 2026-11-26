@@ -7,7 +7,7 @@ import helium314.keyboard.latin.database.Database
 import helium314.keyboard.latin.utils.GestureData.Companion.toJsonWithChecksum
 import kotlinx.serialization.json.Json
 
-// functionality for gesture data gathering as part of the NLNet Project https://nlnet.nl/project/GestureTyping/
+// Local table kept so old installs still open. Nothing is exported.
 // will be removed once the project is finished
 
 class GestureDataDao(val db: Database) {

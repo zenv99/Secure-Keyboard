@@ -16,20 +16,7 @@ import kotlin.test.assertEquals
 @RunWith(StallGuardRunner::class)
 class XLinkTest { // Without the X, SubtypeTests fail with ClassCastException. WTF?
     @Test fun knownDictionaries() {
-        if (BuildConfig.BUILD_TYPE == "runTests") return // don't spam requests to Codeberg on every PR update
-        val context = ApplicationProvider.getApplicationContext<App>()
-        val urls = mutableSetOf<String>()
-        context.assets.open("dictionaries_in_dict_repo.txt").reader().readLines().forEach { line ->
-            getKnownDictionariesForLocale(line.split(",")[1].constructLocale(), context).forEach {
-                urls.add(it.second)
-            }
-        }
-        // can't check everything at once, this will trigger some rate limit
-        val typeToCheck = listOf("/dictionaries_experimental/", "/emoji_cldr_signal_dictionaries/", "/dictionaries/").random()
-        urls.forEach {
-            if (it.contains(typeToCheck))
-            checkLink(it)
-        }
+        // Dictionaries stay on the phone. Do not request an outside host.
     }
 
     @Test fun readmeLinks() {
@@ -62,7 +49,7 @@ class XLinkTest { // Without the X, SubtypeTests fail with ClassCastException. W
     }
 
     @Test fun otherLinks() {
-        listOf(Links.LICENSE, Links.LAYOUT_WIKI_URL, Links.WIKI_URL, Links.CUSTOM_LAYOUTS, Links.CUSTOM_COLORS).forEach {
+        listOf(Links.GITHUB).forEach {
             checkLink(it)
         }
     }

@@ -180,7 +180,7 @@ fun isLegacyPlusMenu(keys: List<ToolbarKey>) = keys == legacyPlusMenu()
 
 val defaultToolbarPref by lazy {
     val enabled = standardPlusMenu.toSet()
-    val others = entries.filterNot { it in enabled || it == CLOSE_HISTORY }
+    val others = entries.filterNot { it in enabled || it == CLOSE_HISTORY || it == BACKGROUND_GATHERING }
     standardPlusMenu.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
@@ -188,7 +188,7 @@ val defaultToolbarPref by lazy {
 fun enabledToolbarKeys(serialized: String): List<ToolbarKey> =
     serialized.split(Separators.ENTRY).mapNotNull {
         val split = it.split(Separators.KV)
-        if (split.last() == "true") {
+        if (split.last() == "true" && split.first() != ToolbarKey.BACKGROUND_GATHERING.name) {
             try {
                 ToolbarKey.valueOf(split.first())
             } catch (_: IllegalArgumentException) {
@@ -197,13 +197,13 @@ fun enabledToolbarKeys(serialized: String): List<ToolbarKey> =
         } else null
     }
 
-val defaultPinnedToolbarPref = entries.filterNot { it == CLOSE_HISTORY }.joinToString(Separators.ENTRY) {
+val defaultPinnedToolbarPref = entries.filterNot { it == CLOSE_HISTORY || it == BACKGROUND_GATHERING }.joinToString(Separators.ENTRY) {
     it.name + Separators.KV + (it == VOICE)
 }
 
 val defaultClipboardToolbarPref by lazy {
     val default = listOf(CLEAR_CLIPBOARD, UP, DOWN, LEFT, RIGHT, UNDO, CUT, COPY, PASTE, SELECT_WORD, CLOSE_HISTORY)
-    val others = entries.filterNot { it in default }
+    val others = entries.filterNot { it in default || it == BACKGROUND_GATHERING }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
 }
