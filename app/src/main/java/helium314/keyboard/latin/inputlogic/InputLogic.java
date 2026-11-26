@@ -2186,6 +2186,19 @@ public final class InputLogic {
         mConnection.performEditorAction(actionId);
     }
 
+    /**
+     * Finish any composing span but keep the local copy of the field. Used after dictation:
+     * the text is really there, and the mic/Send key reads this copy to show Send at once.
+     * Dropping it made the key fall back to a slow live read and stay a mic.
+     */
+    public void commitComposingKeepingText() {
+        if (mWordComposer.isComposingWord()) {
+            mConnection.finishComposingText();
+        }
+        resetComposingState(true);
+        mInputLogicHandler.reset();
+    }
+
     /** Finish any composing span and forget it, without putting the old word back. */
     public void commitComposingForAction() {
         if (mWordComposer.isComposingWord()) {

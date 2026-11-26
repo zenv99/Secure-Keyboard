@@ -409,7 +409,14 @@ def lock_against_baseline(
         f"new_valid {new_valid}/{baseline.get('new_valid_changes')} "
         f"nonword_lost {nonword_lost}/{baseline.get('nonword_lost')}"
     )
-    if ours["fixed"] < int(baseline["fixed"]):
+    # Run-to-run noise on the emulator, measured on identical code (Nov 26: runs 45748919177
+    # and 45755462545 built the same tree and scored fixed 4175 vs 4168, nonword_lost 128 vs 132).
+    noise = baseline.get("noise") or {}
+    fixed_floor = int(baseline["fixed"]) - int(noise.get("fixed", 0))
+    lost_ceiling = int(baseline["nonword_lost"]) + int(noise.get("nonword_lost", 0))
+    if noise:
+        print(f"GATE2 NOISE fixed >= {fixed_floor}, nonword_lost <= {lost_ceiling}")
+    if ours["fixed"] < fixed_floor:
         print("GATE2 FAIL fix count regressed from the locked run")
         failures += 1
     if ours["false_positive"] > int(baseline["false_positives"]):
@@ -421,7 +428,7 @@ def lock_against_baseline(
     if new_valid > int(baseline["new_valid_changes"]):
         print("GATE2 FAIL new valid-word changes regressed from the locked run")
         failures += 1
-    if nonword_lost > int(baseline["nonword_lost"]):
+    if nonword_lost > lost_ceiling:
         print("GATE2 FAIL tracked non-word lost corrections rose")
         failures += 1
     for kind, bad_key in (("guard", "guard_bad"), ("top1000", "top1000_bad")):

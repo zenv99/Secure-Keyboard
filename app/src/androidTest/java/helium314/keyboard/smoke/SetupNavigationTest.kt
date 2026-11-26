@@ -21,7 +21,8 @@ import org.junit.Test
 class SetupNavigationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
-    private val settingsTitle = "Secure Keyboard Settings"
+    // Read the title from the build under test. The debug build has its own app name.
+    private val settingsTitle = instrumentation.targetContext.getString(helium314.keyboard.latin.R.string.ime_settings)
     private val ime = "${instrumentation.targetContext.packageName}/helium314.keyboard.latin.LatinIME"
 
     @After fun restoreKeyboard() {

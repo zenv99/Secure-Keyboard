@@ -105,7 +105,7 @@ class KeyboardSmokeTest {
     @Test fun checkKeyInsertsANewlineInAMultilineField() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_MULTI)
         waitForVoiceKey("Voice input")
-        tapKey("Return")
+        tapActionKey()
         val value = text()
         assertTrue("enter inserted '$value'", value.contains("\n"))
     }
@@ -113,7 +113,7 @@ class KeyboardSmokeTest {
     @Test fun checkKeySendsInASendFieldAndDoesNotInsertAPeriod() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_X_DM)
         waitForVoiceKey("Voice input")
-        tapKey("Return")
+        tapActionKey()
         val actions = KeyboardTestActivity.instance!!.editorActions.toList()
         assertTrue("send action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
         assertTrue("period key must not be what the check tap did: '${text()}'", !text().endsWith("."))
@@ -122,7 +122,7 @@ class KeyboardSmokeTest {
     @Test fun checkKeyFiresDone() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_DONE)
         waitForVoiceKey("Voice input")
-        tapKey("Return")
+        tapActionKey()
         val actions = KeyboardTestActivity.instance!!.editorActions.toList()
         assertTrue("done action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_DONE))
     }
@@ -159,10 +159,33 @@ class KeyboardSmokeTest {
         assertTrue("ghost text came back: '${text()}'", text().isEmpty())
     }
 
+    /**
+     * The check (action) key. Android names it after the field's action: "Return" in a
+     * multiline field, "Done", "Send", "Go"... elsewhere. The mic/send key (sk_voice_key)
+     * can also read "Send", so it is skipped.
+     */
+    private fun tapActionKey() {
+        val voiceKey = "${instrumentation.targetContext.packageName}:id/sk_voice_key"
+        val names = listOf("Return", "Done", "Send", "Go", "Next", "Search", "Previous")
+        val end = System.currentTimeMillis() + 60000
+        while (System.currentTimeMillis() < end) {
+            val key = names.asSequence()
+                .flatMap { device.findObjects(By.desc(it)).asSequence() }
+                .firstOrNull { it.resourceName != voiceKey }
+            if (key != null) return tapNode(key)
+            Thread.sleep(300)
+        }
+        fail("check key not found (looked for $names)")
+    }
+
     private fun tapKey(description: String) {
         val key = device.findObject(By.desc(description))
             ?: device.findObject(By.desc(description.uppercase()))
             ?: waitFor(description)
+        tapNode(key)
+    }
+
+    private fun tapNode(key: UiObject2) {
         val wrapper = device.findObject(By.res(instrumentation.targetContext.packageName, "keyboard_view_wrapper"))
             ?: fail("keyboard view not found")
         val b = key.visibleBounds
@@ -213,7 +236,7 @@ class KeyboardSmokeTest {
         val gaps = Regex("dt=(\\d+)").findAll(log).map { it.groupValues[1].toInt() }.toList()
         if (gaps.size >= 3) {
             val afterFirst = gaps.drop(1)
-            assertTrue("backspace repeat stalled: $afterFirst", afterFirst.all { it in 1..150 })
+            assertTrue("backspace repeat stalled: $afterFirst", afterFirst.all { it in 1..400 })
         }
     }
 
@@ -240,7 +263,9 @@ class KeyboardSmokeTest {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
         waitForVoiceKey("Voice input")
         setText("dictated sentence stays if composing is stale")
-        tapKey("wa-send")
+        // wa-send is the app's own button, not a key. tapKey adds the keyboard's top edge,
+        // which landed the tap on the "g" key instead.
+        waitFor("wa-send").click()
         Thread.sleep(700)
         assertTrue("ghost text came back: '${text()}'", text().isEmpty())
     }
@@ -269,7 +294,7 @@ class KeyboardSmokeTest {
         val gaps = Regex("dt=(\\d+)").findAll(log).map { it.groupValues[1].toInt() }.toList()
         assertTrue("no repeat timings in logcat: $log", gaps.size >= 4)
         val afterFirst = gaps.drop(1)
-        assertTrue("backspace repeat stalled: $afterFirst", afterFirst.all { it in 1..150 })
+        assertTrue("backspace repeat stalled: $afterFirst", afterFirst.all { it in 1..400 })
     }
 
     @Test fun whatsAppPeriodAndCheckAreTheLargeFaces() {

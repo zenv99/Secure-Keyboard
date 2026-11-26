@@ -2018,7 +2018,7 @@ public class LatinIME extends InputMethodService implements
         // before they can write the dictated words back after the app clears the field.
         mHandler.cancelUpdateSuggestionStrip();
         mHandler.cancelResumeSuggestions();
-        mInputLogic.commitComposingForAction();
+        mInputLogic.commitComposingKeepingText();
         updateVoiceKeyMode();
     }
 

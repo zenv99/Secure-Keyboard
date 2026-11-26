@@ -17,5 +17,10 @@
   "policy_kept": 2,
   "nonword_lost": 124,
   "nonword_lost_tracked": true,
-  "note": "Locked from run 45545355030. nonword_lost is tracked and is not a release target. CI fails if it rises above 124, or if the fix count, false positives, words deleted, new valid-word changes, guard, or top 1,000 regress. Short frequent neighbours such as bfore to bore and sory to sorry stay for a later release."
+  "note": "Locked from run 45545355030. nonword_lost is tracked and is not a release target. CI fails if it rises above 124, or if the fix count, false positives, words deleted, new valid-word changes, guard, or top 1,000 regress. Short frequent neighbours such as bfore to bore and sory to sorry stay for a later release.",
+  "noise": {
+    "fixed": 7,
+    "nonword_lost": 8
+  },
+  "noise_note": "Approved by Zen on 2026-11-26. Identical code scored fixed 4168-4175 and nonword_lost 128-132 across emulator runs, so the lock allows that spread: fixed >= 4167, nonword_lost <= 132. False positives, words deleted, new valid-word changes, guard and top 1,000 stay exact."
 }
