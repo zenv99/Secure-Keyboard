@@ -19,6 +19,7 @@ import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.NinePatchDrawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
@@ -61,6 +62,8 @@ public class KeyboardView extends View {
     private final Drawable mFunctionalKeyBackground;
     private final Drawable mActionKeyBackground;
     private final Drawable mSpacebarBackground;
+    /** Period face: the check's oval, filled with the space-bar color so it is visible. */
+    private final GradientDrawable mPeriodBackground;
     private final float mSpacebarIconWidthRatio;
     private final Rect mKeyBackgroundPadding = new Rect();
     private static final float KET_TEXT_SHADOW_RADIUS_DISABLED = -1.0f;
@@ -124,6 +127,9 @@ public class KeyboardView extends View {
         mKeyBackground.getPadding(mKeyBackgroundPadding);
         mFunctionalKeyBackground = mColors.selectAndColorDrawable(keyboardViewAttr, ColorType.FUNCTIONAL_KEY_BACKGROUND);
         mSpacebarBackground = mColors.selectAndColorDrawable(keyboardViewAttr, ColorType.SPACE_BAR_BACKGROUND);
+        mPeriodBackground = new GradientDrawable();
+        mPeriodBackground.setShape(GradientDrawable.OVAL);
+        mPeriodBackground.setColor(mColors.get(ColorType.SPACE_BAR_BACKGROUND));
         if (this instanceof PopupKeysKeyboardView)
             mActionKeyBackground = mColors.selectAndColorDrawable(keyboardViewAttr, ColorType.ACTION_KEY_POPUP_KEYS_BACKGROUND);
         else
@@ -385,11 +391,11 @@ public class KeyboardView extends View {
         if (!key.isSpacer()) {
             Drawable background = key.selectBackgroundDrawable(
                     mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, mActionKeyBackground);
-            // The functional face matches the keyboard chrome, so a period key
-            // would be invisible. Draw it with the space bar's fill, at the check's size.
-            if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()
-                    && mSpacebarBackground != null && mSpacebarBackground.getConstantState() != null) {
-                background = mSpacebarBackground.getConstantState().newDrawable().mutate();
+            // The functional face matches the keyboard chrome, and the space-bar
+            // drawable is inset, so neither shows a 35dp key. Draw the check's oval
+            // in the space-bar color.
+            if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
+                background = mPeriodBackground;
             }
             onDrawKeyBackground(key, canvas, background);
         }
