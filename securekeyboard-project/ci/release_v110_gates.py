@@ -532,7 +532,10 @@ def text_replacement_omw(failures: list[str]) -> None:
             f"cp /data/local/tmp/sk-replacements.txt {root}/files/text_replacements.txt; "
             f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
             f"chown $uid:$gid {root}/files/text_replacements.txt; "
-            f"chmod 660 {root}/files/text_replacements.txt; fi"
+            f"chmod 660 {root}/files/text_replacements.txt; "
+            # cp as root leaves a shell SELinux label; the app cannot read it and moves it to .bak.
+            f"restorecon {root}/files/text_replacements.txt 2>/dev/null; "
+            f"ls -lZ {root}/files/ | grep -i replacement; fi"
         )
     sh(f"am force-stop {PKG}")
     time.sleep(0.4)
@@ -549,6 +552,8 @@ def text_replacement_omw(failures: list[str]) -> None:
         waited += 0.3
         got = read_text()
     print(f"OMW got={got!r} after {waited:.1f}s")
+    for root in (f"/data/user_de/0/{PKG}", f"/data/user/0/{PKG}"):
+        print("OMW files", root, sh(f"ls -lZ {root}/files/ 2>/dev/null | grep -i replacement").strip())
     if phrase not in got:
         failures.append(f"omw did not expand: got {got!r} want {phrase!r}")
 
