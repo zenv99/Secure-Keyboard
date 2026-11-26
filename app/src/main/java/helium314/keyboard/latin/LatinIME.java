@@ -2014,8 +2014,10 @@ public class LatinIME extends InputMethodService implements
                 toInsert = " " + toInsert;
         }
         onTextInput(toInsert);
-        // Dictation is committed text. Do not open a composing span on it, or Send
-        // and backspace fight that span and the words come back.
+        // onTextInput opens a composing span and queues a suggestion pass. Cancel both
+        // before they can write the dictated words back after the app clears the field.
+        mHandler.cancelUpdateSuggestionStrip();
+        mHandler.cancelResumeSuggestions();
         mInputLogic.commitComposingForAction();
         updateVoiceKeyMode();
     }

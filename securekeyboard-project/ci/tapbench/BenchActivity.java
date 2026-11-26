@@ -59,6 +59,19 @@ public class BenchActivity extends Activity {
         });
         column.addView(focusBrowser);
         column.addView(restart);
+        if ("whatsapp".equals(getIntent().getStringExtra("mode"))) {
+            column.setBackgroundColor(0xFF000000);
+            Button send = new Button(this);
+            send.setText("Send");
+            send.setContentDescription("wa-send");
+            send.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    chat.setText("");
+                    Log.i(TAG, "TEXT=");
+                }
+            });
+            column.addView(send);
+        }
         column.addView(chat);
         if (pair) {
             browser = field("browser-field", false);
@@ -120,10 +133,17 @@ public class BenchActivity extends Activity {
         if ("x-dm".equals(mode) || "whatsapp".equals(mode) || "sms".equals(mode)) {
             edit.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                     | ("x-dm".equals(mode) ? 0 : EditorInfo.IME_FLAG_NO_ENTER_ACTION));
+            if ("whatsapp".equals(mode)) {
+                edit.setInputType(edit.getInputType() | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+                edit.setTextColor(0xFFFFFFFF);
+                edit.setBackgroundColor(0xFF111111);
+            }
             edit.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
                 @Override public boolean onEditorAction(android.widget.TextView v, int actionId, KeyEvent event) {
                     if (actionId == EditorInfo.IME_ACTION_SEND) {
                         v.setText("");
+                        Log.i(TAG, "TEXT=");
+                        Log.i(TAG, "ACTION=" + actionId);
                         return true;
                     }
                     return false;

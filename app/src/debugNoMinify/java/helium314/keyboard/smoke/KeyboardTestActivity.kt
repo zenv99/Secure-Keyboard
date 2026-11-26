@@ -39,7 +39,14 @@ class KeyboardTestActivity : Activity() {
         super.onCreate(savedInstanceState)
         field = EditText(this).apply {
             when (intent.getStringExtra(EXTRA_FIELD)) {
-                FIELD_WHATSAPP, FIELD_TELEGRAM, FIELD_SIGNAL, FIELD_SMS -> {
+                FIELD_WHATSAPP -> {
+                    inputType = InputType.TYPE_CLASS_TEXT or
+                        InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                        InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                    imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                }
+                FIELD_TELEGRAM, FIELD_SIGNAL, FIELD_SMS -> {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 }
@@ -116,7 +123,8 @@ class KeyboardTestActivity : Activity() {
             // and a Done action would hide the keyboard. The test checks the recorded id.
             setOnEditorActionListener { _, actionId, _ ->
                 editorActions.add(actionId)
-                if (intent.getStringExtra(EXTRA_FIELD) == FIELD_X_DM && actionId == EditorInfo.IME_ACTION_SEND) {
+                val kindNow = intent.getStringExtra(EXTRA_FIELD)
+                if (actionId == EditorInfo.IME_ACTION_SEND && (kindNow == FIELD_X_DM || kindNow == FIELD_WHATSAPP)) {
                     setText("")
                 }
                 true
@@ -187,7 +195,21 @@ world</textarea>
             }
             setContentView(web)
         } else {
-            setContentView(LinearLayout(this).apply { addView(field) })
+            setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                if (kind == FIELD_WHATSAPP) {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    val send = android.widget.Button(this@KeyboardTestActivity).apply {
+                        text = "Send"
+                        contentDescription = "wa-send"
+                        setOnClickListener { field.setText("") }
+                    }
+                    addView(send)
+                    field.setTextColor(android.graphics.Color.WHITE)
+                    field.setBackgroundColor(android.graphics.Color.BLACK)
+                }
+                addView(field)
+            })
         }
         instance = this
     }

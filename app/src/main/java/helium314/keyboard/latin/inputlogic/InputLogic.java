@@ -231,6 +231,7 @@ public final class InputLogic {
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
         }
         resetComposingState(true);
+        mConnection.dropCachedText();
         mInputLogicHandler.reset();
         mSpaceState = SpaceState.NONE;
     }
@@ -2192,6 +2193,7 @@ public final class InputLogic {
         }
         resetComposingState(true);
         mConnection.dropCachedText();
+        mInputLogicHandler.reset();
     }
 
     /**

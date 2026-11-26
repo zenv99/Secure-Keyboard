@@ -214,4 +214,102 @@ class KeyboardSmokeTest {
             assertTrue("backspace repeat stalled: $afterFirst", afterFirst.all { it in 1..150 })
         }
     }
+
+    @Test fun whatsAppFieldTypesTheKeysThatWereTapped() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+        waitForVoiceKey("Voice input")
+        for (ch in "hello") tapKey(ch.toString())
+        val typed = text()
+        assertTrue("garbled typing: '$typed'", typed.equals("hello", ignoreCase = true))
+    }
+
+    @Test fun whatsAppCheckSendsAndTheFieldStaysEmpty() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+        waitForVoiceKey("Voice input")
+        for (ch in "hello") tapKey(ch.toString())
+        tapCheckKey()
+        val actions = KeyboardTestActivity.instance!!.editorActions.toList()
+        assertTrue("send action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
+        Thread.sleep(700)
+        assertTrue("text stayed after send: '${text()}'", text().isEmpty())
+    }
+
+    @Test fun whatsAppSendButtonClearsDictatedTextAndItStaysClear() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+        waitForVoiceKey("Voice input")
+        setText("dictated sentence stays if composing is stale")
+        tapKey("wa-send")
+        Thread.sleep(700)
+        assertTrue("ghost text came back: '${text()}'", text().isEmpty())
+    }
+
+    @Test fun whatsAppHoldBackspaceRepeatsWithin150ms() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+        waitForVoiceKey("Voice input")
+        device.executeShellCommand("logcat -c")
+        setText("word ".repeat(40))
+        val before = text().length
+        assertTrue("seed too short: $before", before >= 200)
+        val delete = waitFor("Delete")
+        val wrapper = device.findObject(By.res(instrumentation.targetContext.packageName, "keyboard_view_wrapper"))
+            ?: fail("keyboard view not found")
+        val b = delete.visibleBounds
+        val x = b.centerX()
+        val y = wrapper.visibleBounds.top + b.centerY()
+        device.executeShellCommand("input motionevent DOWN $x $y")
+        Thread.sleep(2200)
+        device.executeShellCommand("input motionevent UP $x $y")
+        Thread.sleep(300)
+        val after = text().length
+        assertTrue("hold deleted only ${before - after} of $before", before - after >= 20)
+        assertTrue("selection opened (${selectionLength()})", selectionLength() == 0)
+        val log = device.executeShellCommand("logcat -d -s SecureKeyboard.Repeat:I")
+        val gaps = Regex("dt=(\\d+)").findAll(log).map { it.groupValues[1].toInt() }.toList()
+        assertTrue("no repeat timings in logcat: $log", gaps.size >= 4)
+        val afterFirst = gaps.drop(1)
+        assertTrue("backspace repeat stalled: $afterFirst", afterFirst.all { it in 1..150 })
+    }
+
+    @Test fun whatsAppPeriodAndCheckAreTheLargeFaces() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
+        waitForVoiceKey("Voice input")
+        val period = waitFor(".")
+        val check = checkKey()
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        val face = 52.5f * density
+        assertTrue(
+            "period width ${period.visibleBounds.width()} expected about $face",
+            period.visibleBounds.width() >= face - 8,
+        )
+        assertTrue(
+            "check width ${check.visibleBounds.width()} period ${period.visibleBounds.width()}",
+            kotlin.math.abs(check.visibleBounds.width() - period.visibleBounds.width()) <= 8,
+        )
+        val space = waitFor("Space")
+        assertTrue(
+            "space ${space.visibleBounds.width()} is not wider than the check ${check.visibleBounds.width()}",
+            space.visibleBounds.width() > check.visibleBounds.width(),
+        )
+        val label = (space.text ?: "").toString() + (space.contentDescription ?: "")
+        assertTrue("space bar label is '$label'", !label.equals("V", ignoreCase = true))
+    }
+
+    private fun checkKey(): UiObject2 {
+        val nodes = device.findObjects(By.desc("Send"))
+        return nodes
+            .filter { it.resourceName?.endsWith("sk_voice_key") != true }
+            .maxByOrNull { it.visibleBounds.bottom }
+            ?: fail("check key not found")
+    }
+
+    private fun tapCheckKey() {
+        val key = checkKey()
+        val wrapper = device.findObject(By.res(instrumentation.targetContext.packageName, "keyboard_view_wrapper"))
+            ?: fail("keyboard view not found")
+        val b = key.visibleBounds
+        val x = b.centerX()
+        val y = wrapper.visibleBounds.top + b.centerY()
+        device.executeShellCommand("input tap $x $y")
+        Thread.sleep(500)
+    }
 }
