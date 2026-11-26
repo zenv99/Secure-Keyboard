@@ -280,8 +280,30 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         space.mAbsoluteWidth = period.xPos - space.xPos
     }
 
+    /**
+     * Each key's face sits at the top of its row slot and the row gap belongs to the key above,
+     * so a tap just above the space bar typed c, v, b, n or m. Zen found the space bar hard to
+     * hit and "abnormally low" (Nov 27). The space bar now grows up into that gap, leaving only
+     * a thin visual line, so the gap counts as space.
+     */
+    private fun growSpaceBarIntoTheGapAbove() {
+        if (!mParams.mId.element.isAlphabet || mParams.mId.isSplitLayout) return
+        val row = keysInRows.lastOrNull() ?: return
+        val gap = mParams.mVerticalGap.toFloat()
+        val line = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP, 2f, mResources.displayMetrics)
+        val extra = gap - line
+        if (extra <= 0f) return
+        for (key in row) {
+            if (key.mCode != Constants.CODE_SPACE || key.isSpacer) continue
+            key.yPos -= extra
+            key.mAbsoluteHeight += extra
+        }
+    }
+
     private fun addKeysToParams() {
         seatPeriodBesideTheCheck()
+        growSpaceBarIntoTheGapAbove()
         // need to reset it, we need to sum it up to get the height nicely
         // (though in the end we could just not touch it at all, final used value is the same as the one before resetting)
         mCurrentY = 0

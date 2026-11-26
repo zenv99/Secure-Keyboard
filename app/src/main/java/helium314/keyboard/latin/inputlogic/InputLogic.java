@@ -2771,6 +2771,19 @@ public final class InputLogic {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
+        // A user shortcut always wins. The strip refresh above, a learned choice or the
+        // on-device corrector could each replace the phrase, and "omw" then stayed "omw"
+        // (emulator gate and Zen's phone, Nov 26-27).
+        if (userShortcut && !settingsValues.mInputAttributes.mIsPasswordField) {
+            final String phrase = helium314.keyboard.latin.inputlogic.TextReplacements.expand(typedWord);
+            if (phrase != null) {
+                stringToCommit = phrase;
+                autoCorrectionOrNull = new SuggestedWordInfo(phrase, "", SuggestedWordInfo.MAX_SCORE,
+                        SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_USER_SHORTCUT,
+                        SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+                mWordComposer.setAutoCorrection(autoCorrectionOrNull);
+            }
+        }
         // Keep punctuation tight against the corrected word ("the." not "the .").
         stringToCommit = AutocorrectSpacing.wordBeforeSeparator(stringToCommit, separator);
         lastProbeCommit = stringToCommit;
