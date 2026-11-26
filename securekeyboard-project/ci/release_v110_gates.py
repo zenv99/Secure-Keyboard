@@ -543,7 +543,12 @@ def text_replacement_omw(failures: list[str]) -> None:
     time.sleep(0.4)
     sh(KEYS.tap("space") + "; sleep 0.5")
     got = read_text()
-    print(f"OMW got={got!r}")
+    waited = 0.5
+    while phrase not in got and waited < 3.0:
+        time.sleep(0.3)
+        waited += 0.3
+        got = read_text()
+    print(f"OMW got={got!r} after {waited:.1f}s")
     if phrase not in got:
         failures.append(f"omw did not expand: got {got!r} want {phrase!r}")
 
@@ -588,7 +593,23 @@ def wait_for_probe(seconds: float = 8.0) -> str:
         time.sleep(0.4)
         log = sh("logcat -d -s TapBench:I SecureKeyboard.Autocorrect:I SecureKeyboard.Learn:I")
         if "typed=" in log or "TEXT=" in log:
-            time.sleep(0.5)
+            # The correction is logged before its commit reaches the field. Wait until the
+            # field holds text and stops changing (up to 4 s), so a late commit is not read as
+            # blank here and then leaked into the next word's field.
+            seen = time.time()
+            last, stable = None, 0
+            while time.time() - seen < 4.0:
+                time.sleep(0.3)
+                current = exact(read_text())
+                if current and current == last:
+                    stable += 1
+                    if stable >= 2:
+                        print(f"SETTLE {time.time() - seen:.1f}s")
+                        return current
+                else:
+                    stable = 0
+                last = current
+            print(f"SETTLE timeout last={last!r}")
             return exact(read_text())
     return exact(read_text())
 
