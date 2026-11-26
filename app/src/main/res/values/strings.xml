@@ -243,7 +243,7 @@
     <!-- "delete_swipe" option to delete entire words by swiping. -->
     <string name="delete_swipe_words">Words</string>
     <!-- Preferences item and dialog title for backup and restore -->
-    <string name="backup_restore_title">Save a copy</string>
+    <string name="backup_restore_title">Save/Load Your Data</string>
     <string name="save_copy_summary">Words you type, shortcuts, the + menu, and settings. A file you choose on this phone. Nothing is uploaded.</string>
     <!-- Message for backup and restore dialog -->
     <string name="backup_restore_message">Saves the words you have typed, your personal dictionary, text shortcuts, the + menu, and every setting. Loading a copy replaces what is on this phone. Nothing is uploaded.</string>
