@@ -231,6 +231,7 @@ public final class InputLogic {
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
         }
         resetComposingState(true);
+        mConnection.dropCachedText();
         mInputLogicHandler.reset();
         mSpaceState = SpaceState.NONE;
     }
@@ -429,6 +430,15 @@ public final class InputLogic {
             // return whether we expect a user-initiated explicit cursor move (i.e. not as result of other input, but e.g. space swipe)
             // note that arrow keys are not considered, because for them isBelatedExpectedUpdate returns false
             return expectCursorMove;
+        }
+
+        // The app cleared the field (WhatsApp Send does setText("")). Do not resume
+        // suggestions: a delayed setComposingText would put the dictated words back.
+        if (newSelStart == 0 && newSelEnd == 0 && (oldSelStart != 0 || oldSelEnd != 0)) {
+            resetEntireInputState(0, 0, true);
+            mLatinIME.mHandler.cancelUpdateSuggestionStrip();
+            mRecapitalizeStatus.enable();
+            return true;
         }
 
         // if all text is gone, we treat it like onStartInput
@@ -975,24 +985,16 @@ public final class InputLogic {
         inputTransaction.setDidAffectContents();
         if (event.getCodePoint() == Constants.CODE_ENTER) {
             final EditorInfo editorInfo = getCurrentInputEditorInfo();
-            final int imeOptionsActionId = InputTypeUtils.getImeOptionsActionIdFromEditorInfo(editorInfo);
-            if (InputTypeUtils.IME_ACTION_CUSTOM_LABEL == imeOptionsActionId) {
-                // Either we have an actionLabel and we should performEditorAction with
-                // actionId regardless of its value.
-                performEditorAction(editorInfo.actionId);
-            } else if (EditorInfo.IME_ACTION_NONE != imeOptionsActionId) {
-                // We didn't have an actionLabel, but we had another action to execute.
-                // EditorInfo.IME_ACTION_NONE explicitly means no action. In contrast,
-                // EditorInfo.IME_ACTION_UNSPECIFIED is the default value for an action, so it
-                // means there should be an action and the app didn't bother to set a specific
-                // code for it - presumably it only handles one. It does not have to be treated
-                // in any specific way: anything that is not IME_ACTION_NONE should be sent to
-                // performEditorAction.
-                performEditorAction(imeOptionsActionId);
-            } else {
-                // No action label, and the action from imeOptions is NONE: this is a regular
-                // enter key that should input a carriage return.
+            final int action = editorInfo == null
+                    ? EnterKeyAction.NEWLINE
+                    : EnterKeyAction.actionId(editorInfo.imeOptions, editorInfo.actionId, editorInfo.actionLabel != null);
+            // Commit first. A composing span makes performEditorAction a no-op in chat apps,
+            // and the span is written back after the app clears the field.
+            commitComposingForAction();
+            if (action == EnterKeyAction.NEWLINE) {
                 handleNonSpecialCharacterEvent(event, inputTransaction, handler);
+            } else {
+                mConnection.performEditorAction(action);
             }
         } else {
             handleNonSpecialCharacterEvent(event, inputTransaction, handler);
@@ -1520,7 +1522,10 @@ public final class InputLogic {
             // Consider unlearning the word being deleted (if we have not done so already).
             unlearnWordBeingDeleted(inputTransaction.getSettingsValues());
         }
-        restartSuggestionsAfterDelete(inputTransaction);
+        // A suggestion pass on every repeat stalled the delete. Refresh occasionally.
+        if (!event.isKeyRepeat() || mDeleteCount % 6 == 0) {
+            restartSuggestionsAfterDelete(inputTransaction);
+        }
     }
 
     private void restartSuggestionsAfterDelete(InputTransaction inputTransaction) {
@@ -2177,7 +2182,18 @@ public final class InputLogic {
      * @param actionId the action to perform
      */
     private void performEditorAction(final int actionId) {
+        commitComposingForAction();
         mConnection.performEditorAction(actionId);
+    }
+
+    /** Finish any composing span and forget it, without putting the old word back. */
+    public void commitComposingForAction() {
+        if (mWordComposer.isComposingWord()) {
+            mConnection.finishComposingText();
+        }
+        resetComposingState(true);
+        mConnection.dropCachedText();
+        mInputLogicHandler.reset();
     }
 
     /**

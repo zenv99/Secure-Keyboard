@@ -141,6 +141,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
     private int mLastX;
     private int mLastY;
     private int mStartX;
+    private long mLastDeleteRepeatAt;
     private int mStartY;
     private long mStartTime;
     private boolean mInHorizontalSwipe = false;
@@ -1031,6 +1032,14 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
                 }
             }
         } else if (code == KeyCode.DELETE) {
+            // A little drift while holding backspace must keep the repeat going.
+            // Cancelling the timer on the first 10dp of movement froze the delete.
+            if (!mInHorizontalSwipe) {
+                final int travel = Math.abs(x - mStartX);
+                final int swipeAt = mKeyboard == null ? sPointerStep * 4
+                        : Math.max(sPointerStep * 4, mKeyboard.mMostCommonKeyWidth * 3 / 4);
+                if (travel < swipeAt) return;
+            }
             // Delete slider
             int steps = (x - mStartX) / (sPointerStep * sv.mDeleteSwipe); // half speed for word delete
             if (steps != 0) {
@@ -1404,6 +1413,13 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
             return;
         }
         mCurrentRepeatingKeyCode = code;
+        if (code == KeyCode.DELETE && repeatCount > 1) {
+            final long now = SystemClock.uptimeMillis();
+            if (mLastDeleteRepeatAt != 0L) {
+                Log.i("SecureKeyboard.Repeat", "n=" + repeatCount + " dt=" + (now - mLastDeleteRepeatAt));
+            }
+            mLastDeleteRepeatAt = now;
+        }
         if (mKeySwipeAllowed) {
             mKeySwipeAllowed = false;
             sInKeySwipe = false;

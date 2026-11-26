@@ -454,6 +454,8 @@
     <string name="prefs_emoji_skin_tone_neutral">Neutral</string>
     <!-- Title of the setting for customizing space bar text -->
     <string name="prefs_space_bar_text">Custom text on space bar</string>
+    <!-- Drawn on the space bar. The subtype name is not drawn: scaling it produced a stray glyph. -->
+    <string name="space_bar_label" translatable="false">space</string>
     <!-- Title of the setting for adding / removing custom font file -->
     <string name="custom_font">Set custom font from file</string>
     <!-- Title of the setting for adding / removing custom font file used only for emojis -->

@@ -8,6 +8,7 @@ import com.android.inputmethod.keyboard.ProximityInfo
 import helium314.keyboard.keyboard.Key
 import helium314.keyboard.keyboard.Key.KeyParams
 import helium314.keyboard.keyboard.Keyboard
+import helium314.keyboard.keyboard.KeyDetector
 import helium314.keyboard.keyboard.KeyboardElement
 import helium314.keyboard.keyboard.KeyboardId
 import helium314.keyboard.keyboard.KeyboardMode
@@ -628,13 +629,21 @@ f""", // no newline at the end
         val spaceToPeriod = period.x - (spaceKey.x + spaceKey.width)
         assertTrue(kotlin.math.abs(spaceToPeriod - gap) <= 2, "space-to-period $spaceToPeriod gap $gap")
         val density = latinIME.resources.displayMetrics.density
-        val oval = 35f * density
+        val oval = 52.5f * density
         val checkLeft = (enter.x + enter.width) - oval
         val faceGap = checkLeft - (period.x + period.width)
         assertTrue(kotlin.math.abs(period.width - oval) <= 2f, "period width ${period.width} oval $oval")
         assertTrue(kotlin.math.abs(period.height - enter.height) <= 2, "period height ${period.height} enter ${enter.height}")
         assertTrue(kotlin.math.abs(faceGap - gap) <= 2, "period-to-check $faceGap gap $gap")
         assertTrue(period.x + period.width < checkLeft, "period overlaps the check mark")
+        val enterCenterX = enter.x + enter.width / 2
+        val enterCenterY = enter.y + enter.height / 2
+        assertTrue(!period.hitBox.contains(enterCenterX, enterCenterY), "period hit box covers the check")
+        val detector = KeyDetector()
+        detector.setKeyboard(keyboard, 0f, 0f)
+        assertEquals(Constants.CODE_ENTER, detector.detectHitKey(enterCenterX, enterCenterY)?.code)
+        assertEquals(Constants.CODE_PERIOD, detector.detectHitKey(period.x + period.width / 2, period.y + period.height / 2)?.code)
+        assertTrue(spaceKey.width > enter.width, "space ${spaceKey.width} check ${enter.width}")
         val letter = keyboard.sortedKeys.firstOrNull { it.label == "q" || it.label == "a" }
         if (letter != null) assertTrue(spaceKey.width > letter.width, "space ${spaceKey.width} letter ${letter.width}")
         val delete = keyboard.sortedKeys.first { it.code == KeyCode.DELETE }

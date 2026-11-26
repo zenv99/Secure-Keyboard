@@ -7,6 +7,9 @@ on:
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
+      - 'assets/secure-keyboard-icon.svg'
+      - 'assets/secure-keyboard-banner.png'
+      - 'assets/secure-keyboard-banner.svg'
       - 'asr/**'
       - 'third_party/**'
       - '.gitmodules'
@@ -22,6 +25,9 @@ on:
     paths:
       - 'securekeyboard-project/**'
       - 'app/**'
+      - 'assets/secure-keyboard-icon.svg'
+      - 'assets/secure-keyboard-banner.png'
+      - 'assets/secure-keyboard-banner.svg'
       - 'asr/**'
       - 'third_party/**'
       - '.gitmodules'
@@ -50,6 +56,8 @@ jobs:
           cache: pip
           cache-dependency-path: securekeyboard-project/requirements-dev.txt
       - run: python -m pip install -r securekeyboard-project/requirements-dev.txt
+      - name: Launcher icon matches the approved artwork
+        run: python3 securekeyboard-project/ci/check_launcher_icon.py
       - run: PYTHONPATH=securekeyboard-project python -m unittest discover -s securekeyboard-project/tests -v
       - run: python securekeyboard-project/eval/autocorrect_eval.py securekeyboard-project/eval/sample_sentences.txt --seed 1
 
@@ -114,10 +122,10 @@ jobs:
             export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
             # Published v1.0.9 is versionCode 4484. Stay above it. The publish job runs only on main.
             # Stay above published v1.0.9 (4484) and the delivered 4695 test build.
-            if [ "$SK_VERSION_CODE" -le 4711 ]; then
-              export SK_VERSION_CODE=4712
+            if [ "$SK_VERSION_CODE" -le 4715 ]; then
+              export SK_VERSION_CODE=4716
             fi
-            export SK_VERSION_NAME="1.0.11"
+            export SK_VERSION_NAME="1.0.12"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -270,8 +278,11 @@ jobs:
           export SK_KEYSTORE_PASSWORD="$PW"
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
           # Published v1.0.9 is versionCode 4484. The next release must be higher.
-          if [ "$SK_VERSION_CODE" -le 4711 ]; then export SK_VERSION_CODE=4712; fi
-          export SK_VERSION_NAME="1.0.11"
+          if [ "$SK_VERSION_CODE" -le 4715 ]; then export SK_VERSION_CODE=4716; fi
+          export SK_VERSION_NAME="1.0.12"
+          # Test APK only: native x86_64 code so the x86_64 emulator does not translate arm64.
+          # Translated whisper crashed the :asr process, and the crash dialog ate the next taps.
+          export SK_TEST_ABIS=x86_64
           ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
           mkdir -p release-apks
           cp app/build/outputs/apk/release/*.apk release-apks/sk-autocorrect.apk
@@ -411,8 +422,11 @@ jobs:
           export SK_KEYSTORE_PASSWORD="$PW"
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
           # Published v1.0.9 is versionCode 4484. The next release must be higher.
-          if [ "$SK_VERSION_CODE" -le 4711 ]; then export SK_VERSION_CODE=4712; fi
-          export SK_VERSION_NAME="1.0.11"
+          if [ "$SK_VERSION_CODE" -le 4715 ]; then export SK_VERSION_CODE=4716; fi
+          export SK_VERSION_NAME="1.0.12"
+          # Test APK only: native x86_64 code so the x86_64 emulator does not translate arm64.
+          # Translated whisper crashed the :asr process, and the crash dialog ate the next taps.
+          export SK_TEST_ABIS=x86_64
           ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
           mkdir -p release-apks
           cp app/build/outputs/apk/release/*.apk release-apks/sk-gate2.apk
@@ -489,6 +503,8 @@ jobs:
         run: bash securekeyboard-project/ci/fetch_model.sh
       - name: Build signed updates and download v1.0.6 and v1.0.7
         env:
+          # Test APKs carry x86_64 too, so the emulator runs the speech engine natively.
+          SK_TEST_ABIS: x86_64,arm64-v8a
           SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
           SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
@@ -511,6 +527,8 @@ jobs:
         run: bash securekeyboard-project/ci/install_emulator_image.sh
       - name: Keyboard smoke tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SK_TEST_ABIS: x86_64,arm64-v8a
         with:
           api-level: 34
           arch: x86_64
@@ -647,8 +665,8 @@ jobs:
           export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
           export SK_KEYSTORE_PASSWORD="$PW"
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
-          if [ "$SK_VERSION_CODE" -le 4711 ]; then export SK_VERSION_CODE=4712; fi
-          export SK_VERSION_NAME="1.0.11"
+          if [ "$SK_VERSION_CODE" -le 4715 ]; then export SK_VERSION_CODE=4716; fi
+          export SK_VERSION_NAME="1.0.12"
           # Test APK only. Whisper runs as x86_64 so the emulator is not translating arm64.
           # The artifact uploaded for install stays arm64-v8a (this env var is not set there).
           export SK_TEST_ABIS=x86_64
@@ -1097,7 +1115,7 @@ jobs:
             exit 0
           fi
           # v1.0.6 is a full release. Older tags stay as they are and are never replaced.
-          if [ "$TAG" = "v1.0.11" ] || [ "$TAG" = "v1.0.10" ]; then
+          if [ "$TAG" = "v1.0.12" ] || [ "$TAG" = "v1.0.11" ] || [ "$TAG" = "v1.0.10" ]; then
             gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
               --latest --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
           elif [ "$TAG" = "v1.0.9" ] || [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then
