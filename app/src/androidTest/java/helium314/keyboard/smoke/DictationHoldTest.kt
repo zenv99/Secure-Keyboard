@@ -70,7 +70,8 @@ class DictationHoldTest {
         assertEquals(windows, LatinIME.hideWindowsForTest)
         val afterTap = actions().size
 
-        val again = waitForVoiceKey("Send")
+        // WhatsApp clears the field on send, so the big key is the mic again.
+        val again = waitForVoiceKey("Voice input")
         pointer(MotionEvent.ACTION_DOWN, again.visibleCenter.x, again.visibleCenter.y)
         Thread.sleep(DictationHoldMillis.HOLD)
         pointer(MotionEvent.ACTION_UP, again.visibleCenter.x, again.visibleCenter.y)

@@ -108,7 +108,7 @@ class GestureFieldTest {
         val fresh = mutableListOf<String>()
         instrumentation.runOnMainSync { fresh.addAll(ime.toolbarLabelsForTest()) }
         val expected = listOf(
-            "Photos and Video", "Camera", "Location", "Contact", "Document",
+            "Photos and Video", "Camera", "Contact", "Document", "Autofill",
             "Emoji", "Clipboard", "Text shortcuts", "Settings",
         )
         for (label in expected) {

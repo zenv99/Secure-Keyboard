@@ -432,11 +432,15 @@ public final class InputLogic {
             return expectCursorMove;
         }
 
-        // The app cleared the field (WhatsApp Send does setText("")). Do not resume
-        // suggestions: a delayed setComposingText would put the dictated words back.
+        // The app cleared the field (WhatsApp Send does setText("")). Do not
+        // finishComposingText here: that commits the old word back into the empty field.
         if (newSelStart == 0 && newSelEnd == 0 && (oldSelStart != 0 || oldSelEnd != 0)) {
-            resetEntireInputState(0, 0, true);
+            resetComposingState(true);
+            mConnection.dropCachedText();
+            mInputLogicHandler.reset();
             mLatinIME.mHandler.cancelUpdateSuggestionStrip();
+            mLatinIME.mHandler.cancelResumeSuggestions();
+            mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
             mRecapitalizeStatus.enable();
             return true;
         }
@@ -1522,8 +1526,8 @@ public final class InputLogic {
             // Consider unlearning the word being deleted (if we have not done so already).
             unlearnWordBeingDeleted(inputTransaction.getSettingsValues());
         }
-        // A suggestion pass on every repeat stalled the delete. Refresh occasionally.
-        if (!event.isKeyRepeat() || mDeleteCount % 6 == 0) {
+        // A suggestion pass during repeat stalled the delete for 200ms or more.
+        if (!event.isKeyRepeat()) {
             restartSuggestionsAfterDelete(inputTransaction);
         }
     }

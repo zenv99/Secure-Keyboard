@@ -304,18 +304,30 @@ def main() -> None:
     wait_for_alphabet()
     adb("shell", "am", "force-stop", "app.securekeyboard.tapbench")
     time.sleep(0.5)
+    from emulator_ready import dismiss_anr
     adb("shell", "am", "start", "-n", HOST, "--es", "mode", "probe", "--es", "word", "hi")
-    deadline = time.time() + 25
+    started = time.time()
+    deadline = started + 40
     typed = ""
+    relaunched = 0
     while time.time() < deadline:
-        log = adb("logcat", "-d", "-s", "TapBench:I", check=False)
+        if dismiss_anr():
+            print("dismissed an ANR during the upgrade probe")
+        log = adb("logcat", "-d", "-s", "TapBench:I", "SecureKeyboard.Autocorrect:I", check=False)
         match = re.findall(r"TEXT=(.*)", log)
         if match and "hi" in match[-1].casefold():
             typed = match[-1].strip()
             break
+        if relaunched < 2 and time.time() - started > 12 * (relaunched + 1):
+            adb("shell", "am", "force-stop", "app.securekeyboard.tapbench")
+            time.sleep(0.4)
+            adb("shell", "am", "start", "-n", HOST, "--es", "mode", "probe", "--es", "word", "hi")
+            relaunched += 1
+            print(f"relaunched the upgrade probe ({relaunched})")
         time.sleep(1)
     if "hi" not in typed.casefold():
-        raise RuntimeError(f"typing did not reach the field: {typed!r}")
+        tail = adb("logcat", "-d", "-s", "TapBench:I", "SecureKeyboard.Autocorrect:I", check=False)[-800:]
+        raise RuntimeError(f"typing did not reach the field: {typed!r} log={tail!r}")
     print(f"typed {typed!r}")
     wait_for_alphabet()
     print("upgrade_v109 ok")

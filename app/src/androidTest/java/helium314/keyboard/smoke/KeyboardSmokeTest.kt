@@ -113,7 +113,7 @@ class KeyboardSmokeTest {
     @Test fun checkKeySendsInASendFieldAndDoesNotInsertAPeriod() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_X_DM)
         waitForVoiceKey("Voice input")
-        tapKey("Return")
+        tapKey("Send")
         val actions = KeyboardTestActivity.instance!!.editorActions.toList()
         assertTrue("send action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
         assertTrue("period key must not be what the check tap did: '${text()}'", !text().endsWith("."))
@@ -122,7 +122,7 @@ class KeyboardSmokeTest {
     @Test fun checkKeyFiresDone() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_DONE)
         waitForVoiceKey("Voice input")
-        tapKey("Return")
+        tapKey("Done")
         val actions = KeyboardTestActivity.instance!!.editorActions.toList()
         assertTrue("done action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_DONE))
     }
@@ -240,7 +240,8 @@ class KeyboardSmokeTest {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
         waitForVoiceKey("Voice input")
         setText("dictated sentence stays if composing is stale")
-        tapKey("wa-send")
+        val send = waitFor("wa-send")
+        send.click()
         Thread.sleep(700)
         assertTrue("ghost text came back: '${text()}'", text().isEmpty())
     }
