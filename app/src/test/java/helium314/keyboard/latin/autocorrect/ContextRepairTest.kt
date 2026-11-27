@@ -56,8 +56,10 @@ class ContextRepairTest {
             "the cat" to 120, "cat sat" to 60, "the car" to 140, "car sat" to 10,
         )
         val score = ContextCorrection.NgramScore { l, r -> pairs["$l $r"] ?: 0 }
-        // "toy" is one key from "you" (t next to y).
-        assertEquals("you", ContextCorrection.lookBack("as", "toy", "doing", emptyList(), score))
+        // "toy" is two slips from "you"; "you" was one of the suggestions when "toy" was typed.
+        assertEquals("you", ContextCorrection.lookBack("as", "toy", "doing", listOf("toy", "you", "top"), score))
+        // One slip away needs no suggestion: "tou" is t for y, next to each other.
+        assertEquals("you", ContextCorrection.lookBack("as", "tou", "doing", emptyList(), score))
         // "pick" is two slips from "optic", but it was a suggestion when "optic" was typed.
         assertEquals("pick", ContextCorrection.lookBack("you", "optic", "up", listOf("optic", "pick", "topic"), score))
         assertNull(ContextCorrection.lookBack("you", "optic", "up", emptyList(), score))
