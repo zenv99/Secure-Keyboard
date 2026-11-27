@@ -567,10 +567,17 @@ f""", // no newline at the end
         val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
         val space = keyboard.sortedKeys.first { it.code == Constants.CODE_SPACE }
         val period = keyboard.sortedKeys.first { it.code == Constants.CODE_PERIOD }
-        val lowestFace = keyboard.sortedKeys.maxOf { it.y + it.height }
+        // The space bar fills the band under the bottom row (Zen, Nov 27), so the pad is measured
+        // on the other keys, and the space bar must reach to within its 3dp margin of the bottom.
+        val lowestFace = keyboard.sortedKeys.filter { it.code != Constants.CODE_SPACE && !it.isSpacer }
+            .maxOf { it.y + it.height }
         val pad = keyboard.mOccupiedHeight - lowestFace
         assertTrue(pad > keyboard.mOccupiedHeight * 0.03, "pad $pad of ${keyboard.mOccupiedHeight}")
         assertTrue(pad < keyboard.mOccupiedHeight * 0.06, "pad $pad of ${keyboard.mOccupiedHeight}")
+        val margin = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, 3f,
+            latinIME.resources.displayMetrics)
+        val spaceGap = keyboard.mOccupiedHeight - (space.y + space.height)
+        assertTrue(spaceGap >= 0 && spaceGap <= margin + 2, "space bar ends $spaceGap px above the bottom, margin $margin")
         for (ch in 'a'..'z') {
             val key = keyboard.sortedKeys.first { it.label == ch.toString() }
             val cx = key.x + key.width / 2
