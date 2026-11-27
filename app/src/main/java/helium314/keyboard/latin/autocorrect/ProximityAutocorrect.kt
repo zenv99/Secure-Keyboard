@@ -744,6 +744,8 @@ object ProximityAutocorrect {
     ): Boolean {
         val typedApostrophe = typed.any { it == '\'' || it == '’' }
         if (!typedApostrophe && split.any { it == '\'' || it == '’' }) return false
+        // "much" must not come out "um u": a guessed half is never slang or a lone letter.
+        if (split.split(' ').any { part -> SlangWords.isSlang(part) || (part.length == 1 && part != "a" && part != "I") }) return false
         val single = correct(typed, words, distance) ?: return true
         if (single.any { it == ' ' }) return true
         val singleLetters = AutocorrectPolicy.lettersOf(single)
