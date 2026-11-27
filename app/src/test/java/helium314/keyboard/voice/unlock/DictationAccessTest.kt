@@ -77,6 +77,13 @@ class DictationAccessTest {
         assertTrue(DictationAccess.mayStartDictation(context, t0 + 400, payments = true))
     }
 
+    @Test fun thisTestBuildIsTheGithubBuildWithPaymentsOff() {
+        // Unit tests build the default (GitHub) variant with no key: Play rules do not apply,
+        // and with no key built in, dictation stays free.
+        assertFalse(DictationAccess.isPlayBuild())
+        assertEquals(DictationAccess.State.Free, DictationAccess.current(context))
+    }
+
     @Test fun validKeyUnlocks() {
         assertTrue(UnlockKey.isValid(testPublicKey, goodKey))
         assertTrue(UnlockKey.isValid(testPublicKey, "  " + goodKey.substring(0, 30) + "\n" + goodKey.substring(30) + " "))

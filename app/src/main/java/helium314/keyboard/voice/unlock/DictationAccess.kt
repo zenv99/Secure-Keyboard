@@ -40,7 +40,8 @@ object UnlockKey {
  * happens in the browser, and the key is checked here with [UnlockKey].
  *
  * Payments are off until a public key is built in (gradle property skUnlockPublicKey). Off,
- * dictation stays free, exactly as before.
+ * dictation stays free, exactly as before. The Google Play build (-PskStore=play) is sold as a
+ * paid app, so payments are always off there: no trial, no pay screen, no checkout links.
  */
 object DictationAccess {
     const val FILE = "sk_dictation_access"
@@ -68,7 +69,10 @@ object DictationAccess {
         return State.Trial(usesLeft, daysLeft)
     }
 
-    fun publicKey(): ByteArray? = BuildConfig.SK_UNLOCK_PUBLIC_KEY.takeIf { it.isNotBlank() }?.let { UnlockKey.decode(it) }
+    /** The Google Play build is a paid app: Play took the $2.99, so there is nothing to unlock. */
+    fun isPlayBuild(): Boolean = BuildConfig.SK_PLAY_BUILD
+
+    fun publicKey(): ByteArray? = if (isPlayBuild()) null else BuildConfig.SK_UNLOCK_PUBLIC_KEY.takeIf { it.isNotBlank() }?.let { UnlockKey.decode(it) }
 
     fun paymentsOn(): Boolean = publicKey()?.size == 32
 

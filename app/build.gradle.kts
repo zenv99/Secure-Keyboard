@@ -37,8 +37,16 @@ android {
         // $2.99 dictation unlock. All three are public values, never a secret: the public key
         // that checks unlock keys, and the two checkout pages opened in the browser. Empty keeps
         // payments off and dictation free. The private signing key is never in the repo or CI.
+        // Two builds from one source (Zen, Nov 27):
+        //  - GitHub/Obtainium (default): free trial, card and crypto checkout links, offline key.
+        //  - Google Play (-PskStore=play): sold as a $2.99 paid app by Play itself, so dictation is
+        //    simply on. No trial, no links, no key screen, no billing library, so still no
+        //    INTERNET permission. Play's payments policy forbids other checkouts in a Play app.
+        val playBuild = ((project.findProperty("skStore") as String?) ?: System.getenv("SK_STORE") ?: "") == "play"
+        buildConfigField("boolean", "SK_PLAY_BUILD", playBuild.toString())
         fun publicValue(property: String, env: String): String =
-            ((project.findProperty(property) as String?) ?: System.getenv(env) ?: "")
+            if (playBuild) "" // never any checkout link or unlock key in the Play build
+            else ((project.findProperty(property) as String?) ?: System.getenv(env) ?: "")
                 .filter { it.isLetterOrDigit() || it in ":/._-?=&%+~#" }
         buildConfigField("String", "SK_UNLOCK_PUBLIC_KEY", "\"${publicValue("skUnlockPublicKey", "SK_UNLOCK_PUBLIC_KEY")}\"")
         buildConfigField("String", "SK_STRIPE_LINK", "\"${publicValue("skStripeLink", "SK_STRIPE_LINK")}\"")

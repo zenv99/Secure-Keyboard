@@ -26,6 +26,7 @@ import helium314.keyboard.latin.R
 class UnlockActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (DictationAccess.isPlayBuild()) { finish(); return } // paid on Play, nothing to sell here
         val pad = dp(20)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -74,7 +75,7 @@ class UnlockActivity : Activity() {
     }
 
     private fun addLink(column: LinearLayout, label: Int, url: String) {
-        if (!url.startsWith("https://")) return // not set up in this build
+        if (!url.startsWith("https://") || DictationAccess.isPlayBuild()) return // not set up in this build
         column.addView(Button(this).apply {
             setText(label)
             gravity = Gravity.CENTER
