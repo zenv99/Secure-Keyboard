@@ -312,6 +312,56 @@ class SendButtonTest {
         assertEquals(hides, LatinIME.hideRequestsForTest)
     }
 
+    /**
+     * Zen (Nov 27): "ensure correctness across all apps". One row per kind of text box apps
+     * report to a keyboard. Each row says what the big key must be after typing, and what a tap
+     * on it must do. "send" reaches the app (an editor action or an Enter key). "mic" changes
+     * nothing in the box. Every row is a real third-party package, so the per-app rules apply.
+     */
+    @Test fun everyKindOfAppTextBoxGetsTheRightBigKey() {
+        val text = InputType.TYPE_CLASS_TEXT
+        val multi = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val chat = chatInput()
+        data class Row(val name: String, val pkg: String, val options: Int, val type: Int, val send: Boolean)
+        val rows = listOf(
+            Row("chat that declares Send", "org.example.chat", whatsAppOptions(), chat, true),
+            Row("one-line box that declares Send", "org.example.sms", EditorInfo.IME_ACTION_SEND, text, true),
+            Row("declares Done", "org.example.mail", EditorInfo.IME_ACTION_DONE, multi, true),
+            Row("search box", "org.example.shop", EditorInfo.IME_ACTION_SEARCH, text, true),
+            Row("address bar", "org.example.browser", EditorInfo.IME_ACTION_GO,
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, true),
+            Row("one-line box, no action", "org.example.form", EditorInfo.IME_ACTION_UNSPECIFIED, text, true),
+            Row("chat, no action", "com.shopee.ph", EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION, chat, false),
+            Row("compose, unspecified, no-enter flag", "com.twitter.android",
+                EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION, chat, false),
+            Row("multiline, unspecified", "com.anthropic.claude", EditorInfo.IME_ACTION_UNSPECIFIED, multi, false),
+            Row("multiline, none", "org.example.notes", EditorInfo.IME_ACTION_NONE, multi, false),
+            Row("mail body", "com.google.android.gm", EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION,
+                multi or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, false),
+        )
+        val wrong = ArrayList<String>()
+        for (row in rows) {
+            ShadowInputMethodService.reset()
+            ShadowInputMethodService.currentPackageName = row.pkg
+            startField(row.options, row.type)
+            type("hello")
+            ShadowLooper.idleMainLooper()
+            val face = LatinIME.voiceKeyIsSendForTest
+            latinIME.onSendKey()
+            ShadowLooper.idleMainLooper()
+            val reached = ShadowInputMethodService.editorActionCount > 0 || ShadowInputMethodService.enterPresses > 0
+            if (row.send) {
+                if (!face) wrong.add("${row.name}: showed the mic, want Send")
+                if (!reached) wrong.add("${row.name}: Send tap reached nothing")
+            } else {
+                if (face) wrong.add("${row.name}: showed Send, want the mic")
+                if (reached) wrong.add("${row.name}: tap sent an action or Enter")
+                if (ShadowInputMethodService.text != "hello") wrong.add("${row.name}: text became '${ShadowInputMethodService.text}'")
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
     private fun startField(imeOptions: Int, inputType: Int, initialSel: Int = 0) {
         ShadowInputMethodService.currentInputType = inputType
         ShadowInputMethodService.currentImeOptions = imeOptions
