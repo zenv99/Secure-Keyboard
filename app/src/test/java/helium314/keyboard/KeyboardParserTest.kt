@@ -561,6 +561,55 @@ f""", // no newline at the end
         }
     }
 
+    /**
+     * Zen (Nov 27): left-thumb taps on the bottom part of the keyboard typed a period. A thumb
+     * lands below and to the right of where it aims. 200 such noisy taps aimed at z-m and the
+     * left and middle of the space bar must never give a period; the period's own centre must.
+     * The printed table shows where each aim went, to compare builds.
+     */
+    @Test fun leftThumbTapsNeverTypeAPeriod() {
+        val editorInfo = EditorInfo()
+        editorInfo.inputType = InputType.TYPE_CLASS_TEXT
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
+        val detector = KeyDetector()
+        detector.setKeyboard(keyboard, 0f, 0f)
+        val space = keyboard.sortedKeys.first { it.code == Constants.CODE_SPACE }
+        val period = keyboard.sortedKeys.first { it.code == Constants.CODE_PERIOD }
+        val w = keyboard.mMostCommonKeyWidth
+        val h = keyboard.mMostCommonKeyHeight
+        val aims = "zxcvbnm".map { ch ->
+            val k = keyboard.sortedKeys.first { it.code == ch.code }
+            ch.toString() to Pair(k.x + k.width / 2, k.y + k.height / 2)
+        } + listOf(
+            "space-left" to Pair(space.x + space.width / 5, space.y + space.height / 2),
+            "space-mid" to Pair(space.x + space.width / 2, space.y + space.height / 2),
+        )
+        val random = java.util.Random(27)
+        val results = LinkedHashMap<String, MutableMap<String, Int>>()
+        var periods = 0
+        repeat(200) { i ->
+            val (name, aim) = aims[i % aims.size]
+            // Down and right of the aim, as a thumb lands, with scatter.
+            val dx = (w * (0.12 + 0.18 * random.nextGaussian().coerceIn(-1.5, 1.5))).toInt()
+            val dy = (h * (0.15 + 0.15 * random.nextGaussian().coerceIn(-1.5, 1.5))).toInt()
+            val hit = detector.detectHitKey(aim.first + dx, aim.second + dy)
+            val label = when (hit?.code) {
+                null -> "none"
+                Constants.CODE_SPACE -> "space"
+                Constants.CODE_PERIOD -> "PERIOD"
+                else -> hit.label ?: hit.code.toString()
+            }
+            if (hit?.code == Constants.CODE_PERIOD) periods++
+            results.getOrPut(name) { LinkedHashMap() }.merge(label, 1, Int::plus)
+        }
+        println("THUMB_TAPS " + results + " period=" + period.x + ".." + (period.x + period.width) +
+            " space=" + space.x + ".." + (space.x + space.width))
+        assertEquals(0, periods, "taps aimed at letters or space typed a period: $results")
+        assertEquals(Constants.CODE_PERIOD,
+            detector.detectHitKey(period.x + period.width / 2, period.y + period.height / 2)?.code)
+    }
+
     @Test fun letterTapsAreNotSwallowedByTheBottomRow() {
         val editorInfo = EditorInfo()
         val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
