@@ -2751,9 +2751,19 @@ public final class InputLogic {
                 final String repaired = helium314.keyboard.latin.autocorrect.ContextCorrection.repairRealWord(
                         stringToCommit, previousWord,
                         (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
-                if (repaired != null) {
+                String chosen = repaired;
+                if (chosen == null) {
+                    final java.util.ArrayList<String> candidates = new java.util.ArrayList<>();
+                    final int n = Math.min(5, mSuggestedWords.getSize());
+                    for (int i = 0; i < n; i++) candidates.add(mSuggestedWords.getInfo(i).getWord());
+                    chosen = helium314.keyboard.latin.autocorrect.ContextCorrection.rerankBySentence(
+                            stringToCommit, previousWord, candidates,
+                            (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
+                }
+                final String repairedWord = chosen;
+                if (repairedWord != null) {
                     contextRepaired = true;
-                    stringToCommit = capsMatchingTypedWord(typedWord, repaired);
+                    stringToCommit = capsMatchingTypedWord(typedWord, repairedWord);
                     autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
                             SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
                             SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
