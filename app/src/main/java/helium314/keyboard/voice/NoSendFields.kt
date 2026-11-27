@@ -7,19 +7,19 @@ import android.view.inputmethod.EditorInfo
 import androidx.core.content.edit
 
 /**
- * Multiline boxes that declare no action and where only the app's own button sends.
- * There the big key stays the mic, because no keyboard can press that button.
+ * Where the big key must stay the mic, because no keyboard can press the app's own Send button.
  *
- * Zen (Nov 27): on Shopee the Send face did nothing, and on X compose the text jumped while the
- * keyboard tried Enter and undid the new line. Those apps are known. Any other app whose box
- * ignores a Send tap is learned after one try. A box that does send (one that clears on Enter)
- * is never blocked. Only the package and the field type are stored, never any text.
+ * Every multiline box that declares no action, in every app: Enter there is a new line, and only
+ * the app's button sends (Shopee, X compose, Gmail, the Claude app, and so on). Zen (Nov 27):
+ * "make sure this fixes all apps". Boxes that declare Send (WhatsApp, Telegram, Signal, Messages,
+ * X DMs) keep Send. Any other box where a Send tap left the text untouched is learned after one
+ * try, by package and field type only, never text.
  */
 object NoSendFields {
     const val PREF = "no_send_fields"
     private const val ROUTE = "no-action-multiline"
 
-    /** Compose and reply on X, Shopee chat on every Shopee app, the Gmail body, the Claude app. */
+    /** Apps checked by hand. Kept so a later change to the rule below cannot bring Send back there. */
     private val KNOWN = listOf("com.twitter.android", "com.shopee.", "com.google.android.gm", "com.anthropic.claude")
 
     fun key(pkg: String, imeOptions: Int, inputType: Int): String {
@@ -33,15 +33,18 @@ object NoSendFields {
 
     /** True when the big key must stay the mic in this box. */
     fun blocked(prefs: SharedPreferences?, pkg: String?, route: String, imeOptions: Int, inputType: Int): Boolean {
-        if (route != ROUTE || pkg.isNullOrEmpty()) return false
-        if (isKnown(pkg)) return true
+        if (pkg.isNullOrEmpty() || route in NEVER_BLOCKED) return false
+        if (route == ROUTE) return true
         val learned = prefs?.getStringSet(PREF, null) ?: return false
         return key(pkg, imeOptions, inputType) in learned
     }
 
+    /** A declared Send, Search or Go always works through the app, so it is never learned away. */
+    private val NEVER_BLOCKED = setOf("declared-send", "search", "go", "password")
+
     /** A Send tap left the text exactly as it was. Remember the box so the mic stays. */
     fun recordIgnored(prefs: SharedPreferences, pkg: String?, route: String, imeOptions: Int, inputType: Int) {
-        if (route != ROUTE || pkg.isNullOrEmpty()) return
+        if (pkg.isNullOrEmpty() || route in NEVER_BLOCKED || route == ROUTE) return
         val now = HashSet(prefs.getStringSet(PREF, emptySet()) ?: emptySet())
         if (now.size >= 200) return
         if (now.add(key(pkg, imeOptions, inputType))) prefs.edit { putStringSet(PREF, now) }
