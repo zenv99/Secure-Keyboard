@@ -19,8 +19,8 @@ object NoSendFields {
     const val PREF = "no_send_fields"
     private const val ROUTE = "no-action-multiline"
 
-    /** Compose and reply on X, Shopee chat on every Shopee app, the Gmail body. */
-    private val KNOWN = listOf("com.twitter.android", "com.shopee.", "com.google.android.gm")
+    /** Compose and reply on X, Shopee chat on every Shopee app, the Gmail body, the Claude app. */
+    private val KNOWN = listOf("com.twitter.android", "com.shopee.", "com.google.android.gm", "com.anthropic.claude")
 
     fun key(pkg: String, imeOptions: Int, inputType: Int): String {
         val action = imeOptions and EditorInfo.IME_MASK_ACTION
