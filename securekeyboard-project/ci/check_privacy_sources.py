@@ -124,6 +124,21 @@ for path in manifests:
             if required_permission and element.get(ANDROID + "permission") != required_permission:
                 fail(f"exported {tag} {name} must require {required_permission}")
 
+# The keyboard's own code must open no network connection. The Google Play build links the Play
+# Billing library, which brings INTERNET for itself; this keeps the app and voice sources clean.
+import re
+NETWORK_APIS = re.compile(
+    r"java\.net\.(URL|Socket|ServerSocket|DatagramSocket|HttpURLConnection|InetSocketAddress)\b"
+    r"|javax\.net\.|\bHttpsURLConnection\b|\bHttpURLConnection\b|\bokhttp3?\b|\bretrofit2?\b"
+    r"|\bandroid\.net\.http\b|\bopenConnection\s*\(|\bnew\s+(URL|Socket|DatagramSocket)\s*\("
+)
+for source_root in (ROOT / "app/src/main", ROOT / "asr/src/main"):
+    for path in sorted(list(source_root.rglob("*.kt")) + list(source_root.rglob("*.java"))):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        match = NETWORK_APIS.search(text)
+        if match:
+            fail(f"network API {match.group(0)} used in {path.relative_to(ROOT)}")
+
 secret_suffixes = {".jks", ".keystore", ".p12", ".key"}
 for path in ROOT.rglob("*"):
     if "third_party" in path.parts or "build" in path.parts or ".git" in path.parts:
@@ -133,3 +148,4 @@ for path in ROOT.rglob("*"):
 
 print("PASS: source manifest declares no INTERNET permission and disables backup/device transfer")
 print("PASS: permissions and exported components match the allowlist; no keystore is committed")
+print("PASS: app and voice sources use no network API")

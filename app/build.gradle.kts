@@ -19,7 +19,8 @@ android {
     defaultConfig {
         applicationId = "app.securekeyboard.keyboard"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        minSdk = 21
+        // Google Play build: Play Billing Library 9 requires Android 6 (API 23) or newer.
+        minSdk = 23
         targetSdk = 37
         versionCode = (System.getenv("SK_VERSION_CODE")?.toIntOrNull() ?: 4300)
         versionName = System.getenv("SK_VERSION_NAME") ?: "1.0"
@@ -198,6 +199,8 @@ android {
 
 dependencies {
     implementation(project(":asr")) // on-device push-to-talk speech recognition
+    // Google Play build: the one-time dictation unlock is sold only through Google Play Billing.
+    implementation("com.android.billingclient:billing:9.1.0")
 
     // androidx
     implementation("androidx.core:core-ktx:1.17.0") // 1.18.0 requires minSdk 23

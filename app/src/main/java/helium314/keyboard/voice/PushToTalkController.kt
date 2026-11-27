@@ -131,6 +131,18 @@ class PushToTalkController @JvmOverloads constructor(
             return false
         }
         if (held) return true // repeated down events must not start a second session
+        // Dictation unlock (Google Play): after the free trial the big key opens the purchase screen.
+        val firstUse = helium314.keyboard.voice.unlock.DictationAccess.isFirstUse(context)
+        if (!helium314.keyboard.voice.unlock.DictationAccess.tryStartDictation(context)) {
+            DictationLog.add(context, "trial over, purchase screen")
+            context.startActivity(
+                Intent(context, helium314.keyboard.voice.unlock.UnlockActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return false
+        }
+        // First dictation after install: ask Google Play quietly for an earlier purchase (reinstall).
+        if (firstUse) helium314.keyboard.voice.unlock.PlayBilling.restoreQuietly(context)
         // A previous hold that never delivered its last message must not block this one.
         rebinds = 0
         awaiting = false

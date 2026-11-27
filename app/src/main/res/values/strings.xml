@@ -1069,4 +1069,17 @@ New dictionary:
     <string name="wipe_learned_message">This permanently deletes every word, correction and habit the keyboard learned from your typing. It cannot be undone. Your backups and settings are not touched.</string>
     <string name="wipe_learned_button">Wipe</string>
     <string name="wipe_learned_done">Everything learned has been wiped.</string>
+    <!-- Dictation unlock, Google Play build. The price comes from Google Play, never from here. -->
+    <string name="unlock_title" translatable="false">Unlock dictation</string>
+    <string name="unlock_trial_left" translatable="false">Free trial: %1$d dictations or %2$d days left, whichever ends first.</string>
+    <string name="unlock_trial_over" translatable="false">Your free trial of dictation has ended. Typing stays free.</string>
+    <string name="unlock_pitch" translatable="false">One purchase in Google Play unlocks dictation on this account for good. Dictation still runs only on your phone.</string>
+    <string name="unlock_buy_loading" translatable="false">Loading Google Play…</string>
+    <string name="unlock_buy" translatable="false">Unlock for %1$s</string>
+    <string name="unlock_restore" translatable="false">Restore purchase</string>
+    <string name="unlock_checking" translatable="false">Checking Google Play for an earlier purchase…</string>
+    <string name="unlock_done" translatable="false">Dictation is unlocked. Thank you!</string>
+    <string name="unlock_restored" translatable="false">Your purchase was restored. Dictation is unlocked.</string>
+    <string name="unlock_pending" translatable="false">Your payment is pending in Google Play. Dictation unlocks as soon as it completes.</string>
+    <string name="unlock_cancelled" translatable="false">Purchase cancelled. Nothing was charged.</string>
 </resources>
