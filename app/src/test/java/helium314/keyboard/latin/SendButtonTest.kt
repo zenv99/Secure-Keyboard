@@ -50,6 +50,18 @@ class SendButtonTest {
         assertEquals(hides, LatinIME.hideRequestsForTest)
     }
 
+    @Test fun anEmojiAloneShowsSendAndSends() {
+        // Zen (Nov 28): Send failed with only an emoji in the box (Keyline). An emoji is text.
+        ShadowInputMethodService.currentPackageName = "app.keyline.chat"
+        startField(whatsAppOptions(), chatInput())
+        latinIME.onTextInput("\uD83D\uDE00")
+        ShadowLooper.idleMainLooper()
+        assertEquals("\uD83D\uDE00", ShadowInputMethodService.text)
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onSendKey()
+        assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
+    }
+
     @Test fun declaredSendThatLeavesTheTextTriesEnterAndDropsANewline() {
         // Flutter returns true and ignores Send. The enter key is still tried. If that
         // key only inserts a newline, the newline is removed and the keyboard stays up.
