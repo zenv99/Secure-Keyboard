@@ -2746,7 +2746,7 @@ public final class InputLogic {
             // A real word that does not fit after the previous one, when a word one slip away
             // does: "the was" -> "the way", "are yo" -> "are you" (Zen, Nov 27).
             // A word the user put back with backspace is theirs and is never repaired.
-            if (endorsed == null && previousWord != null && stringToCommit.indexOf(' ') < 0
+            if (endorsed == null && !learnedChoice && previousWord != null && stringToCommit.indexOf(' ') < 0
                     && !helium314.keyboard.latin.autocorrect.AcceptedTypedWords.remembers(typedWord)) {
                 final String repaired = helium314.keyboard.latin.autocorrect.ContextCorrection.repairRealWord(
                         stringToCommit, previousWord,
