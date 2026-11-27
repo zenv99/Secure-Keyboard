@@ -108,6 +108,48 @@ object ContextCorrection {
 
     private const val STRONG_RERANK = 120
 
+    /**
+     * Look back, the way iPhone does: once the next word is typed, a word that fits neither
+     * neighbour is replaced by one that fits both. "as toy doing" -> "as you doing",
+     * "you optic up" -> "you pick up" (Zen, Nov 27). [candidates] are the suggestions that were
+     * shown for [word] when it was typed. Only a one-slip neighbour or one of those suggestions
+     * can replace it, and only when both pairs around it are clearly better.
+     */
+    @JvmStatic
+    fun lookBack(before: String?, word: String, next: String, candidates: List<String>, ngram: NgramScore): String? {
+        val key = surface(word)
+        val after = surface(next)
+        if (key.isEmpty() || key.length > 12 || key.any { it !in 'a'..'z' && it != '\'' }) return null
+        if (after.isEmpty() || after.any { it !in 'a'..'z' && it != '\'' }) return null
+        val left = before?.let { surface(it) }.orEmpty().takeIf { s -> s.all { it in 'a'..'z' || it == '\'' } }.orEmpty()
+        if (ngram.score(key, after) >= STRONG) return null // it fits the next word
+        fun around(candidate: String) = (if (left.isEmpty()) 0 else ngram.score(left, candidate)) + ngram.score(candidate, after)
+        val kept = around(key)
+        val options = LinkedHashSet<String>()
+        if (key.none { it == '\'' }) for ((candidate, far) in slips(key)) if (!far) options.add(candidate)
+        for ((rank, raw) in candidates.withIndex()) {
+            if (rank >= 5) break
+            val c = surface(raw)
+            if (c.isNotEmpty() && c != key && c.none { it == ' ' }) options.add(c)
+        }
+        var best: String? = null
+        var bestScore = 0
+        for (candidate in options) {
+            val score = around(candidate)
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        if (best == null) return null
+        if (SlangWords.isSlang(key) && best != "you") return null
+        if (ngram.score(best, after) < STRONG || bestScore < LOOK_BACK_PAIR) return null
+        if (bestScore < kept + 100 || bestScore < kept * 2) return null
+        return best
+    }
+
+    private const val LOOK_BACK_PAIR = 200
+
     /** A bigram this strong is a common pair ("are you", "the way"). */
     private const val STRONG = 100
     private const val STRONG_FAR = 140

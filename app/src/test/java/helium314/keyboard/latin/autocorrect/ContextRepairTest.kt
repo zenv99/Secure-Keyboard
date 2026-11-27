@@ -48,4 +48,20 @@ class ContextRepairTest {
         assertNull(ContextCorrection.rerankBySentence("net", "to", listOf("net", "a", "b", "c", "d", "meet"), score))
         assertNull(ContextCorrection.rerankBySentence("what", "you", listOf("what", "whit"), score))
     }
+
+    @Test fun lookBackFixesAWordThatFitsNeitherNeighbour() {
+        val pairs = mapOf(
+            "as you" to 80, "you doing" to 160, "as toy" to 0, "toy doing" to 0,
+            "you pick" to 120, "pick up" to 170, "you optic" to 0, "optic up" to 0,
+            "the cat" to 120, "cat sat" to 60, "the car" to 140, "car sat" to 10,
+        )
+        val score = ContextCorrection.NgramScore { l, r -> pairs["$l $r"] ?: 0 }
+        // "toy" is one key from "you" (t next to y).
+        assertEquals("you", ContextCorrection.lookBack("as", "toy", "doing", emptyList(), score))
+        // "pick" is two slips from "optic", but it was a suggestion when "optic" was typed.
+        assertEquals("pick", ContextCorrection.lookBack("you", "optic", "up", listOf("optic", "pick", "topic"), score))
+        assertNull(ContextCorrection.lookBack("you", "optic", "up", emptyList(), score))
+        // A word that fits stays: "the cat sat" is fine even though "the car" is more common.
+        assertNull(ContextCorrection.lookBack("the", "cat", "sat", listOf("car"), score))
+    }
 }

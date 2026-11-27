@@ -369,6 +369,7 @@ public final class InputLogic {
         // picked while composing keeps the existing phantom-space behavior.
         final boolean nextWord = !mWordComposer.isComposingWord()
                 && suggestionInfo.isKindOf(SuggestedWordInfo.KIND_PREDICTION);
+        mLookBackWord = null; // a picked word is the user's choice; look-back never changes it
         commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK,
                 nextWord ? " " : LastComposedWord.NOT_A_SEPARATOR);
         mConnection.endBatchEdit();
@@ -2837,6 +2838,62 @@ public final class InputLogic {
         } else {
             StatsUtils.onWordCommitUserTyped(stringToCommit, isBatchMode);
         }
+        lookBackAfterCommit(settingsValues, stringToCommit, learnedChoice || userShortcut || contextRepaired);
+    }
+
+    /** The word the last automatic commit wrote, as written, for the look-back check. */
+    private String mLookBackWord = null;
+    /** False when that word was the user's own choice (a learned choice or a shortcut). */
+    private boolean mLookBackFree = false;
+    /** Suggestions shown for that word when it was typed. */
+    private java.util.List<String> mLookBackCandidates = java.util.Collections.emptyList();
+
+    /**
+     * Look back one word, the way iPhone does (Zen, Nov 27). With [justCommitted] now known,
+     * the word before it is checked again, and fixed in place when it fits neither neighbour
+     * and a close word fits both. The fix flashes like any autocorrection.
+     */
+    private void lookBackAfterCommit(final SettingsValues settingsValues, final String justCommitted,
+            final boolean justCommittedIsTheUsersChoice) {
+        final String previous = mLookBackWord;
+        final boolean previousFree = mLookBackFree;
+        final java.util.List<String> previousCandidates = mLookBackCandidates;
+        final boolean plain = justCommitted != null && justCommitted.length() > 0
+                && justCommitted.indexOf(' ') < 0 && justCommitted.length() <= 24;
+        mLookBackWord = plain ? justCommitted : null;
+        mLookBackFree = !justCommittedIsTheUsersChoice;
+        final java.util.ArrayList<String> shown = new java.util.ArrayList<>();
+        final int n = Math.min(5, mSuggestedWords.getSize());
+        for (int i = 0; i < n; i++) shown.add(mSuggestedWords.getInfo(i).getWord());
+        mLookBackCandidates = shown;
+        if (!plain || previous == null || !previousFree || !settingsValues.mAutoCorrectEnabled
+                || settingsValues.mInputAttributes.mIsPasswordField || settingsValues.mIncognitoModeEnabled) {
+            return;
+        }
+        final CharSequence before = mConnection.getTextBeforeCursor(96, 0);
+        if (before == null) return;
+        final String text = before.toString();
+        final String tail = previous + " " + justCommitted;
+        if (!text.endsWith(tail)) return; // the user edited something in between
+        final String head = text.substring(0, text.length() - tail.length());
+        String wordBefore = null;
+        int end = head.length();
+        while (end > 0 && head.charAt(end - 1) == ' ') end--;
+        int start = end;
+        while (start > 0 && (Character.isLetter(head.charAt(start - 1)) || head.charAt(start - 1) == '\'')) start--;
+        if (start < end && end == head.length() - 1) wordBefore = head.substring(start, end);
+        final String better = helium314.keyboard.latin.autocorrect.ContextCorrection.lookBack(
+                wordBefore, previous, justCommitted, previousCandidates,
+                (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
+        if (better == null) return;
+        final String fixed = capsMatchingTypedWord(previous, better);
+        if (fixed.equals(previous)) return;
+        mConnection.deleteTextBeforeCursor(tail.length());
+        mConnection.commitText(fixed + " " + justCommitted, 1);
+        mConnection.commitCorrection(new CorrectionInfo(
+                mConnection.getExpectedSelectionEnd() - justCommitted.length() - 1 - fixed.length(), previous, fixed));
+        // The word now on screen is not what backspace-revert would expect.
+        mLastComposedWord = LastComposedWord.NOT_A_COMPOSED_WORD;
     }
 
     /**
