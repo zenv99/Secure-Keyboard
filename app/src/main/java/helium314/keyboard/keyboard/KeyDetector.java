@@ -135,6 +135,17 @@ public class KeyDetector {
         if (primaryKey != null) {
             primaryKey = NextKeyBias.prefer(mKeyboard, primaryKey, touchX, touchY);
         }
+        // Zen (Nov 27): space taps kept landing on b and v ("hekoobwgatviy"). The low edge of
+        // the letters right above the space bar now counts as space.
+        if (primaryKey != null && primaryKey.getCode() != helium314.keyboard.latin.common.Constants.CODE_SPACE
+                && Character.isLetter(primaryKey.getCode())) {
+            final Key space = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+            if (space != null && SpaceBarHit.claimsLetterEdge(touchX, touchY, space.getX(),
+                    space.getX() + space.getWidth(), space.getY(), primaryKey.getY() + primaryKey.getHeight(),
+                    mKeyboard.mMostCommonKeyHeight)) {
+                primaryKey = space;
+            }
+        }
         return primaryKey;
     }
 }

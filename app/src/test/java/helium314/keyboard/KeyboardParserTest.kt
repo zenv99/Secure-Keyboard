@@ -603,9 +603,10 @@ f""", // no newline at the end
         editorInfo.inputType = InputType.TYPE_CLASS_TEXT
         val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(locale, layout, true)
         val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET, mode = mode)
-        // The space bar grows up into the row gap, so the bottom row shares a bottom edge, not a top.
-        val bottomEdge = keyboard.sortedKeys.filter { !it.isSpacer }.maxOf { it.y + it.height }
-        val bottom = keyboard.sortedKeys.filter { !it.isSpacer && kotlin.math.abs(it.y + it.height - bottomEdge) <= 1 }
+        // The space bar grows up into the row gap and down into the bottom band, so the bottom
+        // row is every key whose middle sits below the letter m.
+        val m = keyboard.sortedKeys.first { it.code == 'm'.code }
+        val bottom = keyboard.sortedKeys.filter { !it.isSpacer && it.y + it.height / 2 > m.y + m.height }
             .sortedBy { it.x }
         val shown = bottom.map { key ->
             when {
@@ -648,6 +649,13 @@ f""", // no newline at the end
         assertTrue(spaceKey.width > enter.width, "space ${spaceKey.width} check ${enter.width}")
         assertTrue(spaceKey.height > enter.height, "space ${spaceKey.height} should be taller than check ${enter.height}")
         assertEquals(Constants.CODE_SPACE, detector.detectHitKey(spaceKey.x + spaceKey.width / 2, spaceKey.y + 1)?.code)
+        // Zen (Nov 27): the low edge of b and v counts as space; the middle of b is still b.
+        val b = keyboard.sortedKeys.first { it.code == 'b'.code }
+        val edgeY = spaceKey.y - (keyboard.mMostCommonKeyHeight * 0.15f).toInt()
+        assertEquals(Constants.CODE_SPACE, detector.detectHitKey(b.x + b.width / 2, edgeY)?.code)
+        assertEquals('b'.code, detector.detectHitKey(b.x + b.width / 2, b.y + b.height / 2)?.code)
+        // The space bar fills the band under the bottom row.
+        assertTrue(spaceKey.y + spaceKey.height > enter.y + enter.height, "space reaches lower than the check")
         val letter = keyboard.sortedKeys.firstOrNull { it.label == "q" || it.label == "a" }
         if (letter != null) assertTrue(spaceKey.width > letter.width, "space ${spaceKey.width} letter ${letter.width}")
         val delete = keyboard.sortedKeys.first { it.code == KeyCode.DELETE }
