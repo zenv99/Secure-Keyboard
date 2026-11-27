@@ -2815,7 +2815,9 @@ public final class InputLogic {
         // Keep punctuation tight against the corrected word ("the." not "the .").
         stringToCommit = AutocorrectSpacing.wordBeforeSeparator(stringToCommit, separator);
         lastProbeCommit = stringToCommit;
-        if (!LatinIME.sGate2 && typedWord != null && typedWord.length() > 0 && typedWord.length() <= 24) {
+        // Typed words reach the system log only on the keyboard's own test screens (TypedTextLog).
+        if (!LatinIME.sGate2 && helium314.keyboard.latin.utils.TypedTextLog.allowed
+                && typedWord != null && typedWord.length() > 0 && typedWord.length() <= 24) {
             final StringBuilder suggestions = new StringBuilder();
             final int n = Math.min(3, mSuggestedWords.getSize());
             for (int i = 0; i < n; i++) {

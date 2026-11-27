@@ -778,6 +778,8 @@ public class LatinIME extends InputMethodService implements
     }
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
+        helium314.keyboard.latin.utils.TypedTextLog.onField(
+                editorInfo == null ? null : editorInfo.packageName, getPackageName());
         super.onStartInput(editorInfo, restarting);
 
         RichInputMethodSubtype subtypeForApp = editorInfo == null
