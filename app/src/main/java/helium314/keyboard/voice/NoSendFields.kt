@@ -39,8 +39,8 @@ object NoSendFields {
         return key(pkg, imeOptions, inputType) in learned
     }
 
-    /** A declared Send, Search or Go always works through the app, so it is never learned away. */
-    private val NEVER_BLOCKED = setOf("declared-send", "search", "go", "password")
+    /** A declared Send, Done, Search or Go reaches the app, even when the text stays, so it is never learned away. */
+    private val NEVER_BLOCKED = setOf("declared-send", "done-as-send", "search", "go", "password")
 
     /** A Send tap left the text exactly as it was. Remember the box so the mic stays. */
     fun recordIgnored(prefs: SharedPreferences, pkg: String?, route: String, imeOptions: Int, inputType: Int) {
