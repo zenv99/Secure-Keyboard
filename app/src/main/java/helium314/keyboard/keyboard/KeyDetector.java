@@ -99,6 +99,13 @@ public class KeyDetector {
         }
         final int touchX = getTouchX(x);
         final int touchY = getTouchY(y);
+        // A finger that is on the space bar is a space. The learned tap shift is for letters and
+        // must never push a space tap up into c, v, b, n or m.
+        final Key spaceUnderFinger = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+        if (spaceUnderFinger != null && spaceUnderFinger.isOnKey(getLayoutX(x), getLayoutY(y))
+                && spaceUnderFinger.squaredDistanceToEdge(getLayoutX(x), getLayoutY(y)) == 0) {
+            return spaceUnderFinger;
+        }
 
         int minDistance = Integer.MAX_VALUE;
         Key primaryKey = null;
