@@ -70,6 +70,14 @@ class DictationHoldTest {
         assertEquals(windows, LatinIME.hideWindowsForTest)
         val afterTap = actions().size
 
+        // WhatsApp empties the box after a send (the test field does the same), so the mic is
+        // back. New text brings Send back, and a hold on it must not send.
+        waitForVoiceKey("Voice input")
+        instrumentation.runOnMainSync {
+            ime.onDictatedText("see you soon")
+            ime.onDictationSessionFinished(true)
+        }
+        assertEquals("second dictation performed an editor action", afterTap, actions().size)
         val again = waitForVoiceKey("Send")
         pointer(MotionEvent.ACTION_DOWN, again.visibleCenter.x, again.visibleCenter.y)
         Thread.sleep(DictationHoldMillis.HOLD)
