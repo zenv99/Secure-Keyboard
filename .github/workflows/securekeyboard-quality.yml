@@ -147,7 +147,7 @@ jobs:
               if [ "$code" -eq 0 ]; then
                 return 0
               fi
-              if grep -q "Too Many Requests" "$log" && [ "$attempt" -lt "$max" ]; then
+              if grep -qE "429|Too Many Requests|MavenArtifactFetcher" "$log" && [ "$attempt" -lt "$max" ]; then
                 echo "Maven returned 429 during $*. Waiting, then retrying (${attempt})."
                 sleep $((20 * attempt))
                 attempt=$((attempt + 1))
@@ -227,6 +227,11 @@ jobs:
         with:
           name: secure-keyboard-version
           path: buildinfo/version_name
+      - name: Cache Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-4.16.1-v1
       - name: Unit tests (gate - the job fails if these fail; the test APK is already uploaded)
         id: units
         if: always()
@@ -241,8 +246,8 @@ jobs:
           log="$(mktemp)"
           ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
-          if [ "$code" -ne 0 ] && grep -q "Too Many Requests" "$log"; then
-            echo "Maven returned 429. Waiting, then retrying the unit tests."
+          if [ "$code" -ne 0 ] && grep -qE "429|Too Many Requests|MavenArtifactFetcher" "$log"; then
+            echo "Robolectric could not download its Android jar (Maven 429 or a missed fetch). Waiting, then retrying the unit tests."
             sleep 30
             ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
             code=$?

@@ -70,6 +70,11 @@ jobs:
         env:
           ALLOW_UNPINNED: '0' # the pin in securekeyboard-project/asr/MODEL_SHA256 is enforced
         run: bash securekeyboard-project/ci/fetch_model.sh
+      - name: Cache Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-4.16.1-v1
       - name: Run unit tests
         timeout-minutes: 40
         run: |
@@ -79,8 +84,8 @@ jobs:
           log="$(mktemp)"
           ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest --continue 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
-          if [ "$code" -ne 0 ] && grep -q "429" "$log"; then
-            echo "Maven returned 429. Waiting, then retrying the unit tests."
+          if [ "$code" -ne 0 ] && grep -qE "429|Too Many Requests|MavenArtifactFetcher" "$log"; then
+            echo "Robolectric could not download its Android jar (Maven 429 or a missed fetch). Waiting, then retrying the unit tests."
             sleep 30
             ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
             code=$?
