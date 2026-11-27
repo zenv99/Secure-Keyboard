@@ -33,9 +33,11 @@ object TouchAdapter {
         val s = storageContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         store = s
         settings = context.prefs()
-        learner.meanX = s.getFloat("x", 0f)
-        learner.meanY = s.getFloat("y", 0f)
-        learner.samples = s.getInt("n", 0)
+        // v2: the old numbers were measured against the key face and pulled every touch up.
+        if (s.contains("n")) s.edit().remove("x").remove("y").remove("n").apply()
+        learner.meanX = s.getFloat("x2", 0f)
+        learner.meanY = s.getFloat("y2", 0f)
+        learner.samples = s.getInt("n2", 0)
     }
 
     private fun enabled(): Boolean {
@@ -52,11 +54,15 @@ object TouchAdapter {
     @Synchronized
     fun learn(key: Key, rawX: Int, rawY: Int) {
         if (store == null || personalizationBlocked() || !enabled()) return
-        val width = key.width
-        val height = key.height
+        // Measured against the key's whole slot (its face plus the row gap below it). Against the
+        // face alone, every tap in the gap read as "low", the learned shift moved all touches up,
+        // and space taps became b, n and v (Zen, Nov 27: "goubssjdnmenrhe").
+        val box = key.hitBox
+        val width = box.width()
+        val height = box.height()
         if (width <= 0 || height <= 0) return
-        val fx = (rawX - (key.x + width / 2f)) / width
-        val fy = (rawY - (key.y + height / 2f)) / height
+        val fx = (rawX - box.exactCenterX()) / width
+        val fy = (rawY - box.exactCenterY()) / height
         learner.add(fx, fy)
         if (++sinceSave >= SAVE_EVERY) save()
     }
@@ -91,6 +97,6 @@ object TouchAdapter {
 
     private fun save() {
         sinceSave = 0
-        store?.edit()?.putFloat("x", learner.meanX)?.putFloat("y", learner.meanY)?.putInt("n", learner.samples)?.apply()
+        store?.edit()?.putFloat("x2", learner.meanX)?.putFloat("y2", learner.meanY)?.putInt("n2", learner.samples)?.apply()
     }
 }
