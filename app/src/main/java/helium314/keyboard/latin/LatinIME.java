@@ -1378,7 +1378,42 @@ public class LatinIME extends InputMethodService implements
         // A confirmed-empty field is the mic, so this does not run. An unreadable field is Send,
         // and the plan below still must not leave a newline.
         if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
+        if (!bigKeyCanSend(getCurrentInputEditorInfo())) return;
         performShortTapSend();
+    }
+
+    /**
+     * The big key stays the mic in a multiline box with no action where only the app's own
+     * button sends: X compose and reply, Shopee chat, a Gmail body, and any box where a Send tap
+     * was already ignored once (Zen, Nov 27). See NoSendFields. Our own test screens never learn.
+     */
+    private boolean bigKeyCanSend(final android.view.inputmethod.EditorInfo ei) {
+        if (ei == null) return true;
+        final String pkg = ei.packageName == null ? null : ei.packageName.toString();
+        if (pkg != null && pkg.equals(getPackageName())) return true;
+        final String route = helium314.keyboard.voice.DictationSendPolicy.INSTANCE.routeName(
+                ei.imeOptions, ei.inputType, ei.actionId, ei.actionLabel != null);
+        return !helium314.keyboard.voice.NoSendFields.INSTANCE.blocked(
+                helium314.keyboard.latin.utils.KtxKt.prefs(this), pkg, route, ei.imeOptions, ei.inputType);
+    }
+
+    /** After a Send tap, a box whose text did not change at all ignored it. Learn that box. */
+    private void learnIgnoredSend(final android.view.inputmethod.EditorInfo ei,
+            final android.view.inputmethod.InputConnection ic, final String origin) {
+        if (ei == null || ic == null || origin == null || ei.packageName == null) return;
+        final String pkg = ei.packageName.toString();
+        if (pkg.equals(getPackageName())) return;
+        final String route = helium314.keyboard.voice.DictationSendPolicy.INSTANCE.routeName(
+                ei.imeOptions, ei.inputType, ei.actionId, ei.actionLabel != null);
+        mHandler.postDelayed(() -> {
+            if (getCurrentInputConnection() != ic) return;
+            final String now = fieldSnapshot(ic);
+            if (now == null || !now.equals(origin)) return;
+            android.util.Log.i("SecureKeyboard.Send", "ignored route=" + route + " pkg=" + pkg);
+            helium314.keyboard.voice.NoSendFields.INSTANCE.recordIgnored(
+                    helium314.keyboard.latin.utils.KtxKt.prefs(this), pkg, route, ei.imeOptions, ei.inputType);
+            updateVoiceKeyMode();
+        }, 900);
     }
 
     /**
@@ -1414,6 +1449,7 @@ public class LatinIME extends InputMethodService implements
         final java.util.List<helium314.keyboard.voice.DictationSendPolicy.SendStep> plan =
                 helium314.keyboard.voice.DictationSendPolicy.INSTANCE.sendPlan(
                         ei.imeOptions, ei.inputType, ei.actionId, ei.actionLabel != null);
+        final String origin = fieldSnapshot(ic);
         helium314.keyboard.voice.DictationSendPolicy.INSTANCE.executeSendPlan(
                 plan,
                 ei.inputType,
@@ -1430,6 +1466,7 @@ public class LatinIME extends InputMethodService implements
                     restoreField(ic, snapshot);
                     return kotlin.Unit.INSTANCE;
                 });
+        learnIgnoredSend(ei, ic, origin);
         updateVoiceKeyMode();
     }
 
@@ -1986,7 +2023,8 @@ public class LatinIME extends InputMethodService implements
     /** Mic until a read shows real text. Blank, zero-width, and a late read stay the mic. */
     private void updateVoiceKeyMode() {
         final int occupancy = mInputLogic.mConnection.fieldOccupancy();
-        final boolean send = occupancy == RichInputConnection.FIELD_TEXT;
+        final boolean send = occupancy == RichInputConnection.FIELD_TEXT
+                && bigKeyCanSend(getCurrentInputEditorInfo());
         voiceKeyIsSendForTest = send;
         if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeySendMode(send);
         android.util.Log.i("SecureKeyboard.Send", "face=" + (send ? "send" : "mic") + " occupancy=" + occupancy);
