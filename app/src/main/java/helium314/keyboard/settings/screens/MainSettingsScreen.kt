@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.screens
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -123,6 +124,7 @@ fun MainSettingsScreen(
                     Setting(LocalContext.current, SettingsWithoutKey.BACKUP_RESTORE, R.string.backup_restore_title) {},
                     icon = R.drawable.ic_settings_preferences,
                 )
+                DictationUnlockRow()
                 Preference(
                     name = stringResource(R.string.settings_screen_advanced),
                     onClick = onClickAdvanced,
@@ -188,4 +190,31 @@ private fun PreviewScreen() {
             MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
+}
+
+/**
+ * "Unlock dictation / enter key": reach the pay screen any time, to pay early or paste a key
+ * again after a reinstall. Shows "Unlocked" once done. Hidden when payments are off in this build.
+ */
+@Composable
+private fun DictationUnlockRow() {
+    if (!helium314.keyboard.voice.unlock.DictationAccess.paymentsOn()) return
+    val ctx = LocalContext.current
+    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow
+        .collectAsState()
+    val state = remember(lifecycleState) { helium314.keyboard.voice.unlock.DictationAccess.current(ctx) }
+    val description = when (state) {
+        helium314.keyboard.voice.unlock.DictationAccess.State.Unlocked -> stringResource(R.string.unlock_row_unlocked)
+        is helium314.keyboard.voice.unlock.DictationAccess.State.Trial ->
+            stringResource(R.string.unlock_trial_left, state.usesLeft, state.daysLeft)
+        else -> stringResource(R.string.unlock_trial_over)
+    }
+    Preference(
+        name = stringResource(R.string.unlock_row_title),
+        description = description,
+        onClick = {
+            ctx.startActivity(android.content.Intent(ctx, helium314.keyboard.voice.unlock.UnlockActivity::class.java))
+        },
+        icon = R.drawable.ic_settings_about
+    ) { NextScreenIcon() }
 }

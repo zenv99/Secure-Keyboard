@@ -1081,4 +1081,6 @@ New dictionary:
     <string name="unlock_done" translatable="false">Dictation is unlocked. Thank you!</string>
     <string name="unlock_bad_key" translatable="false">That key is not valid. Paste the whole key, starting with SK1-.</string>
     <string name="unlock_no_browser" translatable="false">No browser found on this phone.</string>
+    <string name="unlock_row_title" translatable="false">Unlock dictation / enter key</string>
+    <string name="unlock_row_unlocked" translatable="false">Unlocked</string>
 </resources>

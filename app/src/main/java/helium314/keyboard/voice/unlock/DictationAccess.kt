@@ -77,24 +77,25 @@ object DictationAccess {
         return storage.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     }
 
-    fun current(context: Context, now: Long = System.currentTimeMillis()): State {
+    fun current(context: Context, now: Long = System.currentTimeMillis(), payments: Boolean = paymentsOn()): State {
         val p = prefs(context)
-        return state(paymentsOn(), p.getBoolean("unlocked", false), p.getInt("uses", 0), p.getLong("started", 0L), now)
+        return state(payments, p.getBoolean("unlocked", false), p.getInt("uses", 0), p.getLong("started", 0L), now)
     }
 
-    /** Called when the big key is pressed. True if a dictation may start; it is then counted. */
-    fun tryStartDictation(context: Context, now: Long = System.currentTimeMillis()): Boolean {
-        when (current(context, now)) {
-            State.Free, State.Unlocked -> return true
-            State.TrialOver -> return false
-            is State.Trial -> {
-                val p = prefs(context)
-                p.edit {
-                    if (p.getLong("started", 0L) <= 0L) putLong("started", now)
-                    putInt("uses", p.getInt("uses", 0) + 1)
-                }
-                return true
-            }
+    /** Called when the big key is pressed. True if a dictation may start. Nothing is counted here. */
+    fun mayStartDictation(context: Context, now: Long = System.currentTimeMillis(), payments: Boolean = paymentsOn()): Boolean =
+        current(context, now, payments) != State.TrialOver
+
+    /**
+     * Called once per hold, when the first dictated text goes into the box: audio was recorded
+     * and text inserted. An accidental tap on the big key records nothing and is not counted.
+     */
+    fun noteDictationUsed(context: Context, now: Long = System.currentTimeMillis(), payments: Boolean = paymentsOn()) {
+        if (current(context, now, payments) !is State.Trial) return
+        val p = prefs(context)
+        p.edit {
+            if (p.getLong("started", 0L) <= 0L) putLong("started", now)
+            putInt("uses", p.getInt("uses", 0) + 1)
         }
     }
 

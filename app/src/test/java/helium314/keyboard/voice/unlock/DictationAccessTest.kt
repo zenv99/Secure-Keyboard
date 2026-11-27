@@ -53,8 +53,28 @@ class DictationAccessTest {
 
     @Test fun withoutABuiltInKeyDictationStaysFreeAndIsNotCounted() {
         assertFalse(DictationAccess.paymentsOn())
-        repeat(30) { assertTrue(DictationAccess.tryStartDictation(context)) }
+        repeat(30) {
+            assertTrue(DictationAccess.mayStartDictation(context))
+            DictationAccess.noteDictationUsed(context)
+        }
         assertEquals(0, DictationAccess.prefs(context).getInt("uses", 0))
+    }
+
+    @Test fun onlyRealDictationsCountAndTheTwentiethEndsTheTrial() {
+        val t0 = 1_000_000_000_000L
+        // Pressing the big key (an accidental tap included) counts nothing.
+        repeat(50) { assertTrue(DictationAccess.mayStartDictation(context, t0, payments = true)) }
+        assertEquals(0, DictationAccess.prefs(context).getInt("uses", 0))
+        repeat(19) { DictationAccess.noteDictationUsed(context, t0 + it, payments = true) }
+        assertEquals(DictationAccess.State.Trial(1, 7), DictationAccess.current(context, t0 + 100, payments = true))
+        assertTrue(DictationAccess.mayStartDictation(context, t0 + 100, payments = true))
+        DictationAccess.noteDictationUsed(context, t0 + 200, payments = true)
+        assertFalse(DictationAccess.mayStartDictation(context, t0 + 300, payments = true))
+        // The trial clock started at the first real dictation.
+        assertEquals(t0, DictationAccess.prefs(context).getLong("started", 0L))
+        // A valid key opens it again, for good.
+        assertTrue(DictationAccess.unlock(context, goodKey, testPublicKey))
+        assertTrue(DictationAccess.mayStartDictation(context, t0 + 400, payments = true))
     }
 
     @Test fun validKeyUnlocks() {
