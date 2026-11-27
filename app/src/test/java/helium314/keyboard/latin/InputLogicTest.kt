@@ -578,6 +578,20 @@ class InputLogicTest {
         assertEquals("I'm so tired.", text)
     }
 
+    @Test fun textReplacementExpandsOnSpace() {
+        helium314.keyboard.latin.inputlogic.TextReplacements.replaceAll(latinIME,
+            listOf(helium314.keyboard.latin.inputlogic.TextReplacement("omw", "On my way!")))
+        try {
+            typeWithGaps("omw ", 80)
+            assertEquals("On my way! ", text)
+            setText("")
+            typeWithGaps("see you omw ", 80)
+            assertEquals("see you On my way! ", text)
+        } finally {
+            helium314.keyboard.latin.inputlogic.TextReplacements.replaceAll(latinIME, emptyList())
+        }
+    }
+
     @Test fun fastSentenceStaysAsTyped() {
         typeWithGaps("I'm so tired.", 40)
         assertEquals("I'm so tired.", text)

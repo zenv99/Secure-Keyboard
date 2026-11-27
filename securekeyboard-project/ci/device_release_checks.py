@@ -22,8 +22,9 @@ LEGACY = [
     "SETTINGS", "CLIPBOARD", "EMOJI", "UNDO", "REDO", "SELECT_WORD",
     "COPY", "PASTE", "LEFT", "RIGHT",
 ]
+# 1.0.11: Location left the menu with the location permission; Autofill joined it (Zen's request).
 STANDARD = [
-    "PHOTO", "CAMERA", "LOCATION", "CONTACT", "DOCUMENT", "EMOJI",
+    "PHOTO", "CAMERA", "CONTACT", "DOCUMENT", "AUTOFILL", "EMOJI",
     "CLIPBOARD", "TEXT_REPLACEMENT", "SETTINGS",
 ]
 
@@ -323,7 +324,7 @@ def customize_menu_in_the_ui() -> None:
 
 def expected_custom() -> list[str]:
     # Camera moved ahead of Photos and Video, Emoji switched off.
-    return ["CAMERA", "PHOTO", "LOCATION", "CONTACT", "DOCUMENT", "CLIPBOARD", "TEXT_REPLACEMENT", "SETTINGS"]
+    return ["CAMERA", "PHOTO", "CONTACT", "DOCUMENT", "CLIPBOARD", "TEXT_REPLACEMENT", "SETTINGS"]
 
 
 def assert_enabled(expected: list[str], label: str) -> None:

@@ -2,6 +2,7 @@
 package helium314.keyboard.latin.inputlogic
 
 import android.content.Context
+import helium314.keyboard.compat.isUserLocked
 import java.io.File
 import kotlin.jvm.JvmStatic
 
@@ -33,6 +34,10 @@ object TextReplacements {
 
     fun ensureLoaded(context: Context) {
         if (loaded) return
+        // Before the first unlock after a boot, app storage is still encrypted and the file looks
+        // missing. Loading then would mark an empty list as final, and a later save would write it
+        // over the real shortcuts. Wait: the keyboard restarts itself once the phone unlocks.
+        if (isUserLocked(context)) return
         synchronized(this) {
             if (loaded) return
             val file = file(context)
@@ -57,7 +62,12 @@ object TextReplacements {
         for (entry in cleaned) {
             if (TextReplacementRules.validate(entry.shortcut, entry.phrase) != null) return
         }
-        file(context).writeText(TextReplacementRules.encode(cleaned))
+        if (isUserLocked(context)) return
+        if (!loaded) ensureLoaded(context)
+        val target = file(context)
+        // Keep the previous list next to the new one, so one bad save can never lose everything.
+        if (target.isFile && target.length() > 0) target.copyTo(File(target.parentFile, "$FILE_NAME.prev"), overwrite = true)
+        target.writeText(TextReplacementRules.encode(cleaned))
         entries = cleaned
         loaded = true
     }

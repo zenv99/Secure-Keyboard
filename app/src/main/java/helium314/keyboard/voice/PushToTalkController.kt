@@ -103,10 +103,20 @@ class PushToTalkController @JvmOverloads constructor(
             service = null
             bound = false
             val resume = held
+            val wasWaiting = awaiting
             sessionStarted = false
             if (resume && rebinds < 2) {
                 rebinds++
                 bind()
+                return
+            }
+            // No retry left, or the finger is already up: close the session so the mic key
+            // leaves its listening/transcribing look and typing carries on as normal.
+            held = false
+            awaiting = false
+            if (resume || wasWaiting) {
+                DictationLog.add(context, "dictation ended after the voice service stopped")
+                onFinished(committedAny)
             }
         }
     }

@@ -366,12 +366,9 @@ public class KeyboardView extends View {
             }
         }
 
-        if (mTrackpadHighlight) {
-            paint.setAlpha(255);
-            paint.clearShadowLayer();
-            paint.setColor(0xF2E4E4EA);
-            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
-        }
+        // Trackpad look, iOS style: the keys keep their own colors and only the labels go
+        // (onDrawKey skips the key tops). The old near-white sheet over the whole keyboard
+        // read as "the keypad turns all white" (Zen, Nov 27).
 
         mInvalidatedKeys.clear();
         mInvalidateAllKeys = false;
@@ -410,12 +407,13 @@ public class KeyboardView extends View {
         final int keyWidth = key.getDrawWidth();
         final int keyHeight = key.getHeight();
         final int bgWidth, bgHeight, bgX, bgY;
-        final int periodOval = key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()
-                ? Math.round(35f * getResources().getDisplayMetrics().density) : 0;
-        if (periodOval > 0) {
-            // Same face as the check oval, filling this key. The key is seated one gap left of the check.
-            bgWidth = periodOval;
-            bgHeight = periodOval;
+        final int bottomFace = (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground())
+                || key.getCode() == Constants.CODE_ENTER
+                ? bottomRowFacePx() : 0;
+        if (bottomFace > 0) {
+            // 1.5× the old 35dp circle. The hit box is this same width, full row height.
+            bgWidth = bottomFace;
+            bgHeight = bottomFace;
             bgX = Math.max(0, keyWidth - bgWidth);
             bgY = bottomRowFaceTop(keyHeight, bgHeight);
         } else if (key.needsToKeepBackgroundAspectRatio(mDefaultKeyLabelFlags)
@@ -441,6 +439,11 @@ public class KeyboardView extends View {
         canvas.translate(bgX, bgY);
         background.draw(canvas);
         canvas.translate(-bgX, -bgY);
+    }
+
+    /** 1.5× the old 35dp check. Period and enter share this face size. */
+    private int bottomRowFacePx() {
+        return Math.round(52.5f * getResources().getDisplayMetrics().density);
     }
 
     /** Top of a bottom-row face that ends 9.5dp above the key, like the space bar. */
@@ -476,7 +479,7 @@ public class KeyboardView extends View {
             // The dot is centered in the 35dp face, level with the check mark.
             if (key.getCode() == Constants.CODE_PERIOD && key.hasFunctionalBackground()) {
                 paint.setTextAlign(Align.CENTER);
-                final int oval = Math.round(35f * getResources().getDisplayMetrics().density);
+                final int oval = bottomRowFacePx();
                 labelX = Math.max(0, keyWidth - oval) + oval / 2f;
                 labelBaseline = bottomRowFaceTop(keyHeight, oval) + oval / 2f + labelCharHeight / 2f;
             } else if (key.isAlignLabelOffCenter() && mShowsHints) {
@@ -619,15 +622,14 @@ public class KeyboardView extends View {
                 : (int) (Math.min(icon.getIntrinsicWidth(), keyWidth) * mIconScaleFactor);
             int iconHeight = (int) (icon.getIntrinsicHeight() * mIconScaleFactor);
             final boolean enter = key.getCode() == Constants.CODE_ENTER;
+            final int face = bottomRowFacePx();
             int iconY = key.isAlignIconToBottom()
                 ? keyHeight - iconHeight
                 : enter
-                    ? bottomRowFaceTop(keyHeight, Math.round(35f * getResources().getDisplayMetrics().density))
-                        + (Math.round(35f * getResources().getDisplayMetrics().density) - iconHeight) / 2
+                    ? bottomRowFaceTop(keyHeight, face) + (face - iconHeight) / 2
                     : (keyHeight - iconHeight) / 2; // Align vertically center.
             int iconX = enter
-                    ? keyWidth - Math.round(35f * getResources().getDisplayMetrics().density)
-                        + (Math.round(35f * getResources().getDisplayMetrics().density) - iconWidth) / 2
+                    ? keyWidth - face + (face - iconWidth) / 2
                     : (keyWidth - iconWidth) / 2;
             setKeyIconColor(key, icon, keyboard);
             drawIcon(canvas, icon, iconX, iconY, iconWidth, iconHeight);

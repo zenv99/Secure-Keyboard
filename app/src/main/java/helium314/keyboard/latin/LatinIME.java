@@ -941,6 +941,7 @@ public class LatinIME extends InputMethodService implements
 
         // Mic when a read says the field is empty. Any text, including a draft already there, is Send.
         updateVoiceKeyMode();
+        if (hasSuggestionStripView()) mSuggestionStripView.ensureVoiceKeyShown();
         logAutocorrectState();
         if (!restarting) mProbeWord = null;
         scheduleProbe(editorInfo);
@@ -1258,6 +1259,7 @@ public class LatinIME extends InputMethodService implements
     public boolean onInlineSuggestionsResponse(@NonNull InlineSuggestionsResponse response) {
         Log.d(TAG,"onInlineSuggestionsResponse called");
         mHeldInlineSuggestions = response.getInlineSuggestions();
+        if (hasSuggestionStripView()) mSuggestionStripView.ensureVoiceKeyShown();
         // The suggestion strip keeps word suggestions. Chips open from the plus menu.
         if (InlineAutofillKt.showInlineAutofillInStripByDefault()
                 && mSuggestionStripView != null
@@ -1395,6 +1397,7 @@ public class LatinIME extends InputMethodService implements
         final android.view.inputmethod.EditorInfo ei = getCurrentInputEditorInfo();
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
         if (ei == null || ic == null) return;
+        mInputLogic.commitComposingForAction();
         final boolean noEnter = (ei.imeOptions & android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
         final boolean multiline = (ei.inputType & android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         final String pkg = android.os.Build.VERSION.SDK_INT >= 23 ? String.valueOf(ei.packageName) : "";
@@ -1490,9 +1493,19 @@ public class LatinIME extends InputMethodService implements
     private void scheduleProbe(final EditorInfo editorInfo) {
         final String word = probeWord(editorInfo);
         if (word == null || word.isEmpty() || word.equals(mProbeWord)) return;
+        // A relaunch of the bench app can hand us the old field once more, before the new one.
+        // Replaying the previous word there typed it into the next case ("thing traffic").
+        final long now = android.os.SystemClock.uptimeMillis();
+        if (word.equals(sLastProbeWord) && now - sLastProbeAt < PROBE_REPLAY_MS) return;
+        sLastProbeWord = word;
+        sLastProbeAt = now;
         mProbeWord = word;
         mHandler.post(() -> runProbeScript(word, 0));
     }
+
+    private static final long PROBE_REPLAY_MS = 15_000L;
+    private static String sLastProbeWord;
+    private static long sLastProbeAt;
 
     private static String probeWord(final EditorInfo editorInfo) {
         if (editorInfo == null) return null;
@@ -2011,7 +2024,12 @@ public class LatinIME extends InputMethodService implements
                 toInsert = " " + toInsert;
         }
         onTextInput(toInsert);
-        // The field now has text, so the button is Send. Another sentence is a hold on Send.
+        // onTextInput opens a composing span and queues a suggestion pass. Cancel both
+        // before they can write the dictated words back after the app clears the field.
+        mHandler.cancelUpdateSuggestionStrip();
+        mHandler.cancelResumeSuggestions();
+        mInputLogic.commitComposingKeepingText();
+        if (!toInsert.trim().isEmpty()) mInputLogic.mConnection.noteOwnInsert();
         updateVoiceKeyMode();
     }
 

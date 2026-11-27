@@ -21,10 +21,19 @@ adb shell settings put secure default_input_method "$IME"
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 # Dictation hold, send, the trackpad, the plus menu, and the mic/Send face
 # (Settings search and a field that never reports a selection) live in this package.
+# A bigger log buffer, so the face and dictation lines of the early tests are still there at the end.
+adb logcat -G 16M >/dev/null 2>&1 || true
+adb logcat -c || true
 set +e
 ./gradlew --no-daemon --no-configuration-cache :app:connectedDebugNoMinifyAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.package=helium314.keyboard.smoke
 instrumented=$?
+# Mic/Send face decisions and dictation events from the instrumented run, for the job log.
+echo "=== logcat: SecureKeyboard.Send / Dictation ==="
+# Only changes of the face, not every repeat of the same line.
+adb logcat -d -v time -s SecureKeyboard.Send:I SecureKeyboard.Dictate:I SecureKeyboard.Repeat:I TestRunner:I \
+  | awk '{line=$0; sub(/^[^ ]+ [^ ]+ /, "", line); if (line != prev || $0 ~ /TestRunner/) print; prev=line}' | tail -n 400 || true
+echo "=== end logcat ==="
 python3 securekeyboard-project/ci/device_release_checks.py
 device_checks=$?
 # The release-signed build of this commit. Debug and release cannot be installed together.
@@ -52,7 +61,7 @@ for name in trackpad-left trackpad-right trackpad-up trackpad-down send-single s
   webull-chrome-page-key-1-w webull-chrome-page-key-2-e webull-chrome-page-key-3-b \
   webull-chrome-page-key-4-u webull-chrome-page-key-5-l webull-chrome-page-key-6-l \
   webull-chrome-page-space webull-chrome-page-backspace webull-chrome-page-space-again \
-  bottom-letters bottom-multiline bottom-web emoji-hug; do
+  bottom-letters bottom-multiline bottom-web emoji-hug bottom-dark bottom-light; do
   test -s "emulator-screenshots/sk-${name}.png"
 done
 find emulator-screenshots -type f -name '*.png' -print

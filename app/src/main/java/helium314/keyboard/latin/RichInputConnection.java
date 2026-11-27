@@ -156,6 +156,27 @@ public final class RichInputConnection implements PrivateCommandPerformer {
 
     /** True after this session committed text, even if the app then reports an unknown selection. */
     private boolean mAcceptedText;
+    /** When the keyboard itself last inserted text (dictation). 0 = none pending. */
+    private long mOwnInsertAt;
+    /** How long a live "empty" read may lag behind text the keyboard just inserted. */
+    private static final long OWN_INSERT_GRACE_MS = 1500;
+
+    /**
+     * The keyboard just put text into the field. The app applies it a moment later, so a live
+     * read in that window can still say "empty". Do not let that stale read turn Send into the mic.
+     */
+    public void noteOwnInsert() {
+        mOwnInsertAt = SystemClock.uptimeMillis();
+        mAcceptedText = true;
+    }
+
+    /**
+     * End the grace on evidence: the keyboard edited the field again, or the app reported where
+     * the insert landed. After that, an empty read is the truth. The 1.5 s timer is only a cap.
+     */
+    public void clearOwnInsertGrace() {
+        mOwnInsertAt = 0;
+    }
     /** The last probe could not read the editor. Not the same as an empty field. */
     private boolean mTextUnreadable;
 
@@ -311,7 +332,13 @@ public final class RichInputConnection implements PrivateCommandPerformer {
             mTextUnreadable = false;
             return remember(FIELD_TEXT);
         }
-        // A live empty read wins over a stale cursor position from when the field opened.
+        // A live empty read wins over a stale cursor position from when the field opened,
+        // but not over text the keyboard inserted a moment ago that the app has not applied yet.
+        if (explicitEmpty && mOwnInsertAt != 0
+                && SystemClock.uptimeMillis() - mOwnInsertAt < OWN_INSERT_GRACE_MS) {
+            mTextUnreadable = false;
+            return remember(FIELD_TEXT);
+        }
         if (explicitEmpty) {
             mAcceptedText = false;
             mTextUnreadable = false;
@@ -491,6 +518,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     public void finishComposingText() {
+        clearOwnInsertGrace();
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
         // TODO: this is not correct! The cursor is not necessarily after the composing text.
@@ -553,6 +581,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      * @param newCursorPosition The new cursor position around the text.
      */
     public void commitText(final CharSequence text, final int newCursorPosition) {
+        clearOwnInsertGrace();
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
         if (DebugFlags.DEBUG_ENABLED)
@@ -670,6 +699,15 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         }
         if (length < 2) return Constants.NOT_A_CODE;
         return mCommittedTextBeforeComposingText.charAt(length - 2);
+    }
+
+    /** Forget the local copy so a cleared field is not written back as composing text. */
+    public void dropCachedText() {
+        mOwnInsertAt = 0;
+        mComposingText.setLength(0);
+        mCommittedTextBeforeComposingText.setLength(0);
+        mExpectedSelStart = INVALID_CURSOR_POSITION;
+        mExpectedSelEnd = INVALID_CURSOR_POSITION;
     }
 
     @Nullable public CharSequence getTextBeforeCursor(final int n, final int flags) {
@@ -796,6 +834,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     public void deleteTextBeforeCursor(final int beforeLength) {
+        clearOwnInsertGrace();
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         // TODO: the following is incorrect if the cursor is not immediately after the composition.
         //  Right now we never come here in this case because we reset the composing state before we
@@ -922,6 +961,7 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     // return whether the text was (probably) set correctly
     // unfortunately this is necessary in some cases
     public boolean setComposingText(final CharSequence text, final int newCursorPosition) {
+        clearOwnInsertGrace();
         if (DEBUG_BATCH_NESTING) checkBatchEdit();
         if (DEBUG_PREVIOUS_TEXT) checkConsistencyForDebug();
         mExpectedSelStart += text.length() - mComposingText.length();

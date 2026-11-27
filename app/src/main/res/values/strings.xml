@@ -243,7 +243,7 @@
     <!-- "delete_swipe" option to delete entire words by swiping. -->
     <string name="delete_swipe_words">Words</string>
     <!-- Preferences item and dialog title for backup and restore -->
-    <string name="backup_restore_title">Save a copy</string>
+    <string name="backup_restore_title">Save/Load Your Data</string>
     <string name="save_copy_summary">Words you type, shortcuts, the + menu, and settings. A file you choose on this phone. Nothing is uploaded.</string>
     <!-- Message for backup and restore dialog -->
     <string name="backup_restore_message">Saves the words you have typed, your personal dictionary, text shortcuts, the + menu, and every setting. Loading a copy replaces what is on this phone. Nothing is uploaded.</string>
@@ -257,6 +257,11 @@
     <string name="button_restore">Load</string>
     <!-- Message when backup is restored successfully -->
     <string name="backup_restored">Copy loaded</string>
+    <string name="backup_saved_confirmation">Your data is saved. Keep the file somewhere safe, and use Load to bring it back.</string>
+    <plurals name="backup_loaded_confirmation">
+        <item quantity="one">Your data is loaded: %d text shortcut, your learned words and your settings.</item>
+        <item quantity="other">Your data is loaded: %d text shortcuts, your learned words and your settings.</item>
+    </plurals>
     <!-- Preferences item for format for timestamp keycode -->
     <string name="timestamp_format_title">Format for timestamp key</string>
     <!-- Message in preferences how to get timestamp key -->
@@ -454,6 +459,8 @@
     <string name="prefs_emoji_skin_tone_neutral">Neutral</string>
     <!-- Title of the setting for customizing space bar text -->
     <string name="prefs_space_bar_text">Custom text on space bar</string>
+    <!-- Drawn on the space bar. The subtype name is not drawn: scaling it produced a stray glyph. -->
+    <string name="space_bar_label" translatable="false">space</string>
     <!-- Title of the setting for adding / removing custom font file -->
     <string name="custom_font">Set custom font from file</string>
     <!-- Title of the setting for adding / removing custom font file used only for emojis -->

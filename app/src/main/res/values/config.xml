@@ -20,8 +20,8 @@
          223dp normalizes to 213pt. The strip is 47.1dp, which normalizes to 45pt. -->
     <dimen name="config_default_keyboard_height">223.0dp</dimen>
     <fraction name="config_max_keyboard_height">46%p</fraction>
-    <!-- Floor stays under the 223dp default, or the old 61.8% width clamp would stretch the keys. -->
-    <fraction name="config_min_keyboard_height">-50%p</fraction>
+    <!-- Floor at 61.8% of the width, as in 1.0.9: Zen preferred those slightly bigger keys (Nov 26). -->
+    <fraction name="config_min_keyboard_height">-61.8%p</fraction>
 
     <dimen name="config_popup_keys_keyboard_key_height">52.8dp</dimen>
     <!-- Amount of allowance for selecting keys in a mini popup keyboard by sliding finger. -->

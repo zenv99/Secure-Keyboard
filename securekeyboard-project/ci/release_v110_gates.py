@@ -532,7 +532,10 @@ def text_replacement_omw(failures: list[str]) -> None:
             f"cp /data/local/tmp/sk-replacements.txt {root}/files/text_replacements.txt; "
             f"uid=$(stat -c %u {root}); gid=$(stat -c %g {root}); "
             f"chown $uid:$gid {root}/files/text_replacements.txt; "
-            f"chmod 660 {root}/files/text_replacements.txt; fi"
+            f"chmod 660 {root}/files/text_replacements.txt; "
+            # cp as root leaves a shell SELinux label; the app cannot read it and moves it to .bak.
+            f"restorecon {root}/files/text_replacements.txt 2>/dev/null; "
+            f"ls -lZ {root}/files/ | grep -i replacement; fi"
         )
     sh(f"am force-stop {PKG}")
     time.sleep(0.4)
@@ -543,9 +546,21 @@ def text_replacement_omw(failures: list[str]) -> None:
     time.sleep(0.4)
     sh(KEYS.tap("space") + "; sleep 0.5")
     got = read_text()
-    print(f"OMW got={got!r}")
+    waited = 0.5
+    while phrase not in got and waited < 3.0:
+        time.sleep(0.3)
+        waited += 0.3
+        got = read_text()
+    print(f"OMW got={got!r} after {waited:.1f}s")
+    for root in (f"/data/user_de/0/{PKG}", f"/data/user/0/{PKG}"):
+        print("OMW files", root, sh(f"ls -lZ {root}/files/ 2>/dev/null | grep -i replacement").strip())
     if phrase not in got:
         failures.append(f"omw did not expand: got {got!r} want {phrase!r}")
+    # Remove the test shortcut again. The slang gate after this must see omw stay omw.
+    for root in (f"/data/user_de/0/{PKG}", f"/data/user/0/{PKG}"):
+        sh(f"rm -f {root}/files/text_replacements.txt {root}/files/text_replacements.txt.prev")
+    sh(f"am force-stop {PKG}")
+    time.sleep(0.4)
 
 
 def learning_gate(apk: str, failures: list[str]) -> None:
@@ -588,7 +603,23 @@ def wait_for_probe(seconds: float = 8.0) -> str:
         time.sleep(0.4)
         log = sh("logcat -d -s TapBench:I SecureKeyboard.Autocorrect:I SecureKeyboard.Learn:I")
         if "typed=" in log or "TEXT=" in log:
-            time.sleep(0.5)
+            # The correction is logged before its commit reaches the field. Wait until the
+            # field holds text and stops changing (up to 4 s), so a late commit is not read as
+            # blank here and then leaked into the next word's field.
+            seen = time.time()
+            last, stable = None, 0
+            while time.time() - seen < 4.0:
+                time.sleep(0.3)
+                current = exact(read_text())
+                if current and current == last:
+                    stable += 1
+                    if stable >= 2:
+                        print(f"SETTLE {time.time() - seen:.1f}s")
+                        return current
+                else:
+                    stable = 0
+                last = current
+            print(f"SETTLE timeout last={last!r}")
             return exact(read_text())
     return exact(read_text())
 
@@ -1325,22 +1356,31 @@ def screen_pixels() -> tuple[int, int, bytes] | None:
     return width, height, pixels
 
 
+def _pixel(pixels: bytes, width: int, height: int, x: int, y: int):
+    x = max(0, min(width - 1, x))
+    y = max(0, min(height - 1, y))
+    index = (y * width + x) * 4
+    return pixels[index], pixels[index + 1], pixels[index + 2]
+
+
 def patch_has_ink(pixels: bytes, width: int, height: int, x: int, y: int) -> bool:
-    """A drawn letter is a dark mark. The trackpad surface has none."""
-    dark = 0
+    """A drawn letter is a mark that differs from the key's own face.
+
+    The trackpad no longer paints a white sheet (Zen, Nov 27): keys keep their colors and only
+    the labels go. So the face color is read beside the label, inside the same key, and a
+    letter is ink only where it stands out from that face (dark keys included).
+    """
+    pitch = abs(KEYS.centers["w"][0] - KEYS.centers["q"][0]) if {"q", "w"} <= KEYS.centers.keys() else 90
+    side = max(10, int(pitch * 0.33))
+    faces = [_pixel(pixels, width, height, x - side, y), _pixel(pixels, width, height, x + side, y)]
+    face = tuple(sorted(c[i] for c in faces)[0] for i in range(3))
+    marked = 0
     for dy in range(-6, 7):
-        yy = y + dy
-        if yy < 0 or yy >= height:
-            continue
         for dx in range(-6, 7):
-            xx = x + dx
-            if xx < 0 or xx >= width:
-                continue
-            index = (yy * width + xx) * 4
-            red, green, blue = pixels[index], pixels[index + 1], pixels[index + 2]
-            if red < 90 and green < 90 and blue < 90:
-                dark += 1
-    return dark >= 4
+            r, g, b = _pixel(pixels, width, height, x + dx, y + dy)
+            if abs(r - face[0]) + abs(g - face[1]) + abs(b - face[2]) > 150:
+                marked += 1
+    return marked >= 4
 
 
 def trackpad_highlight_holds(failures: list[str]) -> None:

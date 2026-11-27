@@ -139,10 +139,13 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                     val dictUri by dictUriFlow.collectAsState()
                     val crashReports by crashReportFiles.collectAsState()
                     val crashFilePicker = filePicker { saveCrashReports(it) }
+                    val forceWelcome = intent?.getBooleanExtra("force_welcome", false) == true
                     var showWelcomeWizard by rememberSaveable { mutableStateOf(
-                        intent?.getBooleanExtra("skip_welcome", false) != true && (
-                            !UncachedInputMethodManagerUtils.isThisImeCurrent(this, imm)
-                                || !UncachedInputMethodManagerUtils.isThisImeEnabled(this, imm))
+                        forceWelcome || (
+                            intent?.getBooleanExtra("skip_welcome", false) != true && (
+                                !UncachedInputMethodManagerUtils.isThisImeCurrent(this, imm)
+                                    || !UncachedInputMethodManagerUtils.isThisImeEnabled(this, imm))
+                        )
                     ) }
                     var afterWizard by rememberSaveable { mutableStateOf<String?>(null) }
                     if (spellchecker)
@@ -163,8 +166,17 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                         }
                     else if (showWelcomeWizard) {
                         WelcomeWizard(
-                            close = { showWelcomeWizard = false },
-                            finish = { showWelcomeWizard = false },
+                            // Up, system back, and "Configure the keyboard" all land on
+                            // main settings. Finished does the same. None of them leave
+                            // a wizard entry on the back stack.
+                            close = {
+                                afterWizard = null
+                                showWelcomeWizard = false
+                            },
+                            finish = {
+                                afterWizard = null
+                                showWelcomeWizard = false
+                            },
                             openLanguages = {
                                 afterWizard = SettingsDestination.Languages
                                 showWelcomeWizard = false

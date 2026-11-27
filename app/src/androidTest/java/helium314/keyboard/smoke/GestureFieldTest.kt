@@ -107,13 +107,16 @@ class GestureFieldTest {
         }
         val fresh = mutableListOf<String>()
         instrumentation.runOnMainSync { fresh.addAll(ime.toolbarLabelsForTest()) }
+        // Location left the menu when the location permission was removed (1.0.11).
+        // Autofill joined it when password and card suggestions moved behind the plus (1.0.11).
         val expected = listOf(
-            "Photos and Video", "Camera", "Location", "Contact", "Document",
+            "Photos and Video", "Camera", "Contact", "Document", "Autofill",
             "Emoji", "Clipboard", "Text shortcuts", "Settings",
         )
         for (label in expected) {
             assertTrue("fresh menu is $fresh", fresh.contains(label))
         }
+        assertTrue("location is back in the menu: $fresh", "Location" !in fresh)
         val plus = device.wait(Until.findObject(By.desc("More keys")), 15000)
             ?: throw AssertionError("plus button not shown")
         plus.click()

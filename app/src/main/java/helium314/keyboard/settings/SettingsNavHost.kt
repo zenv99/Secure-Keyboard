@@ -2,6 +2,7 @@
 package helium314.keyboard.settings
 
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
@@ -53,14 +54,18 @@ fun SettingsNavHost(
     val animation = tween<IntOffset>(durationMillis = duration)
 
     fun goBack() {
+        // A screen opened straight from setup still has main settings underneath.
+        // Back must land there, and must not reopen the wizard.
         if (!navController.popBackStack()) onClickBack()
     }
 
+    val requested = startDestination?.takeUnless {
+        it == SettingsDestination.DataGathering || it == SettingsDestination.DataReview
+    } ?: SettingsDestination.Settings
+
     NavHost(
         navController = navController,
-        startDestination = startDestination?.takeUnless {
-            it == SettingsDestination.DataGathering || it == SettingsDestination.DataReview
-        } ?: SettingsDestination.Settings,
+        startDestination = SettingsDestination.Settings,
         enterTransition = { slideInHorizontally(initialOffsetX = { +it * dir }, animationSpec = animation) },
         exitTransition = { slideOutHorizontally(targetOffsetX = { -it * dir }, animationSpec = animation) },
         popEnterTransition = { slideInHorizontally(initialOffsetX = { -it * dir }, animationSpec = animation) },
@@ -136,6 +141,11 @@ fun SettingsNavHost(
         }
         composable(SettingsDestination.Subtype + "{subtype}") {
             SubtypeScreen(initialSubtype = it.arguments?.getString("subtype")!!.toSettingsSubtype(), onClickBack = ::goBack)
+        }
+    }
+    LaunchedEffect(requested) {
+        if (requested != SettingsDestination.Settings) {
+            navController.navigate(requested) { launchSingleTop = true }
         }
     }
     if (target.value != SettingsDestination.Settings/* && target.value != navController.currentBackStackEntry?.destination?.route*/)
