@@ -221,6 +221,28 @@ object SettingsBackup {
         return Restored(files, protectedFiles, preferences, protectedPreferences, personalWords, hadPersonalWords, database)
     }
 
+    /**
+     * After a load, put back every file from [previous] that the backup did not contain.
+     * A backup from before shortcuts were saved (1.0.7 and older) used to wipe the shortcuts and
+     * learned words on the phone (Zen, Nov 27). The backup still wins for every file it has.
+     * Returns the relative paths that were kept.
+     */
+    fun keepFilesMissingFromBackup(previous: File, restoredRoot: File): List<String> {
+        if (!previous.isDirectory) return emptyList()
+        val prefix = previous.path + File.separator
+        val kept = ArrayList<String>()
+        previous.walk().forEach { file ->
+            if (!file.isFile) return@forEach
+            val relative = file.path.removePrefix(prefix).replace('\\', '/')
+            val target = File(restoredRoot, relative)
+            if (target.exists()) return@forEach
+            target.parentFile?.mkdirs()
+            file.copyTo(target)
+            kept.add(relative)
+        }
+        return kept
+    }
+
     /** Write restored files into [root]. Returns false if any name would leave the directory. */
     fun restoreFiles(root: File, files: Map<String, ByteArray>): Boolean {
         root.mkdirs()
