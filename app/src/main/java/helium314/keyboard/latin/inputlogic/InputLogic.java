@@ -2715,6 +2715,7 @@ public final class InputLogic {
         // their/there, its/it's, form/from, and ill/I'll. A real word is swapped only
         // when the dictionary bigram for the other spelling is clearly stronger.
         // An ungrounded swap, including ill → I'll after "are", is put back.
+        boolean contextRepaired = false;
         if (settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null && !userShortcut) {
             String previousWord = null;
             try {
@@ -2742,6 +2743,23 @@ public final class InputLogic {
                 autoCorrectionOrNull = null;
                 mWordComposer.setAutoCorrection(null);
             }
+            // A real word that does not fit after the previous one, when a word one slip away
+            // does: "the was" -> "the way", "are yo" -> "are you" (Zen, Nov 27).
+            // A word the user put back with backspace is theirs and is never repaired.
+            if (endorsed == null && previousWord != null && stringToCommit.indexOf(' ') < 0
+                    && !helium314.keyboard.latin.autocorrect.AcceptedTypedWords.remembers(typedWord)) {
+                final String repaired = helium314.keyboard.latin.autocorrect.ContextCorrection.repairRealWord(
+                        stringToCommit, previousWord,
+                        (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
+                if (repaired != null) {
+                    contextRepaired = true;
+                    stringToCommit = capsMatchingTypedWord(typedWord, repaired);
+                    autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
+                            SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
+                            SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+                    mWordComposer.setAutoCorrection(autoCorrectionOrNull);
+                }
+            }
         }
         // "sejd" must not become "Used", and "uo" must not become "Duo".
         // A lowercase typed word does not gain a leading capital on a one-word fix.
@@ -2760,7 +2778,7 @@ public final class InputLogic {
         // Slang, learned words, abbreviations, and common words are protected
         // after every other rule. A learned replacement and a grounded
         // their/there swap still stand. "id" may still become "i'd".
-        if (!learnedChoice && typedWord != null && stringToCommit != null && !userShortcut
+        if (!learnedChoice && !contextRepaired && typedWord != null && stringToCommit != null && !userShortcut
                 && !isIdContraction(typedWord, stringToCommit)
                 && !helium314.keyboard.latin.autocorrect.ContextCorrection.isUngroundedSwap(typedWord, stringToCommit)
                 && !helium314.keyboard.latin.autocorrect.AutocorrectPolicy.INSTANCE
