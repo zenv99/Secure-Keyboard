@@ -205,6 +205,9 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
                     throw Exception("nothing to restore in the given file")
 
                 Database.copyFromDb(restoredDb, ctx)
+                // What the backup does not have stays as it was on the phone.
+                SettingsBackup.keepFilesMissingFromBackup(filesDir2, filesDir)
+                SettingsBackup.keepFilesMissingFromBackup(deviceProtectedFilesDir2, deviceProtectedFilesDir)
                 filesDir2.deleteRecursively()
                 deviceProtectedFilesDir2.deleteRecursively()
                 // A Toast from this background thread never showed (its Looper never ran), so
