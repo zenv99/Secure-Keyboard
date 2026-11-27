@@ -38,4 +38,14 @@ class ContextRepairTest {
         assertNull(ContextCorrection.repairRealWord("wax", "the", ContextCorrection.NgramScore { l, r ->
             if ("$l $r" == "the war") 120 else 0 }))
     }
+
+    @Test fun twoSlipMissesPickTheSuggestionThatFitsTheSentence() {
+        val pairs = mapOf("you want" to 170, "you what" to 20, "to meet" to 150, "to net" to 15, "to met" to 10)
+        val score = ContextCorrection.NgramScore { l, r -> pairs["$l $r"] ?: 0 }
+        assertEquals("want", ContextCorrection.rerankBySentence("what", "you", listOf("what", "want", "whats"), score))
+        assertEquals("meet", ContextCorrection.rerankBySentence("net", "to", listOf("net", "nett", "meet", "met"), score))
+        // Only the top five suggestions, and only a clear winner.
+        assertNull(ContextCorrection.rerankBySentence("net", "to", listOf("net", "a", "b", "c", "d", "meet"), score))
+        assertNull(ContextCorrection.rerankBySentence("what", "you", listOf("what", "whit"), score))
+    }
 }

@@ -75,6 +75,39 @@ object ContextCorrection {
         return best
     }
 
+    /**
+     * Two-slip misses: "do you want to meet" came out "i'd yi what to net" (Zen, Nov 27). The
+     * suggestion engine already lists the words that are spatially close to what was typed;
+     * this picks one of them when the previous word makes it a very common pair and the word
+     * about to be committed is not. [candidates] come from the suggestion strip, best first.
+     */
+    @JvmStatic
+    fun rerankBySentence(commit: String, previous: String?, candidates: List<String>, ngram: NgramScore): String? {
+        val key = surface(commit)
+        if (key.isEmpty() || key.length > 14) return null
+        val prev = previous?.let { surface(it) }.orEmpty()
+        if (prev.isEmpty() || prev.any { it !in 'a'..'z' && it != '\'' }) return null
+        val kept = ngram.score(prev, key)
+        if (kept >= STRONG) return null
+        var best: String? = null
+        var bestScore = 0
+        for ((rank, raw) in candidates.withIndex()) {
+            if (rank >= 5) break
+            val candidate = surface(raw)
+            if (candidate.isEmpty() || candidate == key || candidate.any { it == ' ' }) continue
+            val score = ngram.score(prev, candidate)
+            if (score > bestScore) {
+                bestScore = score
+                best = raw
+            }
+        }
+        if (best == null || bestScore < STRONG_RERANK) return null
+        if (bestScore < kept + 60 || bestScore < kept * 3) return null
+        return best
+    }
+
+    private const val STRONG_RERANK = 120
+
     /** A bigram this strong is a common pair ("are you", "the way"). */
     private const val STRONG = 100
     private const val STRONG_FAR = 140
