@@ -705,9 +705,13 @@ object ProximityAutocorrect {
         }
         exactThree(letters, words)?.let { return it }
         var best = bestSplit(letters, words)
+        var fuzzyWon = false
         val fuzzyBoth = fuzzyBothSides(letters, words, distance)
         val exactPhrase = best != null && best.first.count { it == ' ' } >= 2
-        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) best = fuzzyBoth
+        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) {
+            best = fuzzyBoth
+            fuzzyWon = true
+        }
         if (letters.length >= 6) {
             for (i in 1 until letters.lastIndex) {
                 val ch = letters[i]
@@ -715,12 +719,37 @@ object ProximityAutocorrect {
                 val cut = letters.removeRange(i, i + 1)
                 if (cut in DO_NOT_SPLIT || isExactVocabularyWord(cut, words, distance)) continue
                 val split = bestSplit(cut, words)
-                if (split != null && (best == null || split.second > best.second)) best = split
+                if (split != null && (best == null || split.second > best.second)) {
+                    best = split
+                    fuzzyWon = false
+                }
                 val fuzzy = fuzzyPair(cut, words, distance)
-                if (fuzzy != null && (best == null || fuzzy.second > best.second)) best = fuzzy
+                if (fuzzy != null && (best == null || fuzzy.second > best.second)) {
+                    best = fuzzy
+                    fuzzyWon = true
+                }
             }
         }
+        if (best != null && fuzzyWon && !fuzzySplitAllowed(typed, letters, best.first, words, distance)) return null
         return best?.first
+    }
+
+    /**
+     * A split built from guessed halves is a last resort. Zen (Nov 27): a slipped "minutes" came
+     * out "i'm he's", and "thanks" came out "That js". A guessed split never invents
+     * contractions the user did not type, and loses to one common word that is a close match.
+     */
+    private fun fuzzySplitAllowed(
+        typed: String, letters: String, split: String, words: WordSource, distance: (Char, Char) -> Float,
+    ): Boolean {
+        val typedApostrophe = typed.any { it == '\'' || it == '’' }
+        if (!typedApostrophe && split.any { it == '\'' || it == '’' }) return false
+        val single = correct(typed, words, distance) ?: return true
+        if (single.any { it == ' ' }) return true
+        val singleLetters = AutocorrectPolicy.lettersOf(single)
+        val probability = words.exact(singleLetters)?.second ?: return true
+        if (probability < 100) return true
+        return alignmentCost(letters, singleLetters, distance, 2.6f) > 2.0f
     }
 
     /**
