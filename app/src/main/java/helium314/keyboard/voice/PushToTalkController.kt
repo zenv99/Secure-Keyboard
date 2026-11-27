@@ -131,6 +131,15 @@ class PushToTalkController @JvmOverloads constructor(
             return false
         }
         if (held) return true // repeated down events must not start a second session
+        // $2.99 unlock: after the free trial the big key opens the pay screen instead of recording.
+        if (!helium314.keyboard.voice.unlock.DictationAccess.tryStartDictation(context)) {
+            DictationLog.add(context, "trial over, pay screen")
+            context.startActivity(
+                Intent(context, helium314.keyboard.voice.unlock.UnlockActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            return false
+        }
         // A previous hold that never delivered its last message must not block this one.
         rebinds = 0
         awaiting = false

@@ -34,6 +34,15 @@ android {
             (if (testAbis.isEmpty()) listOf("arm64-v8a") else testAbis).forEach { abiFilters.add(it) }
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        // $2.99 dictation unlock. All three are public values, never a secret: the public key
+        // that checks unlock keys, and the two checkout pages opened in the browser. Empty keeps
+        // payments off and dictation free. The private signing key is never in the repo or CI.
+        fun publicValue(property: String, env: String): String =
+            ((project.findProperty(property) as String?) ?: System.getenv(env) ?: "")
+                .filter { it.isLetterOrDigit() || it in ":/._-?=&%+~#" }
+        buildConfigField("String", "SK_UNLOCK_PUBLIC_KEY", "\"${publicValue("skUnlockPublicKey", "SK_UNLOCK_PUBLIC_KEY")}\"")
+        buildConfigField("String", "SK_STRIPE_LINK", "\"${publicValue("skStripeLink", "SK_STRIPE_LINK")}\"")
+        buildConfigField("String", "SK_CRYPTO_LINK", "\"${publicValue("skCryptoLink", "SK_CRYPTO_LINK")}\"")
     }
 
     // Permanent signing key (kept only in GitHub secrets) so every build can update the previous one.
