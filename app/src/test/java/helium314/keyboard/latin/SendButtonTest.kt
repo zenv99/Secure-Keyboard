@@ -217,6 +217,31 @@ class SendButtonTest {
         assertEquals("thanks", ShadowInputMethodService.text.trim())
     }
 
+    @Test fun aTailThatRepeatsTheLastSentenceAfterReleaseIsTypedOnce() {
+        // Zen (Nov 28): the last sentence of a dictation came out twice.
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("Can you use the same process as Claude")
+        latinIME.onDictatedText("because his process was better than yours? It was better than yours")
+        latinIME.releaseHoldForTest()
+        latinIME.onDictatedText("It was better than yours.")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals(
+            "Can you use the same process as Claude because his process was better than yours? It was better than yours",
+            ShadowInputMethodService.text.trim(),
+        )
+    }
+
+    @Test fun theSameWordsSpokenAgainWhileTheHoldIsDownAreKept() {
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("see you at nine")
+        latinIME.onDictatedText("see you at nine")
+        latinIME.releaseHoldForTest()
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("see you at nine see you at nine", ShadowInputMethodService.text.trim())
+    }
+
     @Test fun aClearSeenWhileTheHoldIsDownNeverDropsTheDictation() {
         // Zen (Nov 28): "missing dictation occasionally, completely".
         startField(whatsAppOptions(), chatInput())

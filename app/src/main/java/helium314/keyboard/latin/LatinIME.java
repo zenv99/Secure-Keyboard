@@ -1377,6 +1377,8 @@ public class LatinIME extends InputMethodService implements
     private boolean mHoldDown = false;
     /** This hold has already put words into the box. */
     private boolean mDictatedThisHold = false;
+    /** What this hold has typed so far, to catch a tail result that repeats its last words. */
+    private String mHoldText = "";
 
     /**
      * Zen (Nov 28): after dictating he tapped Keyline's own send button, the message went, and
@@ -1400,6 +1402,7 @@ public class LatinIME extends InputMethodService implements
         mDropLateDictation = false;
         mHoldDown = true;
         mDictatedThisHold = false;
+        mHoldText = "";
     }
 
     @androidx.annotation.VisibleForTesting
@@ -1412,6 +1415,7 @@ public class LatinIME extends InputMethodService implements
         mDropLateDictation = false;
         mHoldDown = true;
         mDictatedThisHold = false;
+        mHoldText = "";
         mPushToTalk.onPress();
         mPushToTalkGesture = true; // even when only the permission screen opened, never fall back to another IME
     }
@@ -2063,6 +2067,14 @@ public class LatinIME extends InputMethodService implements
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
         String toInsert = helium314.keyboard.voice.SpokenPunctuation.INSTANCE.apply(text.trim());
         if (toInsert.isEmpty()) return;
+        if (mDictationRunning && !mHoldDown && !mHoldText.isEmpty()) {
+            // After release, the tail decode can repeat the sentence just typed. Keep only what is new.
+            toInsert = app.securekeyboard.asr.DictationPipeline.INSTANCE.dropRepeatedTail(mHoldText, toInsert).trim();
+            if (toInsert.isEmpty()) {
+                helium314.keyboard.voice.DictationLog.INSTANCE.add(this, "tail repeated the last words, dropped");
+                return;
+            }
+        }
         if (mDropLateDictation) {
             // The app sent and cleared the box (see onFieldClearedByApp). Drop the late words only
             // while the box is still empty; if anything is in it now, it was not a send.
@@ -2099,6 +2111,8 @@ public class LatinIME extends InputMethodService implements
         if (!toInsert.trim().isEmpty()) {
             mInputLogic.mConnection.noteOwnInsert();
             mDictatedThisHold = true;
+            mHoldText = (mHoldText + " " + toInsert.trim()).trim();
+            if (mHoldText.length > 600) mHoldText = mHoldText.substring(mHoldText.length - 600);
         }
         updateVoiceKeyMode();
     }

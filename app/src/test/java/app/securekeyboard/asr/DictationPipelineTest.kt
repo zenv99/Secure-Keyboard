@@ -18,6 +18,34 @@ class DictationPipelineTest {
             "about the garden gate"
         ).split(" ")
 
+    private val typed = "Can you use the same process as Claude because his process was better than yours? It was better than yours"
+
+    @Test fun aTailThatRepeatsTheLastSentenceIsDropped() {
+        assertEquals("", DictationPipeline.dropRepeatedTail(typed, "It was better than yours."))
+    }
+
+    @Test fun aTailThatRepeatsTheLastSentenceWithOneWordOffIsDropped() {
+        assertEquals("", DictationPipeline.dropRepeatedTail(typed, "it was better then your"))
+    }
+
+    @Test fun onlyTheNewWordsAfterARepeatedRunAreKept() {
+        assertEquals(
+            "Thanks a lot",
+            DictationPipeline.dropRepeatedTail(typed, "was better than yours. Thanks a lot"),
+        )
+    }
+
+    @Test fun shortRepeatsAndDifferentTextAreKept() {
+        assertEquals("yes", DictationPipeline.dropRepeatedTail("yes", "yes"))
+        assertEquals("no no", DictationPipeline.dropRepeatedTail("no no", "no no"))
+        assertEquals("see you soon", DictationPipeline.dropRepeatedTail(typed, "see you soon"))
+        // a run that is not the end of what was typed is new speech
+        assertEquals(
+            "it was better",
+            DictationPipeline.dropRepeatedTail("it was better than yours but ok", "it was better"),
+        )
+    }
+
     @Test fun wavFixtureKeepsTheFinalClauseThatAReleaseUsedToDrop() {
         val pcm = loadFixture()
         assertEquals(words.size, bursts(pcm))
