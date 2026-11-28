@@ -1,0 +1,5 @@
+name = "sk-unlock"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+# Secrets are set with `wrangler secret put STRIPE_KEY` and `wrangler secret put SK_SIGNING_SEED`.
