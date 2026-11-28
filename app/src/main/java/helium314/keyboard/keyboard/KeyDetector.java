@@ -147,7 +147,7 @@ public class KeyDetector {
         if (primaryKey != null && primaryKey.getCode() != helium314.keyboard.latin.common.Constants.CODE_SPACE
                 && Character.isLetter(primaryKey.getCode())) {
             final Key space = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
-            if (space != null && SpaceBarHit.claimsLetterEdge(touchX, touchY, space.getX(),
+            if (space != null && SpaceBarHit.claimsLetterEdge(Character.toLowerCase((char) primaryKey.getCode()), touchX, touchY, space.getX(),
                     space.getX() + space.getWidth(), space.getY(), primaryKey.getY() + primaryKey.getHeight(),
                     mKeyboard.mMostCommonKeyHeight)) {
                 primaryKey = space;

@@ -705,11 +705,16 @@ f""", // no newline at the end
         assertTrue(spaceKey.width > enter.width, "space ${spaceKey.width} check ${enter.width}")
         assertTrue(spaceKey.height > enter.height, "space ${spaceKey.height} should be taller than check ${enter.height}")
         assertEquals(Constants.CODE_SPACE, detector.detectHitKey(spaceKey.x + spaceKey.width / 2, spaceKey.y + 1)?.code)
-        // Zen (Nov 27): the low edge of b and v counts as space; the middle of b is still b.
+        // Zen (Nov 27): the low edge of b counts as space; the middle of b is still b.
         val b = keyboard.sortedKeys.first { it.code == 'b'.code }
-        val edgeY = spaceKey.y - (keyboard.mMostCommonKeyHeight * 0.15f).toInt()
+        val edgeY = spaceKey.y - (keyboard.mMostCommonKeyHeight * 0.08f).toInt()
         assertEquals(Constants.CODE_SPACE, detector.detectHitKey(b.x + b.width / 2, edgeY)?.code)
         assertEquals('b'.code, detector.detectHitKey(b.x + b.width / 2, b.y + b.height / 2)?.code)
+        // Zen (Nov 28): "tonight" came out "to jut". A low tap on n stays n.
+        val n = keyboard.sortedKeys.first { it.code == 'n'.code }
+        if (n.x + n.width / 2 in spaceKey.x until spaceKey.x + spaceKey.width) {
+            assertEquals('n'.code, detector.detectHitKey(n.x + n.width / 2, edgeY)?.code)
+        }
         // The space bar fills the band under the bottom row.
         assertTrue(spaceKey.y + spaceKey.height > enter.y + enter.height, "space reaches lower than the check")
         val letter = keyboard.sortedKeys.firstOrNull { it.label == "q" || it.label == "a" }
