@@ -46,6 +46,40 @@ class DictationPipelineTest {
         )
     }
 
+    @Test fun aSeamThatRepeatsTheLastWordsWithADifferentLeadInIsJoinedOnce() {
+        // Zen (Nov 28): "...The patient came out correctly. It came out correctly."
+        val first = "My last statement and dictation came out. The patient came out correctly"
+        assertEquals(first, DictationPipeline.joinChunk(first, "It came out correctly."))
+        assertEquals(first, DictationPipeline.joinChunk(first, "came out correctly"))
+        assertEquals("$first and then some", DictationPipeline.joinChunk(first, "It came out correctly and then some"))
+        // a letter off in the overlap is still the same speech
+        assertEquals(first, DictationPipeline.joinChunk(first, "came out corectly"))
+        assertEquals("", DictationPipeline.addedWords(first, "It came out correctly."))
+    }
+
+    @Test fun differentWordsAfterAChunkAreKept() {
+        assertEquals("see you soon at nine", DictationPipeline.joinChunk("see you soon", "at nine"))
+        assertEquals("go there now", DictationPipeline.joinChunk("go", "there now"))
+    }
+
+    @Test fun twoHoldsThatBothSayTestingAreNotMergedBecauseEachHoldStartsFromNothing() {
+        // The service keeps the joined text per hold (see AsrService sessionText), so the second
+        // "testing" is joined to an empty string, not to the first hold's words.
+        assertEquals("testing", DictationPipeline.joinChunk("", "testing"))
+        assertEquals("testing", DictationPipeline.addedWords("", "testing"))
+    }
+
+    @Test fun theMicrophoneStartClickIsSkippedOnceAndNotAgain() {
+        var left = DictationPipeline.START_SKIP_SAMPLES
+        val first = DictationPipeline.skipFromChunk(1600, left)
+        left -= first
+        assertEquals(DictationPipeline.START_SKIP_SAMPLES.coerceAtMost(1600), first)
+        var dropped = first
+        while (left > 0) { val d = DictationPipeline.skipFromChunk(1600, left); dropped += d; left -= d }
+        assertEquals(DictationPipeline.START_SKIP_SAMPLES, dropped)
+        assertEquals(0, DictationPipeline.skipFromChunk(1600, 0))
+    }
+
     @Test fun wavFixtureKeepsTheFinalClauseThatAReleaseUsedToDrop() {
         val pcm = loadFixture()
         assertEquals(words.size, bursts(pcm))

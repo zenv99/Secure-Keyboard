@@ -135,7 +135,21 @@ object DictationPipeline {
             if (same) break
             overlap--
         }
-        return (a + b.drop(overlap)).joinToString(" ")
+        if (overlap > 0) return (a + b.drop(overlap)).joinToString(" ")
+        // No exact overlap. The one-second overlap is decoded again with a word or two of different
+        // lead-in ("It came out correctly" after "... came out correctly"), or a letter off. A run
+        // of MIN_REPEAT_WORDS words that loosely matches the end of what is typed is the same
+        // speech, so it is not typed twice. Zen, Nov 28: "came out correctly" came out twice.
+        for (skip in 0..2) {
+            var k = min(min(a.size, b.size - skip), 8)
+            while (k >= MIN_REPEAT_WORDS) {
+                if ((0 until k).all { looseSame(a[a.size - k + it], b[skip + it]) }) {
+                    return (a + b.drop(skip + k)).joinToString(" ")
+                }
+                k--
+            }
+        }
+        return (a + b).joinToString(" ")
     }
 
     fun addedWords(previous: String, chunkText: String): String {
@@ -143,6 +157,12 @@ object DictationPipeline {
         val merged = wordsOf(joinChunk(previous, chunkText))
         return merged.drop(prev.size).joinToString(" ")
     }
+
+    /** The first samples of a capture hold the microphone's start-up click, which whisper can hear as a word. */
+    const val START_SKIP_SAMPLES = SAMPLE_RATE / 10
+
+    /** How many of [read] fresh samples to drop from the front while [skipLeft] samples of the start-up click remain. */
+    fun skipFromChunk(read: Int, skipLeft: Int): Int = min(read, skipLeft.coerceAtLeast(0))
 
     /** A repeated run shorter than this is never treated as an echo of what was already typed. */
     const val MIN_REPEAT_WORDS = 3
