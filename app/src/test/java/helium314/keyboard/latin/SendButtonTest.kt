@@ -7,6 +7,7 @@ import helium314.keyboard.ShadowInputMethodManager2
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.ShadowInputMethodService
 import helium314.keyboard.ShadowLocaleManagerCompat
 import org.junit.runner.RunWith
@@ -14,6 +15,7 @@ import org.robolectric.Robolectric
 import helium314.keyboard.StallGuardRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -286,6 +288,38 @@ class SendButtonTest {
         latinIME.onDictatedText("see you soon")
         latinIME.onDictationSessionFinished(true)
         assertEquals("on my way see you soon", ShadowInputMethodService.text.trim())
+    }
+
+    private fun noActionMultiline() = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+
+    private fun learnedBoxes(): Set<String> =
+        latinIME.prefs().getStringSet(helium314.keyboard.voice.NoSendFields.PREF, null) ?: emptySet()
+
+    @Test fun aSendTapTheAppIgnoresIsLearnedAfterOneTry() {
+        ShadowInputMethodService.currentPackageName = "org.example.chat"
+        ShadowInputMethodService.editorActionIgnoresText = true
+        startField(noActionMultiline(), chatInput())
+        type("hello")
+        latinIME.onSendKey()
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
+        assertEquals(1, learnedBoxes().size)
+    }
+
+    @Test fun aSendTapWhileADictationIsStillRunningIsNotLearnedAsIgnored() {
+        // Zen (Nov 28): after dictating, Send did not send. A tap made while the last words are
+        // still being decoded must not turn Send into the mic for that app.
+        ShadowInputMethodService.currentPackageName = "org.example.chat"
+        ShadowInputMethodService.editorActionIgnoresText = true
+        startField(noActionMultiline(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        latinIME.releaseHoldForTest()
+        ShadowLooper.idleMainLooper()
+        latinIME.onSendKey()
+        latinIME.onDictatedText("see you soon")
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
+        latinIME.onDictationSessionFinished(true)
+        assertTrue(learnedBoxes().isEmpty(), "learned: " + learnedBoxes())
     }
 
     @Test fun aClearSeenWhileTheHoldIsDownNeverDropsTheDictation() {

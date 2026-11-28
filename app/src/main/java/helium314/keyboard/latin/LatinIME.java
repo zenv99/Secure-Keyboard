@@ -1379,6 +1379,8 @@ public class LatinIME extends InputMethodService implements
     private boolean mDictatedThisHold = false;
     /** What this hold has typed so far, to catch a tail result that repeats its last words. */
     private String mHoldText = "";
+    /** Counts dictated insertions, so a Send tap can tell whether words arrived after it. */
+    private int mDictationInserts = 0;
 
     /**
      * Zen (Nov 28): after dictating he tapped Keyline's own send button, the message went, and
@@ -1453,8 +1455,13 @@ public class LatinIME extends InputMethodService implements
         if (pkg.equals(getPackageName())) return;
         final String route = helium314.keyboard.voice.DictationSendPolicy.INSTANCE.routeName(
                 ei.imeOptions, ei.inputType, ei.actionId, ei.actionLabel != null);
+        // A tap while a dictation is still being decoded cannot be judged: the box is about to
+        // change for another reason. Learning it would turn Send into the mic for good in that app.
+        final boolean dictating = mDictationRunning;
+        final int inserts = mDictationInserts;
         mHandler.postDelayed(() -> {
             if (getCurrentInputConnection() != ic) return;
+            if (dictating || mDictationRunning || mDictationInserts != inserts) return;
             final String now = fieldSnapshot(ic);
             if (now == null || !now.equals(origin)) return;
             android.util.Log.i("SecureKeyboard.Send", "ignored route=" + route + " pkg=" + pkg);
@@ -2141,6 +2148,7 @@ public class LatinIME extends InputMethodService implements
         if (!toInsert.trim().isEmpty()) {
             mInputLogic.mConnection.noteOwnInsert();
             mDictatedThisHold = true;
+            mDictationInserts++;
             mHoldText = (mHoldText + " " + toInsert.trim()).trim();
             if (mHoldText.length > 600) mHoldText = mHoldText.substring(mHoldText.length - 600);
         }
