@@ -713,7 +713,7 @@ f""", // no newline at the end
         // Zen (Nov 28): "tonight" came out "to jut". A low tap on n stays n.
         val n = keyboard.sortedKeys.first { it.code == 'n'.code }
         if (n.x + n.width / 2 in spaceKey.x until spaceKey.x + spaceKey.width) {
-            assertEquals('n'.code, detector.detectHitKey(n.x + n.width / 2, edgeY)?.code)
+            assertEquals('n'.code, detector.detectHitKey(n.x + n.width / 2, n.y + n.height - 2)?.code)
         }
         // The space bar fills the band under the bottom row.
         assertTrue(spaceKey.y + spaceKey.height > enter.y + enter.height, "space reaches lower than the check")
