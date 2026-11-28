@@ -295,6 +295,28 @@ class SendButtonTest {
     private fun learnedBoxes(): Set<String> =
         latinIME.prefs().getStringSet(helium314.keyboard.voice.NoSendFields.PREF, null) ?: emptySet()
 
+    @Test fun whatsAppDictateThenSendStillSendsAndNothingIsLearned() {
+        // Baseline Zen confirmed on his phone (Nov 28): a standard EditText that declares Send.
+        ShadowInputMethodService.currentPackageName = "com.whatsapp"
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        latinIME.releaseHoldForTest()
+        latinIME.onDictationSessionFinished(true)
+        ShadowLooper.idleMainLooper()
+        assertEquals(true, LatinIME.voiceKeyIsSendForTest)
+        latinIME.onSendKey()
+        assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
+        assertEquals("", ShadowInputMethodService.text.trim())
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS)
+        assertTrue(learnedBoxes().isEmpty(), "learned: " + learnedBoxes())
+        // the next dictation types normally
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("thanks")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("thanks", ShadowInputMethodService.text.trim())
+    }
+
     @Test fun aSendTapTheAppIgnoresIsLearnedAfterOneTry() {
         ShadowInputMethodService.currentPackageName = "org.example.chat"
         ShadowInputMethodService.editorActionIgnoresText = true
