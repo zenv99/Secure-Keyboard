@@ -81,6 +81,7 @@ fun MainSettingsScreen(
                     onClick = onClickLanguage,
                     icon = R.drawable.ic_settings_languages
                 ) { NextScreenIcon() }
+                CheckForUpdatesRow()
                 Preference(
                     name = stringResource(R.string.settings_screen_preferences),
                     onClick = onClickPreferences,
@@ -208,6 +209,32 @@ private fun LearningInfoRow() {
                 .setMessage(R.string.learning_info_body)
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
+        },
+        icon = R.drawable.ic_settings_about
+    ) { NextScreenIcon() }
+}
+
+/**
+ * "Check for updates" (Zen, Nov 28). The keyboard has no internet permission and never will, so
+ * it cannot check by itself: it opens Obtainium if it is installed, or else the releases page
+ * in the browser.
+ */
+@Composable
+private fun CheckForUpdatesRow() {
+    val ctx = LocalContext.current
+    Preference(
+        name = "Check for updates",
+        description = "Opens Obtainium, or the download page in your browser. The keyboard itself never goes online.",
+        onClick = {
+            val obtainium = ctx.packageManager.getLaunchIntentForPackage("dev.imranr.obtainium")
+                ?: ctx.packageManager.getLaunchIntentForPackage("dev.imranr.obtainium.fdroid")
+            val intent = obtainium ?: android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://github.com/zenv99/Secure-Keyboard/releases"))
+            try {
+                ctx.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(ctx, "No browser found on this phone.", android.widget.Toast.LENGTH_LONG).show()
+            }
         },
         icon = R.drawable.ic_settings_about
     ) { NextScreenIcon() }
