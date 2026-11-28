@@ -211,6 +211,7 @@ class SendButtonTest {
         latinIME.startDictationSessionForTest()
         latinIME.onDictatedText("on my way")
         assertEquals("on my way", ShadowInputMethodService.text.trim())
+        latinIME.releaseHoldForTest()
         // The app sent and cleared the box.
         ShadowInputMethodService.text = ""
         ShadowInputMethodService.selectionStart = 0
@@ -226,6 +227,29 @@ class SendButtonTest {
         latinIME.onDictatedText("thanks")
         latinIME.onDictationSessionFinished(true)
         assertEquals("thanks", ShadowInputMethodService.text.trim())
+    }
+
+    @Test fun aClearSeenWhileTheHoldIsDownNeverDropsTheDictation() {
+        // Zen (Nov 28): "missing dictation occasionally, completely".
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onFieldClearedByApp() // before any words, finger still down
+        latinIME.onDictatedText("are you coming")
+        latinIME.onFieldClearedByApp() // finger still down
+        latinIME.onDictatedText("over tonight")
+        latinIME.releaseHoldForTest()
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("are you coming over tonight", ShadowInputMethodService.text.trim())
+    }
+
+    @Test fun aClearAfterReleaseWithNoWordsYetDoesNotDropThem() {
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.releaseHoldForTest()
+        latinIME.onFieldClearedByApp()
+        latinIME.onDictatedText("on my way")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("on my way", ShadowInputMethodService.text.trim())
     }
 
     @Test fun aSecondHoldAppendsAndStillDoesNotSend() {

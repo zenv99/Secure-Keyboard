@@ -1373,6 +1373,10 @@ public class LatinIME extends InputMethodService implements
     private boolean mDictationRunning = false;
     /** The app emptied the box while that session was running: its late words are dropped. */
     private boolean mDropLateDictation = false;
+    /** The finger is on the mic key right now. */
+    private boolean mHoldDown = false;
+    /** This hold has already put words into the box. */
+    private boolean mDictatedThisHold = false;
 
     /**
      * Zen (Nov 28): after dictating he tapped Keyline's own send button, the message went, and
@@ -1381,7 +1385,10 @@ public class LatinIME extends InputMethodService implements
      * dropped instead of starting a new one.
      */
     public void onFieldClearedByApp() {
-        if (mDictationRunning) {
+        // Only after the finger is up and this hold already typed words. A clear seen while the
+        // hold is still down, or before any words came, is not a send, and dropping there lost
+        // whole dictations (Zen, Nov 28: "missing dictation occasionally, completely").
+        if (mDictationRunning && !mHoldDown && mDictatedThisHold) {
             mDropLateDictation = true;
             helium314.keyboard.voice.DictationLog.INSTANCE.add(this, "box cleared by the app, late words dropped");
         }
@@ -1391,11 +1398,20 @@ public class LatinIME extends InputMethodService implements
     void startDictationSessionForTest() {
         mDictationRunning = true;
         mDropLateDictation = false;
+        mHoldDown = true;
+        mDictatedThisHold = false;
+    }
+
+    @androidx.annotation.VisibleForTesting
+    void releaseHoldForTest() {
+        mHoldDown = false;
     }
 
     public void onPushToTalkPress() {
         mDictationRunning = true;
         mDropLateDictation = false;
+        mHoldDown = true;
+        mDictatedThisHold = false;
         mPushToTalk.onPress();
         mPushToTalkGesture = true; // even when only the permission screen opened, never fall back to another IME
     }
@@ -2069,6 +2085,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void onPushToTalkRelease() {
+        mHoldDown = false;
         mPushToTalk.onRelease();
         mPushToTalkGesture = false; // also covers a slide off the key, which produces no key event
     }
@@ -2078,7 +2095,15 @@ public class LatinIME extends InputMethodService implements
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
         String toInsert = text.trim();
         if (toInsert.isEmpty()) return;
-        if (mDropLateDictation) return; // the app already sent and cleared the box (see onFieldClearedByApp)
+        if (mDropLateDictation) {
+            // The app sent and cleared the box (see onFieldClearedByApp). Drop the late words only
+            // while the box is still empty; if anything is in it now, it was not a send.
+            final CharSequence before = ic == null ? null : ic.getTextBeforeCursor(1, 0);
+            final CharSequence after = ic == null ? null : ic.getTextAfterCursor(1, 0);
+            final boolean empty = (before == null || before.length() == 0) && (after == null || after.length() == 0);
+            if (empty) return;
+            mDropLateDictation = false;
+        }
         if (ic == null) {
             android.widget.Toast.makeText(this, "No text field to type into", android.widget.Toast.LENGTH_SHORT).show();
             return;
@@ -2097,7 +2122,10 @@ public class LatinIME extends InputMethodService implements
         mHandler.cancelUpdateSuggestionStrip();
         mHandler.cancelResumeSuggestions();
         mInputLogic.commitComposingKeepingText();
-        if (!toInsert.trim().isEmpty()) mInputLogic.mConnection.noteOwnInsert();
+        if (!toInsert.trim().isEmpty()) {
+            mInputLogic.mConnection.noteOwnInsert();
+            mDictatedThisHold = true;
+        }
         updateVoiceKeyMode();
     }
 
