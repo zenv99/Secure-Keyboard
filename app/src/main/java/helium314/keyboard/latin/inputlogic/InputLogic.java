@@ -439,6 +439,7 @@ public final class InputLogic {
         if (newSelStart > 0 || newSelEnd > 0) mConnection.clearOwnInsertGrace();
         if (newSelStart == 0 && newSelEnd == 0 && (oldSelStart != 0 || oldSelEnd != 0)) {
             mConnection.clearOwnInsertGrace();
+            if (!mConnection.hasTextAfterCursor()) mLatinIME.onFieldClearedByApp();
             resetEntireInputState(0, 0, true);
             mLatinIME.mHandler.cancelUpdateSuggestionStrip();
             mRecapitalizeStatus.enable();

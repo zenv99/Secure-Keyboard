@@ -192,6 +192,25 @@ class SendButtonTest {
         assertStillShown()
     }
 
+    @Test fun lateDictatedWordsAfterTheAppSentAndClearedTheBoxAreDropped() {
+        // Zen (Nov 28, Keyline): he sent with the app's own button while the hold was finishing;
+        // the last words came back into the empty box.
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        assertEquals("on my way", ShadowInputMethodService.text.trim())
+        ShadowInputMethodService.text = "" // the app sent and cleared the box
+        latinIME.onFieldClearedByApp()
+        latinIME.onDictatedText("see you soon")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("", ShadowInputMethodService.text)
+        // The next hold types normally again.
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("thanks")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("thanks", ShadowInputMethodService.text.trim())
+    }
+
     @Test fun aSecondHoldAppendsAndStillDoesNotSend() {
         startField(whatsAppOptions(), chatInput())
         latinIME.onDictatedText("on my way")
