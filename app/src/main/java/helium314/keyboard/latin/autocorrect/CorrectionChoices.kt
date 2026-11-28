@@ -63,7 +63,9 @@ object CorrectionChoices {
         val count = if (previous != null && previous.first.equals(word, ignoreCase = true)) previous.second + 1 else 1
         counts[key] = word to count
         write(dir)
-        Log.i("SecureKeyboard.Learn", "choice typed=$key chosen=$word count=$count")
+        if (helium314.keyboard.latin.utils.TypedTextLog.allowed) {
+            Log.i("SecureKeyboard.Learn", "choice typed=$key chosen=$word count=$count")
+        }
     }
 
     private fun write(dir: File) {
