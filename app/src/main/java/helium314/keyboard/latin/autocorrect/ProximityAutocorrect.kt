@@ -197,6 +197,12 @@ object ProximityAutocorrect {
         "wouldve" to "would've",
     )
 
+    /**
+     * Real words that, as the first word of a sentence, almost always mean the contraction:
+     * "Ill be there", "Lets go" (Zen, Nov 28). Anywhere else they stay as typed.
+     */
+    private val sentenceStartContractions = mapOf("ill" to "I'll", "lets" to "Let's")
+
     fun correct(
         typed: String,
         words: WordSource,
@@ -217,6 +223,7 @@ object ProximityAutocorrect {
         if (typed.length !in 2..MAX_LENGTH || typedLetters.length !in 2..MAX_LENGTH) return null
         // Real-word pairs (their/there, its/it's, form/from, ill/I'll) are decided
         // on the commit path from dictionary bigrams. This fixer only sees non-words.
+        if (sentenceStart) sentenceStartContractions[typedLetters]?.let { return it }
         val exactHit = words.exact(typedLetters)
         // "om" is in the dictionary and "on" is the word people mean. A common
         // two-letter word (probability at or above 160) still stays.

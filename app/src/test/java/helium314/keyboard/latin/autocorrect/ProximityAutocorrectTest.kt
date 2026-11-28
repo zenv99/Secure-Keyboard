@@ -181,6 +181,9 @@ class ProximityAutocorrectTest {
         assertNull(ProximityAutocorrect.correct("ill", vocab))
         assertNull(ProximityAutocorrect.correct("ill", vocab, previous = "feel"))
         assertEquals("I've", correct("ive"))
+        // Zen (Nov 28): "Ill be there" and "Lets get some food" start a sentence; mid-sentence they stay.
+        assertEquals("I'll", correct("Ill", sentenceStart = true))
+        assertEquals("Let's", correct("Lets", sentenceStart = true))
         assertEquals("Don't", correct("Dont"))
         assertEquals("DON'T", correct("DONT"))
         assertEquals("Don't", correct("dont", sentenceStart = true))
