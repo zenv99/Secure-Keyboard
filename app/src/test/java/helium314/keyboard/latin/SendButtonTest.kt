@@ -211,7 +211,12 @@ class SendButtonTest {
         latinIME.startDictationSessionForTest()
         latinIME.onDictatedText("on my way")
         assertEquals("on my way", ShadowInputMethodService.text.trim())
-        ShadowInputMethodService.text = "" // the app sent and cleared the box
+        // The app sent and cleared the box.
+        ShadowInputMethodService.text = ""
+        ShadowInputMethodService.selectionStart = 0
+        ShadowInputMethodService.selectionEnd = 0
+        ShadowInputMethodService.composingStart = -1
+        ShadowInputMethodService.composingEnd = -1
         latinIME.onFieldClearedByApp()
         latinIME.onDictatedText("see you soon")
         latinIME.onDictationSessionFinished(true)
