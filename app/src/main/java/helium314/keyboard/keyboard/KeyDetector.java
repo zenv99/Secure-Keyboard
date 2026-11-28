@@ -99,6 +99,13 @@ public class KeyDetector {
         }
         final int touchX = getTouchX(x);
         final int touchY = getTouchY(y);
+        // A finger that is on the space bar is a space. The learned tap shift is for letters and
+        // must never push a space tap up into c, v, b, n or m.
+        final Key spaceUnderFinger = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+        if (spaceUnderFinger != null && spaceUnderFinger.isOnKey(getLayoutX(x), getLayoutY(y))
+                && spaceUnderFinger.squaredDistanceToEdge(getLayoutX(x), getLayoutY(y)) == 0) {
+            return spaceUnderFinger;
+        }
 
         int minDistance = Integer.MAX_VALUE;
         Key primaryKey = null;
@@ -134,6 +141,17 @@ public class KeyDetector {
         // Likely next letters claim the gap. A tap still inside its own key is left alone.
         if (primaryKey != null) {
             primaryKey = NextKeyBias.prefer(mKeyboard, primaryKey, touchX, touchY);
+        }
+        // Zen (Nov 27): space taps kept landing on b and v ("hekoobwgatviy"). The low edge of
+        // the letters right above the space bar now counts as space.
+        if (primaryKey != null && primaryKey.getCode() != helium314.keyboard.latin.common.Constants.CODE_SPACE
+                && Character.isLetter(primaryKey.getCode())) {
+            final Key space = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+            if (space != null && SpaceBarHit.claimsLetterEdge(Character.toLowerCase((char) primaryKey.getCode()), touchX, touchY, space.getX(),
+                    space.getX() + space.getWidth(), space.getY(), primaryKey.getY() + primaryKey.getHeight(),
+                    mKeyboard.mMostCommonKeyHeight)) {
+                primaryKey = space;
+            }
         }
         return primaryKey;
     }

@@ -294,10 +294,17 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
             android.util.TypedValue.COMPLEX_UNIT_DIP, 2f, mResources.displayMetrics)
         val extra = gap - line
         if (extra <= 0f) return
+        // Zen (Nov 27): "make the space take up the full space down there". The band under the
+        // bottom row is filled too, leaving a thin margin above the screen edge. The last row's
+        // gap already lies inside the bottom padding (mBaseHeight adds one gap back), so the
+        // face may grow by the padding alone; more ran past the keyboard's bottom.
+        val margin = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP, 3f, mResources.displayMetrics)
+        val below = (mParams.mBottomPadding - margin).coerceAtLeast(0f)
         for (key in row) {
             if (key.mCode != Constants.CODE_SPACE || key.isSpacer) continue
             key.yPos -= extra
-            key.mAbsoluteHeight += extra
+            key.mAbsoluteHeight += extra + below
         }
     }
 
