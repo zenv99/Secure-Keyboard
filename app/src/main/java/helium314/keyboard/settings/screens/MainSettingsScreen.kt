@@ -73,7 +73,11 @@ fun MainSettingsScreen(
                 MissingMainDictionaryNotice()
                 Preference(
                     name = stringResource(R.string.language_and_layouts_title),
-                    description = enabledSubtypes.joinToString(", ") { it.displayName() },
+                    // Zen (Nov 28): show the version right here, with the build number, so every
+                    // test build can be told apart (they all said 1.0.13).
+                    description = enabledSubtypes.joinToString(", ") { it.displayName() } +
+                        "\nVersion " + helium314.keyboard.latin.BuildConfig.VERSION_NAME +
+                        " (build " + helium314.keyboard.latin.BuildConfig.VERSION_CODE + ")",
                     onClick = onClickLanguage,
                     icon = R.drawable.ic_settings_languages
                 ) { NextScreenIcon() }
