@@ -2207,6 +2207,18 @@ public final class InputLogic {
     /** Finish any composing span and forget it, without putting the old word back. */
     public void commitComposingForAction() {
         if (mWordComposer.isComposingWord()) {
+            // The last word gets the same autocorrection as a word ended by space, as on iPhone:
+            // "the wat" + Send sends "the way" (Zen, Nov 28). It was sent exactly as typed.
+            final SettingsValues sv = Settings.getInstance().getCurrent();
+            if (sv.mAutoCorrectEnabled && !sv.mInputAttributes.mIsPasswordField && !LatinIME.sGate2) {
+                try {
+                    commitCurrentAutoCorrection(sv, "", mLatinIME.mHandler);
+                } catch (RuntimeException e) {
+                    android.util.Log.w("SecureKeyboard.Autocorrect", "last-word correction skipped", e);
+                }
+            }
+        }
+        if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
         }
         resetComposingState(true);

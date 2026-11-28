@@ -731,8 +731,13 @@ object ProximityAutocorrect {
             }
         }
         if (best != null && fuzzyWon && !fuzzySplitAllowed(typed, letters, best.first, words, distance)) return null
+        // Every part of a split must look like a word: "thanks" came out "That ks" (Zen, Nov 28).
+        if (best != null && best.first.split(' ').any { !hasVowel(it) }) return null
         return best?.first
     }
+
+    private fun hasVowel(part: String): Boolean =
+        part.any { it.lowercaseChar() in "aeiouy" } || part.equals("hmm", ignoreCase = true)
 
     /**
      * A split built from guessed halves is a last resort. Zen (Nov 27): a slipped "minutes" came

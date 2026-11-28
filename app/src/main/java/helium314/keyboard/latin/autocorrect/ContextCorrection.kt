@@ -65,8 +65,9 @@ object ContextCorrection {
             }
         }
         if (best == null) return null
-        // Slang is meant ("my boo" stays). Only a clipped "you" ("are yo", "see ya") is repaired.
-        if (SlangWords.isSlang(key) && best != "you") return null
+        // Slang is usually meant ("my boo" stays). A clipped "you" is repaired, and so is slang
+        // a neighbouring key away from a very common pair with nothing for the slang ("the wat").
+        if (SlangWords.isSlang(key) && best != "you" && (bestFar || kept > 0 || bestScore < 150)) return null
         // A slip to a far key ("was" for "way") needs a much clearer winner than a neighbour.
         val need = if (bestFar) STRONG_FAR else STRONG
         val margin = if (bestFar) 80 else 50
@@ -106,7 +107,7 @@ object ContextCorrection {
         return best
     }
 
-    private const val STRONG_RERANK = 120
+    private const val STRONG_RERANK = 100
 
     /**
      * Look back, the way iPhone does: once the next word is typed, a word that fits neither
@@ -148,11 +149,11 @@ object ContextCorrection {
         return best
     }
 
-    private const val LOOK_BACK_PAIR = 200
+    private const val LOOK_BACK_PAIR = 160
 
     /** A bigram this strong is a common pair ("are you", "the way"). */
-    private const val STRONG = 100
-    private const val STRONG_FAR = 140
+    private const val STRONG = 80
+    private const val STRONG_FAR = 120
 
     /** Every word one slip from [word], with true when the slip is a far key. */
     private fun slips(word: String): Map<String, Boolean> {
