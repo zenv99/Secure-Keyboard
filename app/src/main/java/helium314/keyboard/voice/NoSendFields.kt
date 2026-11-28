@@ -9,11 +9,11 @@ import androidx.core.content.edit
 /**
  * Where the big key must stay the mic, because no keyboard can press the app's own Send button.
  *
- * Every multiline box that declares no action, in every app: Enter there is a new line, and only
- * the app's button sends (Shopee, X compose, Gmail, the Claude app, and so on). Zen (Nov 27):
- * "make sure this fixes all apps". Boxes that declare Send (WhatsApp, Telegram, Signal, Messages,
- * X DMs) keep Send. Any other box where a Send tap left the text untouched is learned after one
- * try, by package and field type only, never text.
+ * Multiline boxes that declare no action in the apps checked by hand (Shopee, X compose, Gmail,
+ * the Claude app): Enter there is a new line, and only the app's button sends. In every other
+ * app the big key starts as Send, because many chats (Grab, for one) do send on Enter. If a Send
+ * tap leaves the text untouched, that box is learned after one try, by package and field type
+ * only, never text, and the mic stays there from then on. Boxes that declare Send keep Send.
  */
 object NoSendFields {
     const val PREF = "no_send_fields"
@@ -34,7 +34,7 @@ object NoSendFields {
     /** True when the big key must stay the mic in this box. */
     fun blocked(prefs: SharedPreferences?, pkg: String?, route: String, imeOptions: Int, inputType: Int): Boolean {
         if (pkg.isNullOrEmpty() || route in NEVER_BLOCKED) return false
-        if (route == ROUTE) return true
+        if (route == ROUTE && isKnown(pkg)) return true
         val learned = prefs?.getStringSet(PREF, null) ?: return false
         return key(pkg, imeOptions, inputType) in learned
     }
@@ -44,7 +44,7 @@ object NoSendFields {
 
     /** A Send tap left the text exactly as it was. Remember the box so the mic stays. */
     fun recordIgnored(prefs: SharedPreferences, pkg: String?, route: String, imeOptions: Int, inputType: Int) {
-        if (pkg.isNullOrEmpty() || route in NEVER_BLOCKED || route == ROUTE) return
+        if (pkg.isNullOrEmpty() || route in NEVER_BLOCKED) return
         val now = HashSet(prefs.getStringSet(PREF, emptySet()) ?: emptySet())
         if (now.size >= 200) return
         if (now.add(key(pkg, imeOptions, inputType))) prefs.edit { putStringSet(PREF, now) }

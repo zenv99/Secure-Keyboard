@@ -371,7 +371,8 @@ class SendButtonTest {
             Row("compose, unspecified, no-enter flag", "com.twitter.android",
                 EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION, chat, false),
             Row("multiline, unspecified", "com.anthropic.claude", EditorInfo.IME_ACTION_UNSPECIFIED, multi, false),
-            Row("multiline, none", "org.example.notes", EditorInfo.IME_ACTION_NONE, multi, false),
+            Row("chat that sends on Enter, no action", "com.grabtaxi.passenger",
+                EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION, chat, true),
             Row("mail body", "com.google.android.gm", EditorInfo.IME_ACTION_UNSPECIFIED or EditorInfo.IME_FLAG_NO_ENTER_ACTION,
                 multi or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, false),
         )
