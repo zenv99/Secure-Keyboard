@@ -52,10 +52,12 @@ class DictationAccessTest {
     }
 
     @Test fun withoutABuiltInKeyDictationStaysFreeAndIsNotCounted() {
-        assertFalse(DictationAccess.paymentsOn())
+        // Payments off (no public key or no checkout link in this build): free and never counted.
+        // Checked with payments=false explicitly so a release build that sets skStripeLink runs the same test.
+        assertFalse(DictationAccess.paymentsOn(null, ""))
         repeat(30) {
-            assertTrue(DictationAccess.mayStartDictation(context))
-            DictationAccess.noteDictationUsed(context)
+            assertTrue(DictationAccess.mayStartDictation(context, payments = false))
+            DictationAccess.noteDictationUsed(context, payments = false)
         }
         assertEquals(0, DictationAccess.prefs(context).getInt("uses", 0))
     }
@@ -110,5 +112,14 @@ class DictationAccessTest {
         LearnedDataFiles.deleteUserHistoryFiles(context.filesDir)
         TouchAdapter.wipe(context)
         assertTrue(DictationAccess.prefs(context).getBoolean("unlocked", false))
+    }
+
+    @Test fun paymentsNeedBothAPublicKeyAndACheckoutLink() {
+        // Without a way to pay, nobody is ever locked out of dictation.
+        assertFalse(DictationAccess.paymentsOn(null, "https://buy.stripe.com/x"))
+        assertFalse(DictationAccess.paymentsOn(testPublicKey, ""))
+        assertFalse(DictationAccess.paymentsOn(testPublicKey, "http://buy.stripe.com/x"))
+        assertFalse(DictationAccess.paymentsOn(ByteArray(31), "https://buy.stripe.com/x"))
+        assertTrue(DictationAccess.paymentsOn(testPublicKey, "https://buy.stripe.com/x"))
     }
 }

@@ -19,9 +19,10 @@ import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.R
 
 /**
- * The pay screen. The keyboard opens it when the free trial of dictation is over. Paying happens
- * in the phone's browser (this app has no internet permission); the buyer then pastes the
- * unlock key here, and it is checked on the phone.
+ * The "Support Secure Keyboard" screen. The keyboard opens it when the free trial of dictation is
+ * over, and Settings opens it any time. Paying happens in the phone's browser (this app has no
+ * internet permission); the buyer then pastes the unlock key here, and it is checked on the phone.
+ * "Maybe later" (and Back) just close it.
  */
 class UnlockActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,17 +38,18 @@ class UnlockActivity : Activity() {
             setPadding(0, dp(6), 0, dp(6))
         }
         column.addView(text(R.string.unlock_title, 22f))
-        column.addView(TextView(this).apply {
-            text = when (val s = DictationAccess.current(this@UnlockActivity)) {
-                is DictationAccess.State.Trial -> getString(R.string.unlock_trial_left, s.usesLeft, s.daysLeft)
-                DictationAccess.State.Unlocked -> getString(R.string.unlock_done)
-                else -> getString(R.string.unlock_trial_over)
-            }
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        })
-        column.addView(text(R.string.unlock_pitch))
-        addLink(column, R.string.unlock_pay_card, BuildConfig.SK_STRIPE_LINK)
+        column.addView(text(R.string.unlock_body))
+        if (DictationAccess.current(this) == DictationAccess.State.Unlocked) {
+            column.addView(text(R.string.unlock_done))
+        }
+        addLink(column, R.string.unlock_buy, BuildConfig.SK_STRIPE_LINK)
         addLink(column, R.string.unlock_pay_crypto, BuildConfig.SK_CRYPTO_LINK)
+        // "Maybe later" always closes this screen and nothing else: no counting, no reminder, no penalty.
+        column.addView(Button(this).apply {
+            setText(R.string.unlock_later)
+            gravity = Gravity.CENTER
+            setOnClickListener { finish() }
+        })
         column.addView(text(R.string.unlock_paste_label))
         val field = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or

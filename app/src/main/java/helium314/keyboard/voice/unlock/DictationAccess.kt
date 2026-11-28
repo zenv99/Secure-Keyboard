@@ -39,8 +39,8 @@ object UnlockKey {
  * and "Wipe everything learned" does not touch it. The app has no internet permission: paying
  * happens in the browser, and the key is checked here with [UnlockKey].
  *
- * Payments are off until a public key is built in (gradle property skUnlockPublicKey). Off,
- * dictation stays free, exactly as before.
+ * Payments are off until a public key AND a Stripe link are built in (gradle properties
+ * skUnlockPublicKey and skStripeLink). Off, dictation stays free, exactly as before.
  */
 object DictationAccess {
     const val FILE = "sk_dictation_access"
@@ -70,7 +70,14 @@ object DictationAccess {
 
     fun publicKey(): ByteArray? = BuildConfig.SK_UNLOCK_PUBLIC_KEY.takeIf { it.isNotBlank() }?.let { UnlockKey.decode(it) }
 
-    fun paymentsOn(): Boolean = publicKey()?.size == 32
+    /**
+     * Payments (and so the trial limit) are on only when this build has BOTH a valid public key and
+     * a real checkout link. Without a way to pay, nobody is ever locked out of dictation.
+     */
+    fun paymentsOn(): Boolean = paymentsOn(publicKey(), BuildConfig.SK_STRIPE_LINK)
+
+    fun paymentsOn(publicKey: ByteArray?, stripeLink: String): Boolean =
+        publicKey?.size == 32 && stripeLink.startsWith("https://")
 
     fun prefs(context: Context): SharedPreferences {
         val storage = if (android.os.Build.VERSION.SDK_INT >= 24) context.createDeviceProtectedStorageContext() else context
