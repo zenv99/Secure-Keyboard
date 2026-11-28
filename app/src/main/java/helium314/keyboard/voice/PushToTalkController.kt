@@ -43,28 +43,47 @@ class PushToTalkController @JvmOverloads constructor(
     var pressesForTest: Int = 0
         private set
 
-    private val replyTo = Messenger(Handler(Looper.getMainLooper()) { message ->
-        when (message.what) {
+    private val replyTo = Messenger(Handler(Looper.getMainLooper()) { message -> handleReply(message) })
+
+    /**
+     * The reply of a hold that is not the newest one. A hold can be released and the next one
+     * pressed before the first one's last words come back; those words are still the first
+     * hold's, and must not close or reopen the new hold (Zen, Nov 28: two "testing" in a row,
+     * the second was lost).
+     */
+    private fun isOlderHold(message: Message): Boolean {
+        val tag = message.data.getInt(AsrService.KEY_SESSION, -1)
+        return tag in 0 until sessionId
+    }
+
+    private fun handleReply(message: Message): Boolean {
+        return when (message.what) {
             AsrService.MSG_FINAL -> {
                 val text = message.data.getString(AsrService.KEY_TEXT).orEmpty()
                 DictationLog.add(context, "result chars=" + text.length + " " + message.data.getString(AsrService.KEY_META).orEmpty())
                 val isLast = message.data.getBoolean(AsrService.KEY_LAST)
+                val older = isOlderHold(message)
+                val tag = if (older) message.data.getInt(AsrService.KEY_SESSION, -1) else sessionId
                 val now = System.currentTimeMillis()
-                val accept = awaiting // stray/duplicate deliveries outside a session are dropped
-                if (isLast) awaiting = false
+                // An older hold's words are always wanted. Otherwise stray/duplicate deliveries
+                // outside a session are dropped.
+                val accept = older || awaiting
+                if (isLast && !older) awaiting = false
                 // A messenger retry can deliver the same result twice within a few hundred milliseconds.
                 // The same words spoken again later in this hold are still inserted.
-                val duplicate = text == lastText && sessionId == lastTextSession && now - lastTextTime < 400
+                val duplicate = text == lastText && tag == lastTextSession && now - lastTextTime < 400
                 if (accept && text.isNotBlank() && !duplicate) {
                     lastText = text
                     lastTextTime = now
-                    lastTextSession = sessionId
+                    lastTextSession = tag
                     // A trial use is a real dictation: audio recorded and text inserted, once per hold.
-                    if (!committedAny) helium314.keyboard.voice.unlock.DictationAccess.noteDictationUsed(context)
-                    committedAny = true
+                    if (!older) {
+                        if (!committedAny) helium314.keyboard.voice.unlock.DictationAccess.noteDictationUsed(context)
+                        committedAny = true
+                    }
                     onText(text)
                 }
-                if (isLast) {
+                if (isLast && !older) {
                     if (releasedAt > 0) {
                         DictationLog.add(context, "release-to-text ms=" + (now - releasedAt))
                     }
@@ -74,11 +93,13 @@ class PushToTalkController @JvmOverloads constructor(
                 true
             }
             AsrService.MSG_STARTED -> {
+                if (isOlderHold(message)) return true
                 DictationLog.add(context, "mic live after " + (System.currentTimeMillis() - pressedAt) + " ms, held=" + held)
                 if (held) bump() // the microphone is live now: this buzz is the signal to start speaking
                 true
             }
             AsrService.MSG_ERROR -> {
+                if (isOlderHold(message)) return true // the newer hold is not the one that failed
                 DictationLog.add(context, "error code=" + message.data.getInt(AsrService.KEY_CODE))
                 awaiting = false
                 held = false
@@ -89,7 +110,33 @@ class PushToTalkController @JvmOverloads constructor(
             }
             else -> false
         }
-    })
+    }
+
+    /** Test only: a hold has been pressed and its session opened, as startSession does with a service. */
+    @androidx.annotation.VisibleForTesting
+    fun openSessionForTest(): Int {
+        sessionId++
+        committedAny = false
+        awaiting = true
+        held = true
+        return sessionId
+    }
+
+    /** Test only: the finger came up on the newest hold. */
+    @androidx.annotation.VisibleForTesting
+    fun releaseForTest() { held = false; releasedAt = System.currentTimeMillis() }
+
+    /** Test only: a reply from the voice service for [session]. */
+    @androidx.annotation.VisibleForTesting
+    fun deliverForTest(text: String, last: Boolean, session: Int) {
+        val message = Message.obtain(null, AsrService.MSG_FINAL)
+        message.data = android.os.Bundle().apply {
+            putString(AsrService.KEY_TEXT, text)
+            putBoolean(AsrService.KEY_LAST, last)
+            putInt(AsrService.KEY_SESSION, session)
+        }
+        handleReply(message)
+    }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -209,14 +256,14 @@ class PushToTalkController @JvmOverloads constructor(
     private fun startSession() {
         sessionId++
         committedAny = false
-        sessionStarted = send(AsrService.MSG_START)
+        sessionStarted = send(AsrService.MSG_START, sessionId)
         awaiting = sessionStarted
     }
 
-    private fun send(what: Int): Boolean {
+    private fun send(what: Int, arg1: Int = 0): Boolean {
         val target = service ?: return false
         return try {
-            target.send(Message.obtain(null, what).also { it.replyTo = replyTo })
+            target.send(Message.obtain(null, what, arg1, 0).also { it.replyTo = replyTo })
             true
         } catch (_: Exception) {
             false
