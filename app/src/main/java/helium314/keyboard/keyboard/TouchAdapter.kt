@@ -33,11 +33,14 @@ object TouchAdapter {
         val s = storageContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         store = s
         settings = context.prefs()
-        // v2: the old numbers were measured against the key face and pulled every touch up.
+        // v2 numbers were measured against the key's whole slot, whose centre lies below the face,
+        // so every tap on a face read as "high" and the learned shift pushed touches down into the
+        // row below. v3 measures the face and only taps that land on it.
         if (s.contains("n")) s.edit().remove("x").remove("y").remove("n").apply()
-        learner.meanX = s.getFloat("x2", 0f)
-        learner.meanY = s.getFloat("y2", 0f)
-        learner.samples = s.getInt("n2", 0)
+        if (s.contains("n2")) s.edit().remove("x2").remove("y2").remove("n2").apply()
+        learner.meanX = s.getFloat("x3", 0f)
+        learner.meanY = s.getFloat("y3", 0f)
+        learner.samples = s.getInt("n3", 0)
     }
 
     private fun enabled(): Boolean {
@@ -54,15 +57,15 @@ object TouchAdapter {
     @Synchronized
     fun learn(key: Key, rawX: Int, rawY: Int) {
         if (store == null || personalizationBlocked() || !enabled()) return
-        // Measured against the key's whole slot (its face plus the row gap below it). Against the
-        // face alone, every tap in the gap read as "low", the learned shift moved all touches up,
-        // and space taps became b, n and v (Zen, Nov 27: "goubssjdnmenrhe").
-        val box = key.hitBox
-        val width = box.width()
-        val height = box.height()
+        // Measured against the key's visible face, and only for taps that land on it. A tap in the
+        // gap says nothing about habit, and measuring the slot (face plus gap) made every tap on
+        // the face read high, so the shift pushed touches down into the next row (Zen, Nov 28).
+        val width = key.width
+        val height = key.height
         if (width <= 0 || height <= 0) return
-        val fx = (rawX - box.exactCenterX()) / width
-        val fy = (rawY - box.exactCenterY()) / height
+        if (rawX < key.x || rawX >= key.x + width || rawY < key.y || rawY >= key.y + height) return
+        val fx = (rawX - (key.x + width / 2f)) / width
+        val fy = (rawY - (key.y + height / 2f)) / height
         learner.add(fx, fy)
         if (++sinceSave >= SAVE_EVERY) save()
     }
@@ -97,6 +100,6 @@ object TouchAdapter {
 
     private fun save() {
         sinceSave = 0
-        store?.edit()?.putFloat("x2", learner.meanX)?.putFloat("y2", learner.meanY)?.putInt("n2", learner.samples)?.apply()
+        store?.edit()?.putFloat("x3", learner.meanX)?.putFloat("y3", learner.meanY)?.putInt("n3", learner.samples)?.apply()
     }
 }

@@ -17,6 +17,13 @@ public class KeyDetector {
     private int mCorrectionX;
     private int mCorrectionY;
     private boolean mAdaptive;
+    /** Test only: a vertical shift added to every touch, as a large learned tap offset would. */
+    private int mTestShiftY;
+
+    @androidx.annotation.VisibleForTesting
+    public void setTestShiftY(final int shiftY) {
+        mTestShiftY = shiftY;
+    }
 
     public KeyDetector() {
         this(0.0f /* keyHysteresisDistance */, 0.0f /* keyHysteresisDistanceForSlidingModifier */);
@@ -75,7 +82,7 @@ public class KeyDetector {
     // TODO: Remove vertical correction.
     public int getTouchY(final int y) {
         final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetY(mKeyboard.mMostCommonKeyHeight) : 0;
-        return getLayoutY(y) + learned;
+        return getLayoutY(y) + learned + mTestShiftY;
     }
 
     public Keyboard getKeyboard() {
@@ -153,6 +160,28 @@ public class KeyDetector {
                 primaryKey = space;
             }
         }
+        // A touch inside a letter's visible face is that letter, whatever the learned tap shift,
+        // the gap logic or the space bar say. Zen (Nov 28): "think" came out "this k": a low tap
+        // on n, pushed down by the shift, landed on the space bar. Only a neighbour in the same
+        // row may still win through the horizontal shift.
+        final Key face = letterFaceAt(getLayoutX(x), getLayoutY(y));
+        if (face != null && primaryKey != face
+                && (primaryKey == null || primaryKey.getCode() == helium314.keyboard.latin.common.Constants.CODE_SPACE
+                    || primaryKey.getY() != face.getY())) {
+            return face;
+        }
         return primaryKey;
+    }
+
+    /** The letter key whose visible face holds this layout point, or null. */
+    private Key letterFaceAt(final int layoutX, final int layoutY) {
+        for (final Key key : mKeyboard.getSortedKeys()) {
+            if (key.isSpacer() || !Character.isLetter(key.getCode())) continue;
+            if (layoutX >= key.getX() && layoutX < key.getX() + key.getWidth()
+                    && layoutY >= key.getY() && layoutY < key.getY() + key.getHeight()) {
+                return key;
+            }
+        }
+        return null;
     }
 }
