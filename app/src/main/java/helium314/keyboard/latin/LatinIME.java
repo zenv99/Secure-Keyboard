@@ -1516,6 +1516,10 @@ public class LatinIME extends InputMethodService implements
                     return kotlin.Unit.INSTANCE;
                 });
         learnIgnoredSend(ei, ic, origin);
+        // Sent while the last words of a dictation are still being decoded: they belong to the
+        // message just sent. Do not wait for the app to report the box as cleared; some never do.
+        // The words are dropped only while the box is still empty (see onDictatedText).
+        if (mDictationRunning && !mHoldDown && mDictatedThisHold) mDropLateDictation = true;
         updateVoiceKeyMode();
     }
 
