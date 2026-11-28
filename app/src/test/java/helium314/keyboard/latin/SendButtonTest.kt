@@ -242,6 +242,40 @@ class SendButtonTest {
         assertEquals("see you at nine see you at nine", ShadowInputMethodService.text.trim())
     }
 
+    @Test fun lateWordsAfterOurOwnSendTapAreDroppedEvenIfTheAppNeverReportsTheClear() {
+        // Zen (Nov 28): after sending a dictation, text appeared in the box again.
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        latinIME.releaseHoldForTest()
+        ShadowLooper.idleMainLooper()
+        latinIME.onSendKey()
+        assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
+        // The app cleared the box without a selection update reaching the keyboard.
+        ShadowInputMethodService.text = ""
+        ShadowInputMethodService.selectionStart = 0
+        ShadowInputMethodService.selectionEnd = 0
+        ShadowInputMethodService.composingStart = -1
+        ShadowInputMethodService.composingEnd = -1
+        latinIME.onDictatedText("see you soon")
+        latinIME.onDictatedText("on my way, see you soon")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("", ShadowInputMethodService.text)
+    }
+
+    @Test fun aSendTapThatTheAppIgnoredDoesNotDropTheLateWords() {
+        ShadowInputMethodService.editorActionIgnoresText = true
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        latinIME.releaseHoldForTest()
+        ShadowLooper.idleMainLooper()
+        latinIME.onSendKey()
+        latinIME.onDictatedText("see you soon")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("on my way see you soon", ShadowInputMethodService.text.trim())
+    }
+
     @Test fun aClearSeenWhileTheHoldIsDownNeverDropsTheDictation() {
         // Zen (Nov 28): "missing dictation occasionally, completely".
         startField(whatsAppOptions(), chatInput())
