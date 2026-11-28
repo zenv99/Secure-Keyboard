@@ -1095,4 +1095,19 @@ UPDATES AND BACKUPS
 YOUR CONTROLS
 • Text correction > Wipe everything learned deletes all of it.
 • Text correction > Personalized suggestions turns learning off.</string>
+    <!-- $2.99 offline dictation unlock (support screen). Copy approved by Zen 28 Nov 2026; do not reword. -->
+    <string name="unlock_title" translatable="false">Support Secure Keyboard 💙</string>
+    <string name="unlock_body" translatable="false">Secure Keyboard is built by one independent developer who believes your words belong to you, with no internet access, no tracking and no ads, ever. A one-time $2.99 unlocks offline voice dictation and helps fund new security features and updates that keep your typing private. Thank you for caring about privacy with us.</string>
+    <string name="unlock_buy" translatable="false">Unlock for $2.99</string>
+    <string name="unlock_later" translatable="false">Maybe later</string>
+    <string name="unlock_pay_crypto" translatable="false">Pay with crypto</string>
+    <string name="unlock_trial_left" translatable="false">Free trial: %1$d dictations or %2$d days left, whichever ends first.</string>
+    <string name="unlock_trial_over" translatable="false">Your free trial of dictation has ended. Typing stays free.</string>
+    <string name="unlock_paste_label" translatable="false">Already supported? Paste your unlock key here:</string>
+    <string name="unlock_button" translatable="false">Unlock</string>
+    <string name="unlock_done" translatable="false">Dictation is unlocked. Thank you!</string>
+    <string name="unlock_bad_key" translatable="false">That key is not valid. Paste the whole key, starting with SK1-.</string>
+    <string name="unlock_no_browser" translatable="false">No browser found on this phone.</string>
+    <string name="unlock_row_title" translatable="false">Unlock dictation / enter key</string>
+    <string name="unlock_row_unlocked" translatable="false">Unlocked</string>
 </resources>
