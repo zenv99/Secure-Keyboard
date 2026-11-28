@@ -1369,7 +1369,33 @@ public class LatinIME extends InputMethodService implements
     /** True between a press of the hold-to-talk mic key and the resulting key event, so it is not treated as a tap. */
     private boolean mPushToTalkGesture = false;
 
+    /** A hold-to-talk session is running: from the press until its last words are in. */
+    private boolean mDictationRunning = false;
+    /** The app emptied the box while that session was running: its late words are dropped. */
+    private boolean mDropLateDictation = false;
+
+    /**
+     * Zen (Nov 28): after dictating he tapped Keyline's own send button, the message went, and
+     * dictated words came back into the empty box. The last words of a hold can arrive after
+     * the app has sent and cleared the box. They belonged to the message just sent, so they are
+     * dropped instead of starting a new one.
+     */
+    public void onFieldClearedByApp() {
+        if (mDictationRunning) {
+            mDropLateDictation = true;
+            helium314.keyboard.voice.DictationLog.INSTANCE.add(this, "box cleared by the app, late words dropped");
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    void startDictationSessionForTest() {
+        mDictationRunning = true;
+        mDropLateDictation = false;
+    }
+
     public void onPushToTalkPress() {
+        mDictationRunning = true;
+        mDropLateDictation = false;
         mPushToTalk.onPress();
         mPushToTalkGesture = true; // even when only the permission screen opened, never fall back to another IME
     }
@@ -1391,6 +1417,7 @@ public class LatinIME extends InputMethodService implements
     public static boolean lastDictationProducedForTest;
 
     public void onDictationSessionFinished(boolean produced) {
+        mDictationRunning = false;
         lastDictationProducedForTest = produced;
         updateVoiceKeyMode();
     }
@@ -2019,6 +2046,7 @@ public class LatinIME extends InputMethodService implements
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
         String toInsert = helium314.keyboard.voice.SpokenPunctuation.INSTANCE.apply(text.trim());
         if (toInsert.isEmpty()) return;
+        if (mDropLateDictation) return; // the app already sent and cleared the box (see onFieldClearedByApp)
         // A hold that was only "period" or "comma": the mark goes right after the last word.
         final boolean markOnly = ".,?!".indexOf(toInsert.charAt(0)) >= 0;
         if (ic == null) {
