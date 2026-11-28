@@ -2150,7 +2150,7 @@ public class LatinIME extends InputMethodService implements
             mDictatedThisHold = true;
             mDictationInserts++;
             mHoldText = (mHoldText + " " + toInsert.trim()).trim();
-            if (mHoldText.length > 600) mHoldText = mHoldText.substring(mHoldText.length - 600);
+            if (mHoldText.length() > 600) mHoldText = mHoldText.substring(mHoldText.length() - 600);
         }
         updateVoiceKeyMode();
     }
