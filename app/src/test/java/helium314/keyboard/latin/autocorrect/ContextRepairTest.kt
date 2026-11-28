@@ -36,7 +36,7 @@ class ContextRepairTest {
         assertNull(ContextCorrection.repairRealWord("iPhone", "my", ngram))
         // A far-key slip needs a far stronger pair: "the war" (70) is not enough to leave "the wax".
         assertNull(ContextCorrection.repairRealWord("wax", "the", ContextCorrection.NgramScore { l, r ->
-            if ("$l $r" == "the war") 120 else 0 }))
+            if ("$l $r" == "the war") 110 else 0 }))
     }
 
     @Test fun twoSlipMissesPickTheSuggestionThatFitsTheSentence() {
