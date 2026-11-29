@@ -144,6 +144,43 @@ object DictationPipeline {
         return merged.drop(prev.size).joinToString(" ")
     }
 
+    /** A repeated run shorter than this is never treated as an echo of what was already typed. */
+    const val MIN_REPEAT_WORDS = 3
+
+    private fun looseSame(a: String, b: String): Boolean {
+        val x = norm(a)
+        val y = norm(b)
+        if (x == y) return true
+        // One letter off counts as the same word (then / than, your / yours), but only from four letters up.
+        if (x.length < 4 || y.length < 4 || kotlin.math.abs(x.length - y.length) > 1) return false
+        var i = 0
+        while (i < x.length && i < y.length && x[i] == y[i]) i++
+        return when {
+            x.length == y.length -> x.substring(i + 1) == y.substring(i + 1)
+            x.length > y.length -> x.substring(i + 1) == y.substring(i)
+            else -> x.substring(i) == y.substring(i + 1)
+        }
+    }
+
+    /**
+     * A result that arrives after the finger is up can repeat the end of what this hold already
+     * typed: the tail decode hears the last sentence again, a word or letter different, so
+     * [joinChunk] does not see an exact overlap. Returns the words of [next] that are not already
+     * the end of [committed]; "" when all of it is. Only a run of [MIN_REPEAT_WORDS] words or more
+     * counts, so a short "yes" or "no no" spoken twice is kept.
+     */
+    fun dropRepeatedTail(committed: String, next: String): String {
+        val a = wordsOf(committed)
+        val b = wordsOf(next)
+        var k = min(a.size, b.size)
+        while (k >= MIN_REPEAT_WORDS) {
+            val same = (0 until k).all { looseSame(a[a.size - k + it], b[it]) }
+            if (same) return b.drop(k).joinToString(" ")
+            k--
+        }
+        return b.joinToString(" ")
+    }
+
     fun commitSegments(parts: List<String>): String {
         var acc = ""
         for (part in parts) acc = joinChunk(acc, part)

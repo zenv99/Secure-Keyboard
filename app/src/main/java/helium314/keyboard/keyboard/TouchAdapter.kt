@@ -33,9 +33,14 @@ object TouchAdapter {
         val s = storageContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         store = s
         settings = context.prefs()
-        learner.meanX = s.getFloat("x", 0f)
-        learner.meanY = s.getFloat("y", 0f)
-        learner.samples = s.getInt("n", 0)
+        // v2 numbers were measured against the key's whole slot, whose centre lies below the face,
+        // so every tap on a face read as "high" and the learned shift pushed touches down into the
+        // row below. v3 measures the face and only taps that land on it.
+        if (s.contains("n")) s.edit().remove("x").remove("y").remove("n").apply()
+        if (s.contains("n2")) s.edit().remove("x2").remove("y2").remove("n2").apply()
+        learner.meanX = s.getFloat("x3", 0f)
+        learner.meanY = s.getFloat("y3", 0f)
+        learner.samples = s.getInt("n3", 0)
     }
 
     private fun enabled(): Boolean {
@@ -52,9 +57,13 @@ object TouchAdapter {
     @Synchronized
     fun learn(key: Key, rawX: Int, rawY: Int) {
         if (store == null || personalizationBlocked() || !enabled()) return
+        // Measured against the key's visible face, and only for taps that land on it. A tap in the
+        // gap says nothing about habit, and measuring the slot (face plus gap) made every tap on
+        // the face read high, so the shift pushed touches down into the next row (Zen, Nov 28).
         val width = key.width
         val height = key.height
         if (width <= 0 || height <= 0) return
+        if (rawX < key.x || rawX >= key.x + width || rawY < key.y || rawY >= key.y + height) return
         val fx = (rawX - (key.x + width / 2f)) / width
         val fy = (rawY - (key.y + height / 2f)) / height
         learner.add(fx, fy)
@@ -91,6 +100,6 @@ object TouchAdapter {
 
     private fun save() {
         sinceSave = 0
-        store?.edit()?.putFloat("x", learner.meanX)?.putFloat("y", learner.meanY)?.putInt("n", learner.samples)?.apply()
+        store?.edit()?.putFloat("x3", learner.meanX)?.putFloat("y3", learner.meanY)?.putInt("n3", learner.samples)?.apply()
     }
 }

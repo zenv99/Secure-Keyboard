@@ -125,7 +125,7 @@ jobs:
             if [ "$SK_VERSION_CODE" -le 4734 ]; then
               export SK_VERSION_CODE=4735
             fi
-            export SK_VERSION_NAME="1.0.13"
+            export SK_VERSION_NAME="1.0.14"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -147,7 +147,7 @@ jobs:
               if [ "$code" -eq 0 ]; then
                 return 0
               fi
-              if grep -q "Too Many Requests" "$log" && [ "$attempt" -lt "$max" ]; then
+              if grep -qE "429|Too Many Requests|MavenArtifactFetcher" "$log" && [ "$attempt" -lt "$max" ]; then
                 echo "Maven returned 429 during $*. Waiting, then retrying (${attempt})."
                 sleep $((20 * attempt))
                 attempt=$((attempt + 1))
@@ -202,7 +202,7 @@ jobs:
           gh release delete "$TAG" --yes >/dev/null 2>&1 || true
           gh release create "$TAG" "$name" SHA256SUMS.txt --prerelease --latest=false \
             --target "${{ github.event.pull_request.head.sha }}" \
-            --title "TEST BUILD 1.0.13 (not final, for testing)" \
+            --title "TEST BUILD 1.0.14 (not final, for testing)" \
             --notes "Test build of PR #${PR} at $(git rev-parse --short HEAD). Signed with the release key; installs over 1.0.9 and keeps learned words. Not the final release."
           echo "Draft release $TAG updated with $name"
       - uses: actions/upload-artifact@v4
@@ -227,6 +227,11 @@ jobs:
         with:
           name: secure-keyboard-version
           path: buildinfo/version_name
+      - name: Cache Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-4.16.1-v1
       - name: Unit tests (gate - the job fails if these fail; the test APK is already uploaded)
         id: units
         if: always()
@@ -241,8 +246,8 @@ jobs:
           log="$(mktemp)"
           ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
           code=${PIPESTATUS[0]}
-          if [ "$code" -ne 0 ] && grep -q "Too Many Requests" "$log"; then
-            echo "Maven returned 429. Waiting, then retrying the unit tests."
+          if [ "$code" -ne 0 ] && grep -qE "429|Too Many Requests|MavenArtifactFetcher" "$log"; then
+            echo "Robolectric could not download its Android jar (Maven 429 or a missed fetch). Waiting, then retrying the unit tests."
             sleep 30
             ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
             code=$?
@@ -299,7 +304,7 @@ jobs:
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
           # Published v1.0.9 is versionCode 4484. The next release must be higher.
           if [ "$SK_VERSION_CODE" -le 4734 ]; then export SK_VERSION_CODE=4735; fi
-          export SK_VERSION_NAME="1.0.13"
+          export SK_VERSION_NAME="1.0.14"
           # Test APK only: native x86_64 code so the x86_64 emulator does not translate arm64.
           # Translated whisper crashed the :asr process, and the crash dialog ate the next taps.
           export SK_TEST_ABIS=x86_64
@@ -443,7 +448,7 @@ jobs:
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
           # Published v1.0.9 is versionCode 4484. The next release must be higher.
           if [ "$SK_VERSION_CODE" -le 4734 ]; then export SK_VERSION_CODE=4735; fi
-          export SK_VERSION_NAME="1.0.13"
+          export SK_VERSION_NAME="1.0.14"
           # Test APK only: native x86_64 code so the x86_64 emulator does not translate arm64.
           # Translated whisper crashed the :asr process, and the crash dialog ate the next taps.
           export SK_TEST_ABIS=x86_64
@@ -686,7 +691,7 @@ jobs:
           export SK_KEYSTORE_PASSWORD="$PW"
           export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
           if [ "$SK_VERSION_CODE" -le 4734 ]; then export SK_VERSION_CODE=4735; fi
-          export SK_VERSION_NAME="1.0.13"
+          export SK_VERSION_NAME="1.0.14"
           # Test APK only. Whisper runs as x86_64 so the emulator is not translating arm64.
           # The artifact uploaded for install stays arm64-v8a (this env var is not set there).
           export SK_TEST_ABIS=x86_64
@@ -1135,7 +1140,7 @@ jobs:
             exit 0
           fi
           # v1.0.6 is a full release. Older tags stay as they are and are never replaced.
-          if [ "$TAG" = "v1.0.13" ] || [ "$TAG" = "v1.0.12" ] || [ "$TAG" = "v1.0.11" ] || [ "$TAG" = "v1.0.10" ]; then
+          if [ "$TAG" = "v1.0.14" ] || [ "$TAG" = "v1.0.13" ] || [ "$TAG" = "v1.0.12" ] || [ "$TAG" = "v1.0.11" ] || [ "$TAG" = "v1.0.10" ]; then
             gh release create "$TAG" "release/SecureKeyboard-${TAG}.apk" release/SHA256SUMS.txt \
               --latest --target "$GITHUB_SHA" --title "Secure Keyboard ${TAG}" --notes-file release/notes.md
           elif [ "$TAG" = "v1.0.9" ] || [ "$TAG" = "v1.0.8" ] || [ "$TAG" = "v1.0.7" ] || [ "$TAG" = "v1.0.6" ] || [ "$TAG" = "v1.0.5" ]; then

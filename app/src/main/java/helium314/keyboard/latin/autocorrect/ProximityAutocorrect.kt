@@ -197,6 +197,12 @@ object ProximityAutocorrect {
         "wouldve" to "would've",
     )
 
+    /**
+     * Real words that, as the first word of a sentence, almost always mean the contraction:
+     * "Ill be there", "Lets go" (Zen, Nov 28). Anywhere else they stay as typed.
+     */
+    private val sentenceStartContractions = mapOf("ill" to "I'll", "lets" to "Let's")
+
     fun correct(
         typed: String,
         words: WordSource,
@@ -217,6 +223,7 @@ object ProximityAutocorrect {
         if (typed.length !in 2..MAX_LENGTH || typedLetters.length !in 2..MAX_LENGTH) return null
         // Real-word pairs (their/there, its/it's, form/from, ill/I'll) are decided
         // on the commit path from dictionary bigrams. This fixer only sees non-words.
+        if (sentenceStart) sentenceStartContractions[typedLetters]?.let { return it }
         val exactHit = words.exact(typedLetters)
         // "om" is in the dictionary and "on" is the word people mean. A common
         // two-letter word (probability at or above 160) still stays.
@@ -705,9 +712,13 @@ object ProximityAutocorrect {
         }
         exactThree(letters, words)?.let { return it }
         var best = bestSplit(letters, words)
+        var fuzzyWon = false
         val fuzzyBoth = fuzzyBothSides(letters, words, distance)
         val exactPhrase = best != null && best.first.count { it == ' ' } >= 2
-        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) best = fuzzyBoth
+        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) {
+            best = fuzzyBoth
+            fuzzyWon = true
+        }
         if (letters.length >= 6) {
             for (i in 1 until letters.lastIndex) {
                 val ch = letters[i]
@@ -715,12 +726,44 @@ object ProximityAutocorrect {
                 val cut = letters.removeRange(i, i + 1)
                 if (cut in DO_NOT_SPLIT || isExactVocabularyWord(cut, words, distance)) continue
                 val split = bestSplit(cut, words)
-                if (split != null && (best == null || split.second > best.second)) best = split
+                if (split != null && (best == null || split.second > best.second)) {
+                    best = split
+                    fuzzyWon = false
+                }
                 val fuzzy = fuzzyPair(cut, words, distance)
-                if (fuzzy != null && (best == null || fuzzy.second > best.second)) best = fuzzy
+                if (fuzzy != null && (best == null || fuzzy.second > best.second)) {
+                    best = fuzzy
+                    fuzzyWon = true
+                }
             }
         }
+        if (best != null && fuzzyWon && !fuzzySplitAllowed(typed, letters, best.first, words, distance)) return null
+        // Every part of a split must look like a word: "thanks" came out "That ks" (Zen, Nov 28).
+        if (best != null && best.first.split(' ').any { !hasVowel(it) }) return null
         return best?.first
+    }
+
+    private fun hasVowel(part: String): Boolean =
+        part.any { it.lowercaseChar() in "aeiouy" } || part.equals("hmm", ignoreCase = true)
+
+    /**
+     * A split built from guessed halves is a last resort. Zen (Nov 27): a slipped "minutes" came
+     * out "i'm he's", and "thanks" came out "That js". A guessed split never invents
+     * contractions the user did not type, and loses to one common word that is a close match.
+     */
+    private fun fuzzySplitAllowed(
+        typed: String, letters: String, split: String, words: WordSource, distance: (Char, Char) -> Float,
+    ): Boolean {
+        val typedApostrophe = typed.any { it == '\'' || it == '’' }
+        if (!typedApostrophe && split.any { it == '\'' || it == '’' }) return false
+        // "much" must not come out "um u": a guessed half is never slang or a lone letter.
+        if (split.split(' ').any { part -> SlangWords.isSlang(part) || (part.length == 1 && part != "a" && part != "I") }) return false
+        val single = correct(typed, words, distance) ?: return true
+        if (single.any { it == ' ' }) return true
+        val singleLetters = AutocorrectPolicy.lettersOf(single)
+        val probability = words.exact(singleLetters)?.second ?: return true
+        if (probability < 100) return true
+        return alignmentCost(letters, singleLetters, distance, 2.6f) > 2.0f
     }
 
     /**

@@ -150,6 +150,7 @@ class TypingPathAutocorrectTest {
         // The colon, the periods, and the capitals were space taps on the period key.
         assertTrue(helium314.keyboard.keyboard.SpaceBarHit.prefersSpace(20, 0, 100))
         assertTrue(!helium314.keyboard.keyboard.SpaceBarHit.prefersSpace(70, 0, 100))
+        assertTrue(!helium314.keyboard.keyboard.SpaceBarHit.prefersSpace(40, 0, 100)) // most of the period key is the period
         val slipped = typeFresh("The keyboard tyies kke tgus maybe need to press button om device ")
         assertEquals(
             "the keyboard types like this maybe need to press button on device",

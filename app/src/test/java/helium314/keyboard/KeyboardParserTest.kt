@@ -561,16 +561,112 @@ f""", // no newline at the end
         }
     }
 
+    /**
+     * Zen (Nov 27): left-thumb taps on the bottom part of the keyboard typed a period. A thumb
+     * lands below and to the right of where it aims. 200 such noisy taps aimed at z-m and the
+     * left and middle of the space bar must never give a period; the period's own centre must.
+     * The printed table shows where each aim went, to compare builds.
+     */
+    @Test fun leftThumbTapsNeverTypeAPeriod() {
+        val editorInfo = EditorInfo()
+        editorInfo.inputType = InputType.TYPE_CLASS_TEXT
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
+        val detector = KeyDetector()
+        detector.setKeyboard(keyboard, 0f, 0f)
+        val space = keyboard.sortedKeys.first { it.code == Constants.CODE_SPACE }
+        val period = keyboard.sortedKeys.first { it.code == Constants.CODE_PERIOD }
+        val w = keyboard.mMostCommonKeyWidth
+        val h = keyboard.mMostCommonKeyHeight
+        val aims = "zxcvbnm".map { ch ->
+            val k = keyboard.sortedKeys.first { it.code == ch.code }
+            ch.toString() to Pair(k.x + k.width / 2, k.y + k.height / 2)
+        } + listOf(
+            "space-left" to Pair(space.x + space.width / 5, space.y + space.height / 2),
+            "space-mid" to Pair(space.x + space.width / 2, space.y + space.height / 2),
+        )
+        val random = java.util.Random(27)
+        val results = LinkedHashMap<String, MutableMap<String, Int>>()
+        var periods = 0
+        repeat(200) { i ->
+            val (name, aim) = aims[i % aims.size]
+            // Down and right of the aim, as a thumb lands, with scatter.
+            val dx = (w * (0.12 + 0.18 * random.nextGaussian().coerceIn(-1.5, 1.5))).toInt()
+            val dy = (h * (0.15 + 0.15 * random.nextGaussian().coerceIn(-1.5, 1.5))).toInt()
+            val hit = detector.detectHitKey(aim.first + dx, aim.second + dy)
+            val label = when (hit?.code) {
+                null -> "none"
+                Constants.CODE_SPACE -> "space"
+                Constants.CODE_PERIOD -> "PERIOD"
+                else -> hit.label ?: hit.code.toString()
+            }
+            if (hit?.code == Constants.CODE_PERIOD) periods++
+            results.getOrPut(name) { LinkedHashMap() }.merge(label, 1, Int::plus)
+        }
+        println("THUMB_TAPS " + results + " period=" + period.x + ".." + (period.x + period.width) +
+            " space=" + space.x + ".." + (space.x + space.width))
+        assertEquals(0, periods, "taps aimed at letters or space typed a period: $results")
+        assertEquals(Constants.CODE_PERIOD,
+            detector.detectHitKey(period.x + period.width / 2, period.y + period.height / 2)?.code)
+    }
+
+    /**
+     * Zen (Nov 28): "think" came out "this k", "minutes" "i'm he's", "thanks" "that js". Taps on the
+     * lower part of the z-m row typed a space. Every point inside a letter's visible face must give
+     * that letter, with or without a large downward tap shift, and the space bar must still answer
+     * across its whole face.
+     */
+    @Test fun everyPointOnAZToMKeyFaceIsThatLetterNeverSpace() {
+        val editorInfo = EditorInfo()
+        val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
+        val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
+        val space = keyboard.sortedKeys.first { it.code == Constants.CODE_SPACE }
+        val wrong = ArrayList<String>()
+        for (shift in listOf(0, 4, 9, -9)) {
+            val detector = KeyDetector()
+            detector.setKeyboard(keyboard, 0f, 0f)
+            detector.setTestShiftY(shift)
+            for (ch in "zxcvbnm") {
+                val key = keyboard.sortedKeys.first { it.code == ch.code }
+                for (pct in 0..99 step 3) {
+                    val y = key.y + key.height * pct / 100
+                    for (xPct in listOf(20, 50, 80)) {
+                        val x = key.x + key.width * xPct / 100
+                        val hit = detector.detectHitKey(x, y)
+                        if (hit?.code != ch.code) wrong.add("$ch y=$pct% x=$xPct% shift=$shift -> ${hit?.label ?: hit?.code}")
+                    }
+                }
+                // the last pixel row of the face, the case that typed "this k"
+                val bottom = detector.detectHitKey(key.x + key.width / 2, key.y + key.height - 1)
+                if (bottom?.code != ch.code) wrong.add("$ch last row shift=$shift -> ${bottom?.label ?: bottom?.code}")
+            }
+        }
+        assertTrue(wrong.isEmpty(), wrong.take(20).joinToString("\n"))
+        val detector = KeyDetector()
+        detector.setKeyboard(keyboard, 0f, 0f)
+        for (pct in 5..95 step 15) for (xPct in listOf(5, 25, 50, 75, 95)) {
+            val hit = detector.detectHitKey(space.x + space.width * xPct / 100, space.y + space.height * pct / 100)
+            assertEquals(Constants.CODE_SPACE, hit?.code, "space face at y=$pct% x=$xPct%")
+        }
+    }
+
     @Test fun letterTapsAreNotSwallowedByTheBottomRow() {
         val editorInfo = EditorInfo()
         val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(Locale.ENGLISH, "qwerty", true)
         val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET)
         val space = keyboard.sortedKeys.first { it.code == Constants.CODE_SPACE }
         val period = keyboard.sortedKeys.first { it.code == Constants.CODE_PERIOD }
-        val lowestFace = keyboard.sortedKeys.maxOf { it.y + it.height }
+        // The space bar fills the band under the bottom row (Zen, Nov 27), so the pad is measured
+        // on the other keys, and the space bar must reach to within its 3dp margin of the bottom.
+        val lowestFace = keyboard.sortedKeys.filter { it.code != Constants.CODE_SPACE && !it.isSpacer }
+            .maxOf { it.y + it.height }
         val pad = keyboard.mOccupiedHeight - lowestFace
         assertTrue(pad > keyboard.mOccupiedHeight * 0.03, "pad $pad of ${keyboard.mOccupiedHeight}")
         assertTrue(pad < keyboard.mOccupiedHeight * 0.06, "pad $pad of ${keyboard.mOccupiedHeight}")
+        val margin = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, 3f,
+            latinIME.resources.displayMetrics)
+        val spaceGap = keyboard.mOccupiedHeight - (space.y + space.height)
+        assertTrue(spaceGap >= 0 && spaceGap <= margin + 2, "space bar ends $spaceGap px above the bottom, margin $margin")
         for (ch in 'a'..'z') {
             val key = keyboard.sortedKeys.first { it.label == ch.toString() }
             val cx = key.x + key.width / 2
@@ -603,9 +699,10 @@ f""", // no newline at the end
         editorInfo.inputType = InputType.TYPE_CLASS_TEXT
         val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(locale, layout, true)
         val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET, mode = mode)
-        // The space bar grows up into the row gap, so the bottom row shares a bottom edge, not a top.
-        val bottomEdge = keyboard.sortedKeys.filter { !it.isSpacer }.maxOf { it.y + it.height }
-        val bottom = keyboard.sortedKeys.filter { !it.isSpacer && kotlin.math.abs(it.y + it.height - bottomEdge) <= 1 }
+        // The space bar grows up into the row gap and down into the bottom band, so the bottom
+        // row is every key whose middle sits below the letter m.
+        val m = keyboard.sortedKeys.first { it.code == 'm'.code }
+        val bottom = keyboard.sortedKeys.filter { !it.isSpacer && it.y + it.height / 2 > m.y + m.height }
             .sortedBy { it.x }
         val shown = bottom.map { key ->
             when {
@@ -648,6 +745,18 @@ f""", // no newline at the end
         assertTrue(spaceKey.width > enter.width, "space ${spaceKey.width} check ${enter.width}")
         assertTrue(spaceKey.height > enter.height, "space ${spaceKey.height} should be taller than check ${enter.height}")
         assertEquals(Constants.CODE_SPACE, detector.detectHitKey(spaceKey.x + spaceKey.width / 2, spaceKey.y + 1)?.code)
+        // Zen (Nov 27): the gap just above the space bar counts as space; the middle of b is still b.
+        val b = keyboard.sortedKeys.first { it.code == 'b'.code }
+        val edgeY = spaceKey.y - 1 // the thin gap between b's face and the space bar
+        assertEquals(Constants.CODE_SPACE, detector.detectHitKey(b.x + b.width / 2, edgeY)?.code)
+        assertEquals('b'.code, detector.detectHitKey(b.x + b.width / 2, b.y + b.height / 2)?.code)
+        // Zen (Nov 28): "tonight" came out "to jut". A low tap on n stays n.
+        val n = keyboard.sortedKeys.first { it.code == 'n'.code }
+        if (n.x + n.width / 2 in spaceKey.x until spaceKey.x + spaceKey.width) {
+            assertEquals('n'.code, detector.detectHitKey(n.x + n.width / 2, n.y + n.height - 2)?.code)
+        }
+        // The space bar fills the band under the bottom row.
+        assertTrue(spaceKey.y + spaceKey.height > enter.y + enter.height, "space reaches lower than the check")
         val letter = keyboard.sortedKeys.firstOrNull { it.label == "q" || it.label == "a" }
         if (letter != null) assertTrue(spaceKey.width > letter.width, "space ${spaceKey.width} letter ${letter.width}")
         val delete = keyboard.sortedKeys.first { it.code == KeyCode.DELETE }

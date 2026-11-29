@@ -240,6 +240,41 @@ class KeyboardSmokeTest {
         }
     }
 
+    /**
+     * Zen (Nov 28, X): he hid the keyboard with Back, tapped the box again, and could not type:
+     * the cursor blinked and nothing came. In every kind of box, Back then a tap must bring the
+     * keyboard back and type.
+     */
+    @Test fun backThenTapInTheBoxTypesAgain() {
+        for (kind in listOf(KeyboardTestActivity.FIELD_X, KeyboardTestActivity.FIELD_X_REPLY,
+                KeyboardTestActivity.FIELD_WHATSAPP, KeyboardTestActivity.FIELD_PLAIN, KeyboardTestActivity.FIELD_GMAIL)) {
+            SmokeDevice.openKeyboard(device, kind)
+            waitForVoiceKey()
+            for (ch in "hi") tapKey(ch.toString())
+            device.pressBack()
+            Thread.sleep(800)
+            val loc = IntArray(2)
+            var w = 0
+            var h = 0
+            instrumentation.runOnMainSync {
+                field().getLocationOnScreen(loc)
+                w = field().width
+                h = field().height
+            }
+            device.click(loc[0] + w / 2, loc[1] + h / 2)
+            Thread.sleep(1200)
+            val key = device.wait(Until.findObject(By.desc("a")), 8000)
+                ?: fail("$kind: keyboard did not come back after Back and a tap. ${dumpImeWindows()}")
+            tapNode(key)
+            val typed = text()
+            println("BACK_THEN_TYPE $kind '$typed'")
+            assertTrue("$kind: could not type after Back and a tap: '$typed'", typed.lowercase().endsWith("a"))
+            device.pressBack()
+            KeyboardTestActivity.instance?.finish()
+            Thread.sleep(500)
+        }
+    }
+
     @Test fun whatsAppFieldTypesTheKeysThatWereTapped() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
         waitForVoiceKey("Voice input")

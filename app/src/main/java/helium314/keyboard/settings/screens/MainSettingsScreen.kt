@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.screens
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -73,10 +74,15 @@ fun MainSettingsScreen(
                 MissingMainDictionaryNotice()
                 Preference(
                     name = stringResource(R.string.language_and_layouts_title),
-                    description = enabledSubtypes.joinToString(", ") { it.displayName() },
+                    // Zen (Nov 28): show the version right here, with the build number, so every
+                    // test build can be told apart (they all said 1.0.13).
+                    description = enabledSubtypes.joinToString(", ") { it.displayName() } +
+                        "\nVersion " + helium314.keyboard.latin.BuildConfig.VERSION_NAME +
+                        " (build " + helium314.keyboard.latin.BuildConfig.VERSION_CODE + ")",
                     onClick = onClickLanguage,
                     icon = R.drawable.ic_settings_languages
                 ) { NextScreenIcon() }
+                CheckForUpdatesRow()
                 Preference(
                     name = stringResource(R.string.settings_screen_preferences),
                     onClick = onClickPreferences,
@@ -123,6 +129,8 @@ fun MainSettingsScreen(
                     Setting(LocalContext.current, SettingsWithoutKey.BACKUP_RESTORE, R.string.backup_restore_title) {},
                     icon = R.drawable.ic_settings_preferences,
                 )
+                LearningInfoRow()
+                DictationUnlockRow()
                 Preference(
                     name = stringResource(R.string.settings_screen_advanced),
                     onClick = onClickAdvanced,
@@ -188,4 +196,75 @@ private fun PreviewScreen() {
             MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
+}
+
+/** "What this keyboard learns": one plain page about what is kept, where, and the controls. */
+@Composable
+private fun LearningInfoRow() {
+    val ctx = LocalContext.current
+    Preference(
+        name = stringResource(R.string.learning_info_title),
+        description = stringResource(R.string.learning_info_summary),
+        onClick = {
+            android.app.AlertDialog.Builder(ctx)
+                .setTitle(R.string.learning_info_title)
+                .setMessage(R.string.learning_info_body)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        },
+        icon = R.drawable.ic_settings_about
+    ) { NextScreenIcon() }
+}
+
+/**
+ * "Check for updates" (Zen, Nov 28). The keyboard has no internet permission and never will, so
+ * it cannot check by itself: it opens Obtainium if it is installed, or else the releases page
+ * in the browser.
+ */
+@Composable
+private fun CheckForUpdatesRow() {
+    val ctx = LocalContext.current
+    Preference(
+        name = "Check for updates",
+        description = "Opens Obtainium, or the download page in your browser. The keyboard itself never goes online.",
+        onClick = {
+            val obtainium = ctx.packageManager.getLaunchIntentForPackage("dev.imranr.obtainium")
+                ?: ctx.packageManager.getLaunchIntentForPackage("dev.imranr.obtainium.fdroid")
+            val intent = obtainium ?: android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://github.com/zenv99/Secure-Keyboard/releases"))
+            try {
+                ctx.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(ctx, "No browser found on this phone.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        },
+        icon = R.drawable.ic_settings_about
+    ) { NextScreenIcon() }
+}
+
+/**
+ * "Unlock dictation / enter key": reach the pay screen any time, to pay early or paste a key
+ * again after a reinstall. Shows "Unlocked" once done. Hidden when payments are off in this build.
+ */
+@Composable
+private fun DictationUnlockRow() {
+    if (!helium314.keyboard.voice.unlock.DictationAccess.paymentsOn()) return
+    val ctx = LocalContext.current
+    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow
+        .collectAsState()
+    val state = remember(lifecycleState) { helium314.keyboard.voice.unlock.DictationAccess.current(ctx) }
+    val description = when (state) {
+        helium314.keyboard.voice.unlock.DictationAccess.State.Unlocked -> stringResource(R.string.unlock_row_unlocked)
+        is helium314.keyboard.voice.unlock.DictationAccess.State.Trial ->
+            stringResource(R.string.unlock_trial_left, state.usesLeft, state.daysLeft)
+        else -> stringResource(R.string.unlock_trial_over)
+    }
+    Preference(
+        name = stringResource(R.string.unlock_row_title),
+        description = description,
+        onClick = {
+            ctx.startActivity(android.content.Intent(ctx, helium314.keyboard.voice.unlock.UnlockActivity::class.java))
+        },
+        icon = R.drawable.ic_settings_about
+    ) { NextScreenIcon() }
 }

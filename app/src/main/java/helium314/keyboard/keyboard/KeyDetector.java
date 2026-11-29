@@ -17,6 +17,13 @@ public class KeyDetector {
     private int mCorrectionX;
     private int mCorrectionY;
     private boolean mAdaptive;
+    /** Test only: a vertical shift added to every touch, as a large learned tap offset would. */
+    private int mTestShiftY;
+
+    @androidx.annotation.VisibleForTesting
+    public void setTestShiftY(final int shiftY) {
+        mTestShiftY = shiftY;
+    }
 
     public KeyDetector() {
         this(0.0f /* keyHysteresisDistance */, 0.0f /* keyHysteresisDistanceForSlidingModifier */);
@@ -75,7 +82,7 @@ public class KeyDetector {
     // TODO: Remove vertical correction.
     public int getTouchY(final int y) {
         final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetY(mKeyboard.mMostCommonKeyHeight) : 0;
-        return getLayoutY(y) + learned;
+        return getLayoutY(y) + learned + mTestShiftY;
     }
 
     public Keyboard getKeyboard() {
@@ -99,6 +106,13 @@ public class KeyDetector {
         }
         final int touchX = getTouchX(x);
         final int touchY = getTouchY(y);
+        // A finger that is on the space bar is a space. The learned tap shift is for letters and
+        // must never push a space tap up into c, v, b, n or m.
+        final Key spaceUnderFinger = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+        if (spaceUnderFinger != null && spaceUnderFinger.isOnKey(getLayoutX(x), getLayoutY(y))
+                && spaceUnderFinger.squaredDistanceToEdge(getLayoutX(x), getLayoutY(y)) == 0) {
+            return spaceUnderFinger;
+        }
 
         int minDistance = Integer.MAX_VALUE;
         Key primaryKey = null;
@@ -135,6 +149,39 @@ public class KeyDetector {
         if (primaryKey != null) {
             primaryKey = NextKeyBias.prefer(mKeyboard, primaryKey, touchX, touchY);
         }
+        // Zen (Nov 27): space taps kept landing on b and v ("hekoobwgatviy"). The low edge of
+        // the letters right above the space bar now counts as space.
+        if (primaryKey != null && primaryKey.getCode() != helium314.keyboard.latin.common.Constants.CODE_SPACE
+                && Character.isLetter(primaryKey.getCode())) {
+            final Key space = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+            if (space != null && SpaceBarHit.claimsLetterEdge(Character.toLowerCase((char) primaryKey.getCode()), touchX, touchY, space.getX(),
+                    space.getX() + space.getWidth(), space.getY(), primaryKey.getY() + primaryKey.getHeight(),
+                    mKeyboard.mMostCommonKeyHeight)) {
+                primaryKey = space;
+            }
+        }
+        // A touch inside a letter's visible face is that letter, whatever the learned tap shift,
+        // the gap logic or the space bar say. Zen (Nov 28): "think" came out "this k": a low tap
+        // on n, pushed down by the shift, landed on the space bar. Only a neighbour in the same
+        // row may still win through the horizontal shift.
+        final Key face = letterFaceAt(getLayoutX(x), getLayoutY(y));
+        if (face != null && primaryKey != face
+                && (primaryKey == null || primaryKey.getCode() == helium314.keyboard.latin.common.Constants.CODE_SPACE
+                    || primaryKey.getY() != face.getY())) {
+            return face;
+        }
         return primaryKey;
+    }
+
+    /** The letter key whose visible face holds this layout point, or null. */
+    private Key letterFaceAt(final int layoutX, final int layoutY) {
+        for (final Key key : mKeyboard.getSortedKeys()) {
+            if (key.isSpacer() || !Character.isLetter(key.getCode())) continue;
+            if (layoutX >= key.getX() && layoutX < key.getX() + key.getWidth()
+                    && layoutY >= key.getY() && layoutY < key.getY() + key.getHeight()) {
+                return key;
+            }
+        }
+        return null;
     }
 }
