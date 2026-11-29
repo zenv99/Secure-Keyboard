@@ -1380,6 +1380,7 @@ public class LatinIME extends InputMethodService implements
         // A confirmed-empty field is the mic, so this does not run. An unreadable field is Send,
         // and the plan below still must not leave a newline.
         if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
+        if (!bigKeyCanSend(getCurrentInputEditorInfo())) return;
         performShortTapSend();
     }
 
@@ -1978,7 +1979,8 @@ public class LatinIME extends InputMethodService implements
     /** Mic until a read shows real text. Blank, zero-width, and a late read stay the mic. */
     private void updateVoiceKeyMode() {
         final int occupancy = mInputLogic.mConnection.fieldOccupancy();
-        final boolean send = occupancy == RichInputConnection.FIELD_TEXT;
+        final boolean send = occupancy == RichInputConnection.FIELD_TEXT
+                && bigKeyCanSend(getCurrentInputEditorInfo());
         voiceKeyIsSendForTest = send;
         if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeySendMode(send);
         android.util.Log.i("SecureKeyboard.Send", "face=" + (send ? "send" : "mic") + " occupancy=" + occupancy);
@@ -1991,6 +1993,20 @@ public class LatinIME extends InputMethodService implements
         } else if (!unreadable) {
             mVoiceProbeTries = 0;
         }
+    }
+
+    /**
+     * The big key stays the mic in a multiline box with no action where only the app's own
+     * button sends: a mail body (Zoho Mail, Gmail and others), X compose, Shopee chat. See NoSendFields.
+     */
+    private boolean bigKeyCanSend(final android.view.inputmethod.EditorInfo ei) {
+        if (ei == null) return true;
+        final String pkg = ei.packageName == null ? null : ei.packageName.toString();
+        if (pkg != null && pkg.equals(getPackageName())) return true;
+        final String route = helium314.keyboard.voice.DictationSendPolicy.INSTANCE.routeName(
+                ei.imeOptions, ei.inputType, ei.actionId, ei.actionLabel != null);
+        return !helium314.keyboard.voice.NoSendFields.INSTANCE.blocked(
+                null, pkg, route, ei.imeOptions, ei.inputType);
     }
 
     public void onPushToTalkRelease() {
