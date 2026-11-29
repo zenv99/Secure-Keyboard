@@ -464,11 +464,6 @@ class AsrService : Service() {
         for (window in DictationPipeline.whisperWindows(pcm, split = false)) {
             val carry = DictationPipeline.carryPrompt(if (committed.isBlank()) prompt else committed)
             val raw = engine.transcribe(window.samples, LANGUAGE, threads(), carry)
-            android.util.Log.i(
-                "SecureKeyboard.Dictate",
-                "whisper input=" + window.samples.size + " seconds=" + String.format(java.util.Locale.US, "%.2f", window.seconds)
-                    + " raw=" + raw.take(120),
-            )
             var text = DictationPipeline.clean(raw, window.seconds)
             window.samples.fill(0f)
             if (DictationPipeline.isJunkHallucination(text)) text = ""
