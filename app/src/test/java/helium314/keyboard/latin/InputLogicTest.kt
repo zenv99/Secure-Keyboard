@@ -771,6 +771,71 @@ class InputLogicTest {
         latinIME.prefs().edit().putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, true).commit()
     }
 
+    @Test fun aCorrectionTakenBackIsNotMadeAgainUntilLearnedDataIsWiped() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        assertEquals("hello ", text)
+        lastAddedWord = ""
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("hullo", text)
+        // The kept spelling goes to user history.
+        assertEquals("hullo", lastAddedWord)
+        // Later, in a fresh field, the same correction is offered and not made.
+        setText("")
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        assertEquals("hullo ", text)
+        // Clearing learned data forgets the undo.
+        LearnedDataFiles.deleteUserHistoryFiles(latinIME.filesDir)
+        setText("")
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        assertEquals("hello ", text)
+    }
+
+    @Test fun withUndoKeepOffAnUndoIsOnlyRememberedForTheNextSpace() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("hullo", text)
+        // Turning every add-on off leaves stock behaviour: the undo is not consulted later.
+        helium314.keyboard.latin.TypingAddons.autocorrectOff()
+        try {
+            setText("")
+            chainInput("hullo")
+            getAutocorrectedWithSpaceAfter("hello", "hullo")
+            assertEquals("hello ", text)
+        } finally {
+            helium314.keyboard.latin.TypingAddons.setDefaults()
+        }
+    }
+
+    @Test fun noAutocorrectInAddressesHandlesTagsPathsOrIdentifiers() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        val cases = listOf(
+            Triple("https://", "gihtub", "github"),
+            Triple("mail me at zen@", "archom", "archon"),
+            Triple("thanks @", "zenv", "zen"),
+            Triple("so good #", "tbt", "but"),
+            Triple("/sdcard/", "Downlods", "Downloads"),
+            Triple("call ", "getVeiw", "getView"),
+            Triple("www.", "gogle", "google"),
+        )
+        for ((prefix, typed, correction) in cases) {
+            setText(prefix)
+            chainInput(typed)
+            getAutocorrectedWithSpaceAfter(correction, typed)
+            assertEquals("$prefix$typed ", text, typed)
+        }
+        // Prose is still corrected.
+        setText("I said ")
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        assertEquals("I said hello ", text)
+    }
+
     @Test fun `remove glide typing word on delete`() {
         glideTypingInput("hello")
         assertEquals("hello", text)

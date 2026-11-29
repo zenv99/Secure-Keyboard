@@ -192,6 +192,127 @@ class SendButtonTest {
         assertStillShown()
     }
 
+    @Test fun lateDictatedWordsAfterTheAppSentAndClearedTheBoxAreDropped() {
+        // Zen (Nov 28, Keyline): he sent with the app's own button while the hold was finishing;
+        // the last words came back into the empty box.
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        assertEquals("on my way", ShadowInputMethodService.text.trim())
+        latinIME.releaseHoldForTest()
+        // The app sent and cleared the box.
+        ShadowInputMethodService.text = ""
+        ShadowInputMethodService.selectionStart = 0
+        ShadowInputMethodService.selectionEnd = 0
+        ShadowInputMethodService.composingStart = -1
+        ShadowInputMethodService.composingEnd = -1
+        latinIME.onFieldClearedByApp()
+        latinIME.onDictatedText("see you soon")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("", ShadowInputMethodService.text)
+        // The next hold types normally again.
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("thanks")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("thanks", ShadowInputMethodService.text.trim())
+    }
+
+    @Test fun aTailThatRepeatsTheLastSentenceAfterReleaseIsTypedOnce() {
+        // Zen (Nov 28): the last sentence of a dictation came out twice.
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("Can you use the same process as Claude")
+        latinIME.onDictatedText("because his process was better than yours? It was better than yours")
+        latinIME.releaseHoldForTest()
+        latinIME.onDictatedText("It was better than yours.")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals(
+            "Can you use the same process as Claude because his process was better than yours? It was better than yours",
+            ShadowInputMethodService.text.trim(),
+        )
+    }
+
+    @Test fun theSameWordsSpokenAgainWhileTheHoldIsDownAreKept() {
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("see you at nine")
+        latinIME.onDictatedText("see you at nine")
+        latinIME.releaseHoldForTest()
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("see you at nine see you at nine", ShadowInputMethodService.text.trim())
+    }
+
+    @Test fun sendTappedWhileTheLastWordsAreComingWaitsAndSendsThemAll() {
+        // Zen (Nov 29): the big Send key waits for the last words, so the whole message goes out.
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        latinIME.releaseHoldForTest()
+        ShadowLooper.idleMainLooper()
+        latinIME.onSendKey()
+        assertEquals(null, ShadowInputMethodService.lastEditorAction) // not yet
+        latinIME.onDictatedText("see you soon")
+        latinIME.onDictationSessionFinished(true)
+        ShadowLooper.idleMainLooper()
+        assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
+    }
+
+    @Test fun ifTheLastWordsNeverComeSendGoesAnywayAndLateWordsAreDropped() {
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        latinIME.releaseHoldForTest()
+        ShadowLooper.idleMainLooper()
+        latinIME.onSendKey()
+        ShadowLooper.idleMainLooper(LatinIME.SEND_AFTER_DICTATION_WAIT_MS + 100, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
+        // The app cleared the box without a selection update reaching the keyboard.
+        ShadowInputMethodService.text = ""
+        ShadowInputMethodService.selectionStart = 0
+        ShadowInputMethodService.selectionEnd = 0
+        ShadowInputMethodService.composingStart = -1
+        ShadowInputMethodService.composingEnd = -1
+        latinIME.onDictatedText("see you soon")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("", ShadowInputMethodService.text)
+    }
+
+    @Test fun aSendTapThatTheAppIgnoredDoesNotDropTheLateWords() {
+        ShadowInputMethodService.editorActionIgnoresText = true
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        latinIME.releaseHoldForTest()
+        ShadowLooper.idleMainLooper()
+        latinIME.onSendKey()
+        latinIME.onDictatedText("see you soon")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("on my way see you soon", ShadowInputMethodService.text.trim())
+    }
+
+    @Test fun aClearSeenWhileTheHoldIsDownNeverDropsTheDictation() {
+        // Zen (Nov 28): "missing dictation occasionally, completely".
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onFieldClearedByApp() // before any words, finger still down
+        latinIME.onDictatedText("are you coming")
+        latinIME.onFieldClearedByApp() // finger still down
+        latinIME.onDictatedText("over tonight")
+        latinIME.releaseHoldForTest()
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("are you coming over tonight", ShadowInputMethodService.text.trim())
+    }
+
+    @Test fun aClearAfterReleaseWithNoWordsYetDoesNotDropThem() {
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.releaseHoldForTest()
+        latinIME.onFieldClearedByApp()
+        latinIME.onDictatedText("on my way")
+        latinIME.onDictationSessionFinished(true)
+        assertEquals("on my way", ShadowInputMethodService.text.trim())
+    }
+
     @Test fun aSecondHoldAppendsAndStillDoesNotSend() {
         startField(whatsAppOptions(), chatInput())
         latinIME.onDictatedText("on my way")

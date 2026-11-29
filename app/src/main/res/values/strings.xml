@@ -257,11 +257,6 @@
     <string name="button_restore">Load</string>
     <!-- Message when backup is restored successfully -->
     <string name="backup_restored">Copy loaded</string>
-    <string name="backup_saved_confirmation">Your data is saved. Keep the file somewhere safe, and use Load to bring it back.</string>
-    <plurals name="backup_loaded_confirmation">
-        <item quantity="one">Your data is loaded: %d text shortcut, your learned words and your settings.</item>
-        <item quantity="other">Your data is loaded: %d text shortcuts, your learned words and your settings.</item>
-    </plurals>
     <!-- Preferences item for format for timestamp keycode -->
     <string name="timestamp_format_title">Format for timestamp key</string>
     <!-- Message in preferences how to get timestamp key -->
@@ -1069,4 +1064,31 @@ New dictionary:
     <string name="wipe_learned_message">This permanently deletes every word, correction and habit the keyboard learned from your typing. It cannot be undone. Your backups and settings are not touched.</string>
     <string name="wipe_learned_button">Wipe</string>
     <string name="wipe_learned_done">Everything learned has been wiped.</string>
+    <!-- What the keyboard learns and keeps: one page in settings (Zen, Nov 27) -->
+    <string name="learning_info_title" translatable="false">What this keyboard learns</string>
+    <string name="learning_info_summary" translatable="false">Everything stays on your phone. Read what it keeps, and how to back it up or wipe it.</string>
+    <string name="learning_info_body" translatable="false">Everything stays on this phone. Secure Keyboard has no internet permission, so it cannot send anything anywhere, and it never shows ads or collects data.
+
+WHAT IT LEARNS
+• Words you use often, including names and slang, so it stops correcting them and starts suggesting them.
+• Which word you usually type next, to suggest it.
+• Your corrections. Pick a different word from the suggestions, or delete a wrong word and type the right one, and it uses your word for that typo from then on.
+• Corrections you undo. Put your word back with backspace and it will not make that change again.
+• How you tap, so it can make up for where your thumbs land.
+• Your text shortcuts.
+
+WHAT IT DOES NOT KEEP
+• It does not keep a record of your messages. It keeps single words, how often you use them, and which word tends to follow which.
+• It never writes the words you type into the phone\'s system log.
+• Dictation is turned into text on the phone. The recording is not saved.
+• Password boxes and incognito mode learn nothing.
+
+UPDATES AND BACKUPS
+• Updating keeps everything it learned. Uninstalling deletes it, so update over the old version instead.
+• Save/Load Your Data makes a backup file you keep. Loading a backup adds what is in the file and keeps the rest.
+
+YOUR CONTROLS
+• Text correction > Wipe everything learned deletes all of it.
+• Text correction > Personalized suggestions turns learning off.</string>
+    <string name="voice_finishing" translatable="false">Finishing dictation</string>
 </resources>

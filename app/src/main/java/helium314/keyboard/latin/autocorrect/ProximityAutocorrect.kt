@@ -547,6 +547,67 @@ object ProximityAutocorrect {
     }
 
     /**
+     * True when [candidate] can come from [typed] by fat-finger slips only: the first
+     * letter stays (a word of up to four letters may start one key over), changed letters are neighbouring keys, and a typed letter that is
+     * dropped is a double tap or sits next to the key before or after it. A word of
+     * eight or more letters may also carry one stray key. "thoijg" → "thing" passes;
+     * "ketut" → "jett" and "evtol" → "evil" drop a letter from nowhere and do not.
+     */
+    @JvmStatic
+    fun isFatFingerFix(typed: String, candidate: String): Boolean {
+        val t = AutocorrectPolicy.lettersOf(typed)
+        val c = AutocorrectPolicy.lettersOf(candidate)
+        fun near(a: Char, b: Char) = a == b || KeyGeometry.qwertyDistance(a, b) <= KeyGeometry.ADJACENT
+        // A short word may start one key over ("kke" → "like"); a longer one keeps its first letter.
+        if (t.isEmpty() || c.isEmpty() || (t[0] != c[0] && (t.length > 4 || !near(t[0], c[0])))) return false
+        val n = t.length
+        val m = c.length
+        val inf = 99
+        val stray = Array(n + 1) { IntArray(m + 1) { inf } }
+        stray[0][0] = 0
+        for (i in 0..n) for (j in 0..m) {
+            val cur = stray[i][j]
+            if (cur >= inf) continue
+            if (i < n && j < m && near(t[i], c[j]) && cur < stray[i + 1][j + 1]) stray[i + 1][j + 1] = cur
+            if (i + 1 < n && j + 1 < m && t[i] == c[j + 1] && t[i + 1] == c[j] && cur < stray[i + 2][j + 2]) {
+                stray[i + 2][j + 2] = cur
+            }
+            if (j < m && cur < stray[i][j + 1]) stray[i][j + 1] = cur
+            if (i < n) {
+                val beside = (i > 0 && near(t[i], t[i - 1])) || (i + 1 < n && near(t[i], t[i + 1]))
+                val next = cur + if (beside) 0 else 1
+                if (next < stray[i + 1][j]) stray[i + 1][j] = next
+            }
+        }
+        return stray[n][m] <= if (n >= 8) 1 else 0
+    }
+
+    /**
+     * A name the dictionary does not know stays as typed. A token under six letters
+     * is one word ("wayan" is not "way an"). A name does not become a different
+     * proper noun by gaining a last letter ("siddharth" is not "Siddhartha") or, when
+     * typed in lowercase, through one neighbouring key ("jalan" is not "Japan").
+     * A longer run-on ("whenbyou") still splits, and common words still correct.
+     */
+    @JvmStatic
+    fun keepsName(typed: String, commit: String): Boolean {
+        if (typed.equals(commit, ignoreCase = true)) return false
+        val typedLetters = AutocorrectPolicy.lettersOf(typed)
+        val commitLetters = AutocorrectPolicy.lettersOf(commit)
+        if (typedLetters.isEmpty() || commitLetters.isEmpty()) return false
+        if (commit.any { it == ' ' }) return typedLetters.length < 6
+        if (commit.firstOrNull { it.isLetter() }?.isUpperCase() != true) return false
+        if (typedLetters.length >= 8 && commitLetters.length == typedLetters.length + 1
+            && commitLetters.startsWith(typedLetters)
+        ) return true
+        if (typed.any { it.isUpperCase() }) return false
+        if (typedLetters.length < 5 || typedLetters.length != commitLetters.length) return false
+        val diffs = typedLetters.indices.filter { typedLetters[it] != commitLetters[it] }
+        return diffs.size == 1
+            && KeyGeometry.qwertyDistance(typedLetters[diffs[0]], commitLetters[diffs[0]]) <= KeyGeometry.ADJACENT
+    }
+
+    /**
      * A native suggestion that must not replace what was typed: a short run-on,
      * a personal name gaining a last letter, or a neighbouring-key change of a
      * longer token. A distant letter ("hullo" → "hello") still stands.
@@ -705,9 +766,13 @@ object ProximityAutocorrect {
         }
         exactThree(letters, words)?.let { return it }
         var best = bestSplit(letters, words)
+        var fuzzyWon = false
         val fuzzyBoth = fuzzyBothSides(letters, words, distance)
         val exactPhrase = best != null && best.first.count { it == ' ' } >= 2
-        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) best = fuzzyBoth
+        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) {
+            best = fuzzyBoth
+            fuzzyWon = true
+        }
         if (letters.length >= 6) {
             for (i in 1 until letters.lastIndex) {
                 val ch = letters[i]
@@ -715,12 +780,44 @@ object ProximityAutocorrect {
                 val cut = letters.removeRange(i, i + 1)
                 if (cut in DO_NOT_SPLIT || isExactVocabularyWord(cut, words, distance)) continue
                 val split = bestSplit(cut, words)
-                if (split != null && (best == null || split.second > best.second)) best = split
+                if (split != null && (best == null || split.second > best.second)) {
+                    best = split
+                    fuzzyWon = false
+                }
                 val fuzzy = fuzzyPair(cut, words, distance)
-                if (fuzzy != null && (best == null || fuzzy.second > best.second)) best = fuzzy
+                if (fuzzy != null && (best == null || fuzzy.second > best.second)) {
+                    best = fuzzy
+                    fuzzyWon = true
+                }
             }
         }
+        if (best != null && fuzzyWon && !fuzzySplitAllowed(typed, letters, best.first, words, distance)) return null
+        // Every part of a split must look like a word: "thanks" came out "That ks" (Zen, Nov 28).
+        if (best != null && best.first.split(' ').any { !hasVowel(it) }) return null
         return best?.first
+    }
+
+    private fun hasVowel(part: String): Boolean =
+        part.any { it.lowercaseChar() in "aeiouy" } || part.equals("hmm", ignoreCase = true)
+
+    /**
+     * A split built from guessed halves is a last resort. Zen (Nov 27): a slipped "minutes" came
+     * out "i'm he's", and "thanks" came out "That js". A guessed split never invents
+     * contractions the user did not type, and loses to one common word that is a close match.
+     */
+    private fun fuzzySplitAllowed(
+        typed: String, letters: String, split: String, words: WordSource, distance: (Char, Char) -> Float,
+    ): Boolean {
+        val typedApostrophe = typed.any { it == '\'' || it == '’' }
+        if (!typedApostrophe && split.any { it == '\'' || it == '’' }) return false
+        // "much" must not come out "um u": a guessed half is never slang or a lone letter.
+        if (split.split(' ').any { part -> SlangWords.isSlang(part) || (part.length == 1 && part != "a" && part != "I") }) return false
+        val single = correct(typed, words, distance) ?: return true
+        if (single.any { it == ' ' }) return true
+        val singleLetters = AutocorrectPolicy.lettersOf(single)
+        val probability = words.exact(singleLetters)?.second ?: return true
+        if (probability < 100) return true
+        return alignmentCost(letters, singleLetters, distance, 2.6f) > 2.0f
     }
 
     /**

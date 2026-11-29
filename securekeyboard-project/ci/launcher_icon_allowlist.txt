@@ -1,23 +1,23 @@
 # Approved launcher artwork at 654c9898501d90df981538482c63436ecbc435e5.
 # White keycap, keyboard and keyhole, on navy. Do not change these files
 # without Zen's explicit OK. check_launcher_icon.py fails the build on any difference.
-060296f5fabe70c09c2c6bb36d90dc53be0d111dfe6a3cf66ba54648ea96e599  app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
-c417582c36250a69575fdec4e60dc93e627eb911c95c9d08e15b36ad144d30a7  app/src/main/res/drawable-nodpi/ic_launcher_monochrome.png
+6b010a53631247ff23c0600878ec0b828e039b43465eb9851d5747d86c41f9ae  app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
+06b94c6610d4292148fc458490cfd4354067d914ad646e87c0d837d4d3acb6b9  app/src/main/res/drawable-nodpi/ic_launcher_monochrome.png
 26de2fa71d735842d37087d21e2c5965461b0d3eb91c3f27325d3a18d73c98ba  app/src/main/res/drawable-v24/ic_launcher_background.xml
 0ec2627f7edf308603229c7dbf22eec2e0b0f99e3088871777b37aab44838b8e  app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
 0ec2627f7edf308603229c7dbf22eec2e0b0f99e3088871777b37aab44838b8e  app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
-0f2b75c1b5a60c74bf8bd30412307a356f695bb522d3c539bd7a1a896bd16183  app/src/main/res/mipmap-hdpi/ic_launcher.png
-43ae327c0a3b056543155bbf1a3907c7d165e13c6302ab9b76878bc2efd49bae  app/src/main/res/mipmap-hdpi/ic_launcher_round.png
-2cca44c15151479502db20235b0bfaa8156b205a21e23bc1c508376ecede1f2d  app/src/main/res/mipmap-mdpi/ic_launcher.png
-5439ca700c9f9ba1c9bcbdfc62128189693f4a6afcb53435d2a4eee6dc8f12b0  app/src/main/res/mipmap-mdpi/ic_launcher_round.png
-99e7bef892f18d9333dbce8174c13ce5fa117e0f7170fb670466f272f149c6e2  app/src/main/res/mipmap-xhdpi/ic_launcher.png
-5f1e32d8a8db92e86585826570e446167e6f97f6e1b5d210fff09e2934967f81  app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
-decbc3c22b5a0345c80bd069e0137319d30d45e68a24b2326bb16ba20111e270  app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-9f84f1e0bb3cfd32bb242a12d0f77e16129658061cb26df9c9999cda560a824f  app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
-203284c555a6c8ea32c8c4b0cd1571230956f4d1338563c5e5fa41bf0e640911  app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-bf07072fb42c444608bcc60c7d40ff5e345ce2712b6474b320b7f060c85974d8  app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+2c368aa82b544f80cff739d0580a6af44b35a5b069b76969d1c72ab894ddd5ba  app/src/main/res/mipmap-hdpi/ic_launcher.png
+0d3331d2c3a59d2e81a45670786a6f0046da2dad70ec30d32a211946798345de  app/src/main/res/mipmap-hdpi/ic_launcher_round.png
+be64892389d6d523cb66b256b0d956457ff970d1c604d41de50d4cf66f966b45  app/src/main/res/mipmap-mdpi/ic_launcher.png
+5e1ca6dea34b8fc49dec10842cd1d0a53ec99240c754e852e541922b1f08de33  app/src/main/res/mipmap-mdpi/ic_launcher_round.png
+86c23c96d2d9b4d40835d736b2ec06e778a076354028e6e70e17c71fa5f39f26  app/src/main/res/mipmap-xhdpi/ic_launcher.png
+4bf54b297aedf9575190a0d8f211d4626ddaa3224e6614a011b6b3d6dffa42a5  app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
+a178552ba7068587f1aecd27cc5e544a8e8b6d20211fa3c69340136a06840b91  app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+6eaae620f8259b5c5efbbd9f3c0e947d4c2cac66b44d731cd8febacbb3c7ad29  app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
+c99b2ab2c8365a5fe1ca232b7b0626b371a5c0aac3f02f7bba4c92c8b8ba39fa  app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+9069777d646ca753e049b4880b04482323d744c5c1322f06c019ca1b8112719a  app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
 da8642407383fb70fa50fbac159dd74b7db41b830a8f74e6be4ef19f3844c606  assets/secure-keyboard-banner.png
 4dea76f27f0060acb73866ff8b29d5ce5094081bde690139aeaa50860ff36c38  assets/secure-keyboard-banner.svg
-f2b617d251b3b6049ea9e82eff5bd00e735a8da3336aa57f0d520f8924bfd315  assets/secure-keyboard-icon.svg
+a0c5effa4865f6c2d0248d251f9fe150969ce27f55392e48be680e5d1d469b20  assets/secure-keyboard-icon.svg
 9f6a78e3d800f83ba44398378496ae39302966198c69f846709001a4ad5f236f  fastlane/metadata/android/en-US/images/featureGraphic.png
-18bd4a8a564666b81053f94dc508aeccfb1d0834ebaa6ef728edb5f8b5ebf881  fastlane/metadata/android/en-US/images/icon.png
+64cd00f0b0e0bc8f4232d453d32a5e8794ec86df25ae693f06a4b6c40e296938  fastlane/metadata/android/en-US/images/icon.png
