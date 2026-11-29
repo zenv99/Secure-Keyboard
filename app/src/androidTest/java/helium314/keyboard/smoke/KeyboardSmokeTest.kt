@@ -288,10 +288,9 @@ class KeyboardSmokeTest {
         device.executeShellCommand("input motionevent UP $x $y")
         Thread.sleep(300)
         val after = text().length
-        val log = device.executeShellCommand("logcat -d -s SecureKeyboard.Repeat:I")
-        assertTrue("hold deleted only ${before - after} of $before at ($x,$y) delete=$b; repeats: ${log.takeLast(1500)}",
-            before - after >= 20)
+        assertTrue("hold deleted only ${before - after} of $before", before - after >= 20)
         assertTrue("selection opened (${selectionLength()})", selectionLength() == 0)
+        val log = device.executeShellCommand("logcat -d -s SecureKeyboard.Repeat:I")
         val gaps = Regex("dt=(\\d+)").findAll(log).map { it.groupValues[1].toInt() }.toList()
         assertTrue("no repeat timings in logcat: $log", gaps.size >= 4)
         val afterFirst = gaps.drop(1)
