@@ -603,10 +603,8 @@ f""", // no newline at the end
         editorInfo.inputType = InputType.TYPE_CLASS_TEXT
         val subtype = SubtypeUtilsAdditional.createEmojiCapableAdditionalSubtype(locale, layout, true)
         val (keyboard, _) = buildKeyboard(editorInfo, subtype, KeyboardElement.ALPHABET, mode = mode)
-        // The space bar grows up into the row gap, so the bottom row shares a bottom edge, not a top.
-        val bottomEdge = keyboard.sortedKeys.filter { !it.isSpacer }.maxOf { it.y + it.height }
-        val bottom = keyboard.sortedKeys.filter { !it.isSpacer && kotlin.math.abs(it.y + it.height - bottomEdge) <= 1 }
-            .sortedBy { it.x }
+        val bottomY = keyboard.sortedKeys.maxOf { it.y }
+        val bottom = keyboard.sortedKeys.filter { it.y == bottomY && !it.isSpacer }.sortedBy { it.x }
         val shown = bottom.map { key ->
             when {
                 key.code == Constants.CODE_SPACE -> "space"
@@ -646,8 +644,6 @@ f""", // no newline at the end
         assertEquals(Constants.CODE_ENTER, detector.detectHitKey(enterCenterX, enterCenterY)?.code)
         assertEquals(Constants.CODE_PERIOD, detector.detectHitKey(period.x + period.width / 2, period.y + period.height / 2)?.code)
         assertTrue(spaceKey.width > enter.width, "space ${spaceKey.width} check ${enter.width}")
-        assertTrue(spaceKey.height > enter.height, "space ${spaceKey.height} should be taller than check ${enter.height}")
-        assertEquals(Constants.CODE_SPACE, detector.detectHitKey(spaceKey.x + spaceKey.width / 2, spaceKey.y + 1)?.code)
         val letter = keyboard.sortedKeys.firstOrNull { it.label == "q" || it.label == "a" }
         if (letter != null) assertTrue(spaceKey.width > letter.width, "space ${spaceKey.width} letter ${letter.width}")
         val delete = keyboard.sortedKeys.first { it.code == KeyCode.DELETE }

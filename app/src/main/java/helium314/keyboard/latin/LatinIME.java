@@ -1493,19 +1493,9 @@ public class LatinIME extends InputMethodService implements
     private void scheduleProbe(final EditorInfo editorInfo) {
         final String word = probeWord(editorInfo);
         if (word == null || word.isEmpty() || word.equals(mProbeWord)) return;
-        // A relaunch of the bench app can hand us the old field once more, before the new one.
-        // Replaying the previous word there typed it into the next case ("thing traffic").
-        final long now = android.os.SystemClock.uptimeMillis();
-        if (word.equals(sLastProbeWord) && now - sLastProbeAt < PROBE_REPLAY_MS) return;
-        sLastProbeWord = word;
-        sLastProbeAt = now;
         mProbeWord = word;
         mHandler.post(() -> runProbeScript(word, 0));
     }
-
-    private static final long PROBE_REPLAY_MS = 15_000L;
-    private static String sLastProbeWord;
-    private static long sLastProbeAt;
 
     private static String probeWord(final EditorInfo editorInfo) {
         if (editorInfo == null) return null;
