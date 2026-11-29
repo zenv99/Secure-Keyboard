@@ -2017,8 +2017,10 @@ public class LatinIME extends InputMethodService implements
     /** Inserts text recognised on device by the push-to-talk service. */
     public void onDictatedText(@NonNull final String text) {
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
-        String toInsert = text.trim();
+        String toInsert = helium314.keyboard.voice.SpokenPunctuation.INSTANCE.apply(text.trim());
         if (toInsert.isEmpty()) return;
+        // A hold that was only "period" or "comma": the mark goes right after the last word.
+        final boolean markOnly = ".,?!".indexOf(toInsert.charAt(0)) >= 0;
         if (ic == null) {
             android.widget.Toast.makeText(this, "No text field to type into", android.widget.Toast.LENGTH_SHORT).show();
             return;
@@ -2028,7 +2030,11 @@ public class LatinIME extends InputMethodService implements
         mInputLogic.commitComposingForDictation(mSettings.getCurrent());
         if (ic != null) {
             final CharSequence before = ic.getTextBeforeCursor(1, 0);
-            if (before != null && before.length() == 1 && !Character.isWhitespace(before.charAt(0)))
+            if (markOnly) {
+                if (before != null && before.length() == 1 && before.charAt(0) == ' ') ic.deleteSurroundingText(1, 0);
+            } else if (toInsert.charAt(0) == '\n') {
+                // A new line goes right after the last word.
+            } else if (before != null && before.length() == 1 && !Character.isWhitespace(before.charAt(0)))
                 toInsert = " " + toInsert;
         }
         onTextInput(toInsert);
