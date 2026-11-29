@@ -14,6 +14,9 @@ class NoSendFieldsTest {
     @Test fun aMailBodyKeepsTheMic() {
         for (pkg in listOf("com.zoho.mail", "com.google.android.gm", "com.microsoft.office.outlook"))
             assertTrue(NoSendFields.blocked(null, pkg, "no-action-multiline", noAction, body), pkg)
+        // A web-view body that does not say it is multiline.
+        assertTrue(NoSendFields.blocked(null, "com.zoho.mail", "no-action", noAction, InputType.TYPE_CLASS_TEXT))
+        assertFalse(NoSendFields.blocked(null, "com.example.chat", "no-action", noAction, InputType.TYPE_CLASS_TEXT))
     }
 
     @Test fun chatsThatSendOnEnterKeepSend() {

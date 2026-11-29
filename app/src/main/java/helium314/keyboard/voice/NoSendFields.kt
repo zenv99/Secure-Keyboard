@@ -27,6 +27,9 @@ object NoSendFields {
         "com.samsung.android.email.provider", "com.fsck.k9", "net.thunderbird.android", "com.yahoo.mobile.client.android.mail",
     )
 
+    private val MAIL = listOf("com.google.android.gm", "com.zoho.mail", "com.microsoft.office.outlook", "ch.protonmail.android",
+        "com.samsung.android.email.provider", "com.fsck.k9", "net.thunderbird.android", "com.yahoo.mobile.client.android.mail")
+
     fun key(pkg: String, imeOptions: Int, inputType: Int): String {
         val action = imeOptions and EditorInfo.IME_MASK_ACTION
         val type = inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
@@ -40,6 +43,9 @@ object NoSendFields {
     fun blocked(prefs: SharedPreferences?, pkg: String?, route: String, imeOptions: Int, inputType: Int): Boolean {
         if (pkg.isNullOrEmpty() || route in NEVER_BLOCKED) return false
         if (route == ROUTE && isKnown(pkg)) return true
+        // A mail body made as a web view may not say it is multiline. In a mail app, a box with
+        // no action is never where Send belongs.
+        if (route == "no-action" && isKnown(pkg) && MAIL.any { pkg == it || pkg.startsWith("$it.") }) return true
         val learned = prefs?.getStringSet(PREF, null) ?: return false
         return key(pkg, imeOptions, inputType) in learned
     }
