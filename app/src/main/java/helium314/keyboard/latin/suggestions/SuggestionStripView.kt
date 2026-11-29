@@ -686,6 +686,30 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         view.contentDescription = context.getString(if (send) R.string.label_send_key else R.string.voice)
     }
 
+    private var finishingPulse: android.animation.ObjectAnimator? = null
+
+    /**
+     * After the finger comes up, the last words are still being turned into text. The key pulses
+     * until they are in, so it is clear when the message is complete (Zen, Nov 29).
+     */
+    fun setVoiceKeyFinishing(finishing: Boolean) {
+        val view = voiceKeyView ?: return
+        finishingPulse?.cancel()
+        finishingPulse = null
+        if (finishing) {
+            finishingPulse = android.animation.ObjectAnimator.ofFloat(view, "alpha", 1f, 0.4f).apply {
+                duration = 350
+                repeatMode = android.animation.ValueAnimator.REVERSE
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                start()
+            }
+            view.contentDescription = context.getString(R.string.voice_finishing)
+        } else {
+            view.alpha = 1f
+            view.contentDescription = context.getString(if (sendMode) R.string.label_send_key else R.string.voice)
+        }
+    }
+
     /** Big hold-to-talk mic: press starts recording, release transcribes. */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun setupPushToTalkKey(view: ImageButton) {

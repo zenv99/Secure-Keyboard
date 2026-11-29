@@ -1416,6 +1416,9 @@ public class LatinIME extends InputMethodService implements
         mHoldDown = true;
         mDictatedThisHold = false;
         mHoldText = "";
+        mSendAfterDictation = false;
+        mHandler.removeCallbacks(mSendAfterDictationTimeout);
+        if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeyFinishing(false);
         mPushToTalk.onPress();
         mPushToTalkGesture = true; // even when only the permission screen opened, never fall back to another IME
     }
@@ -1427,6 +1430,13 @@ public class LatinIME extends InputMethodService implements
         // and the plan below still must not leave a newline.
         if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
         if (!bigKeyCanSend(getCurrentInputEditorInfo())) return;
+        if (mDictationRunning && !mHoldDown) {
+            // The last words are still coming. Wait for them, so the whole message goes out.
+            mSendAfterDictation = true;
+            mHandler.removeCallbacks(mSendAfterDictationTimeout);
+            mHandler.postDelayed(mSendAfterDictationTimeout, SEND_AFTER_DICTATION_WAIT_MS);
+            return;
+        }
         performShortTapSend();
     }
 
@@ -1439,8 +1449,32 @@ public class LatinIME extends InputMethodService implements
     public void onDictationSessionFinished(boolean produced) {
         mDictationRunning = false;
         lastDictationProducedForTest = produced;
+        if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeyFinishing(false);
         updateVoiceKeyMode();
+        if (mSendAfterDictation) {
+            // Send was tapped while the last words were still coming: send now, with all of them.
+            mSendAfterDictation = false;
+            mHandler.removeCallbacks(mSendAfterDictationTimeout);
+            mHandler.post(() -> {
+                if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
+                if (!bigKeyCanSend(getCurrentInputEditorInfo())) return;
+                performShortTapSend();
+            });
+        }
     }
+
+    /** The big Send key was tapped while the last dictated words were still being decoded. */
+    private boolean mSendAfterDictation = false;
+    @androidx.annotation.VisibleForTesting
+    static final long SEND_AFTER_DICTATION_WAIT_MS = 3000;
+    /** Never wait forever: after this, send what is there; late words are then dropped. */
+    private final Runnable mSendAfterDictationTimeout = () -> {
+        if (!mSendAfterDictation) return;
+        mSendAfterDictation = false;
+        if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
+        if (!bigKeyCanSend(getCurrentInputEditorInfo())) return;
+        performShortTapSend();
+    };
 
     /** A short tap on Send. Does not call requestHideSelf or hideWindow. */
     private void performShortTapSend() {
@@ -2062,6 +2096,7 @@ public class LatinIME extends InputMethodService implements
 
     public void onPushToTalkRelease() {
         mHoldDown = false;
+        if (mDictationRunning && hasSuggestionStripView()) mSuggestionStripView.setVoiceKeyFinishing(true);
         mPushToTalk.onRelease();
         mPushToTalkGesture = false; // also covers a slide off the key, which produces no key event
     }

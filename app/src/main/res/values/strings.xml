@@ -1090,4 +1090,5 @@ UPDATES AND BACKUPS
 YOUR CONTROLS
 • Text correction > Wipe everything learned deletes all of it.
 • Text correction > Personalized suggestions turns learning off.</string>
+    <string name="voice_finishing" translatable="false">Finishing dictation</string>
 </resources>

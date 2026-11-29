@@ -242,14 +242,29 @@ class SendButtonTest {
         assertEquals("see you at nine see you at nine", ShadowInputMethodService.text.trim())
     }
 
-    @Test fun lateWordsAfterOurOwnSendTapAreDroppedEvenIfTheAppNeverReportsTheClear() {
-        // Zen (Nov 28): after sending a dictation, text appeared in the box again.
+    @Test fun sendTappedWhileTheLastWordsAreComingWaitsAndSendsThemAll() {
+        // Zen (Nov 29): the big Send key waits for the last words, so the whole message goes out.
         startField(whatsAppOptions(), chatInput())
         latinIME.startDictationSessionForTest()
         latinIME.onDictatedText("on my way")
         latinIME.releaseHoldForTest()
         ShadowLooper.idleMainLooper()
         latinIME.onSendKey()
+        assertEquals(null, ShadowInputMethodService.lastEditorAction) // not yet
+        latinIME.onDictatedText("see you soon")
+        latinIME.onDictationSessionFinished(true)
+        ShadowLooper.idleMainLooper()
+        assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
+    }
+
+    @Test fun ifTheLastWordsNeverComeSendGoesAnywayAndLateWordsAreDropped() {
+        startField(whatsAppOptions(), chatInput())
+        latinIME.startDictationSessionForTest()
+        latinIME.onDictatedText("on my way")
+        latinIME.releaseHoldForTest()
+        ShadowLooper.idleMainLooper()
+        latinIME.onSendKey()
+        ShadowLooper.idleMainLooper(LatinIME.SEND_AFTER_DICTATION_WAIT_MS + 100, java.util.concurrent.TimeUnit.MILLISECONDS)
         assertEquals(EditorInfo.IME_ACTION_SEND, ShadowInputMethodService.lastEditorAction)
         // The app cleared the box without a selection update reaching the keyboard.
         ShadowInputMethodService.text = ""
@@ -258,7 +273,6 @@ class SendButtonTest {
         ShadowInputMethodService.composingStart = -1
         ShadowInputMethodService.composingEnd = -1
         latinIME.onDictatedText("see you soon")
-        latinIME.onDictatedText("on my way, see you soon")
         latinIME.onDictationSessionFinished(true)
         assertEquals("", ShadowInputMethodService.text)
     }
