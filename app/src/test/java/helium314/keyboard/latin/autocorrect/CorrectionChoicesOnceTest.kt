@@ -20,4 +20,17 @@ class CorrectionChoicesOnceTest {
         CorrectionChoices.note(dir, "vaby", "vanity")
         assertEquals("vanity", CorrectionChoices.choice("vaby"))
     }
+
+    @Test fun aNewTypoNearAFixedOneGetsTheSameWord() {
+        // Zen (Nov 29): fixed "fuckn" once, then typed "fuckij" and it was not fixed.
+        val dir = Files.createTempDirectory("choices").toFile()
+        CorrectionChoices.reload(dir)
+        CorrectionChoices.note(dir, "fuckn", "fucking")
+        assertEquals("fucking", CorrectionChoices.nearChoice("fuckij"))
+        assertEquals("fucking", CorrectionChoices.nearChoice("fuckng"))
+        // Far away, another first letter, or too short: nothing.
+        assertNull(CorrectionChoices.nearChoice("flicks"))
+        assertNull(CorrectionChoices.nearChoice("guckin"))
+        assertNull(CorrectionChoices.nearChoice("fu"))
+    }
 }

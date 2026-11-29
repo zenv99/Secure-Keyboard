@@ -2638,7 +2638,10 @@ public final class InputLogic {
         if (typedWord != null && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !settingsValues.mIncognitoModeEnabled
                 && !LatinIME.sGate2) {
-            final String learned = helium314.keyboard.latin.autocorrect.CorrectionChoices.choice(typedWord);
+            String learned = helium314.keyboard.latin.autocorrect.CorrectionChoices.choice(typedWord);
+            if (learned == null && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
+                learned = helium314.keyboard.latin.autocorrect.CorrectionChoices.nearChoice(typedWord);
+            }
             if (learned != null) {
                 learnedChoice = true;
                 stringToCommit = capsMatchingTypedWord(typedWord, learned);
