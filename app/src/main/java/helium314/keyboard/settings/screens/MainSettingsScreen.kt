@@ -123,6 +123,7 @@ fun MainSettingsScreen(
                     Setting(LocalContext.current, SettingsWithoutKey.BACKUP_RESTORE, R.string.backup_restore_title) {},
                     icon = R.drawable.ic_settings_preferences,
                 )
+                LearningInfoRow()
                 Preference(
                     name = stringResource(R.string.settings_screen_advanced),
                     onClick = onClickAdvanced,
@@ -188,4 +189,22 @@ private fun PreviewScreen() {
             MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
+}
+
+/** "What this keyboard learns": one plain page about what is kept, where, and the controls. */
+@Composable
+private fun LearningInfoRow() {
+    val ctx = LocalContext.current
+    Preference(
+        name = stringResource(R.string.learning_info_title),
+        description = stringResource(R.string.learning_info_summary),
+        onClick = {
+            android.app.AlertDialog.Builder(ctx)
+                .setTitle(R.string.learning_info_title)
+                .setMessage(R.string.learning_info_body)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        },
+        icon = R.drawable.ic_settings_about
+    ) { NextScreenIcon() }
 }

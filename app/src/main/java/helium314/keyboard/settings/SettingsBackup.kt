@@ -276,7 +276,7 @@ object SettingsBackup {
         Regex("UserHistoryDictionary\\..+\\.dict"),
         Regex("userunigram\\..+\\.dict"),
         Regex("UserBinaryDictionary.*"),
-        Regex("text_replacements\\.txt(\\.bak|\\.prev)?"),
+        Regex("text_replacements\\.txt(\\.bak)?"),
         Regex("accepted_typed_words\\.txt"),
         Regex("learned_words\\.txt"),
         Regex("learned_bigrams\\.txt"),
