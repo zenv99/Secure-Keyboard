@@ -36,7 +36,6 @@ class AsrService : Service() {
     private var startToken = 0 // newest press; older retry loops give up
     private var pendingStart = false // MSG_START received, microphone not open yet (main thread only)
     private var pendingClient: Messenger? = null
-    private var pendingSession = -1 // the client's number for the hold that sent MSG_START (main thread only)
     private var whisper: WhisperBridge? = null // worker thread only
     // Worker thread. Reset when a hold starts. Timings only, never audio or text.
     private var loadMs = 0L
@@ -48,14 +47,14 @@ class AsrService : Service() {
 
     private val incoming = Handler(Looper.getMainLooper()) { message ->
         when (message.what) {
-            MSG_START -> { pendingStart = true; startToken++; pendingSession = message.arg1; handleStart(message.replyTo, startToken); true }
+            MSG_START -> { pendingStart = true; startToken++; handleStart(message.replyTo, startToken); true }
             MSG_STOP -> {
                 stopAt = System.currentTimeMillis()
                 // Released before the microphone was even opened (fast tap / retry window): cancel that start, otherwise
                 // the recorder would start later with nobody left to stop it and keep the microphone busy.
                 if (pendingStart) {
                     pendingStart = false
-                    pendingClient?.let { reply(it, MSG_FINAL, last = true, meta = "released before the microphone opened", session = pendingSession) }
+                    pendingClient?.let { reply(it, MSG_FINAL, last = true, meta = "released before the microphone opened") }
                     pendingClient = null
                 }
                 recorder?.stop()
@@ -83,12 +82,12 @@ class AsrService : Service() {
             // A new hold must not wait out the previous recording. Cancel it and open the mic again.
             recorder?.cancel()
             if (attempt < 8) main.postDelayed({ handleStart(client, token, attempt + 1) }, 40)
-            else { pendingStart = false; pendingClient = null; reply(client, MSG_ERROR, code = ERR_AUDIO, session = pendingSession) }
+            else { pendingStart = false; pendingClient = null; reply(client, MSG_ERROR, code = ERR_AUDIO) }
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pendingStart = false; pendingClient = null
-            reply(client, MSG_ERROR, code = ERR_NO_PERMISSION, session = pendingSession)
+            reply(client, MSG_ERROR, code = ERR_NO_PERMISSION)
             return
         }
         main.removeCallbacks(idleUnload)
@@ -97,11 +96,10 @@ class AsrService : Service() {
         releaseDecodeMs = 0L
         pendingStart = false
         pendingClient = null
-        val session = pendingSession
         val created = try {
-            Recorder(client, session)
+            Recorder(client)
         } catch (_: Exception) {
-            reply(client, MSG_ERROR, code = ERR_AUDIO, session = session)
+            reply(client, MSG_ERROR, code = ERR_AUDIO)
             return
         }
         recorder = created
@@ -110,11 +108,7 @@ class AsrService : Service() {
         created.start()
     }
 
-    private inner class Recorder(private val client: Messenger, private val session: Int) {
-        /** Every reply carries the client's number for this hold, so a late reply cannot be mistaken for the next hold's. */
-        private fun reply(target: Messenger, what: Int, text: String = "", code: Int = 0, last: Boolean = false, meta: String = "") =
-            this@AsrService.reply(target, what, text, code, last, meta, session)
-
+    private inner class Recorder(private val client: Messenger) {
         private val record: AudioRecord?
         private val injected: ShortArray?
         private val effects = ArrayList<android.media.audiofx.AudioEffect>()
@@ -164,7 +158,6 @@ class AsrService : Service() {
         private fun loop() {
             val chunk = ShortArray(SAMPLE_RATE / 10) // 100 ms
             var total = 0L
-            var skipLeft = DictationPipeline.START_SKIP_SAMPLES
             var failed = false
             val file = injected
             try {
@@ -176,16 +169,6 @@ class AsrService : Service() {
                     val read = record!!.read(chunk, 0, chunk.size)
                     if (read < 0) { failed = true; break }
                     if (read == 0) continue
-                    // The first 100 ms is the microphone's start-up click; whisper hears words in it.
-                    val drop = DictationPipeline.skipFromChunk(read, skipLeft)
-                    skipLeft -= drop
-                    if (drop > 0) {
-                        if (drop < read) {
-                            chunk.copyInto(chunk, 0, drop, read)
-                            takeSamples(chunk, read - drop)
-                        }
-                        continue
-                    }
                     takeSamples(chunk, read)
                     total += read
                     if (total > SAMPLE_RATE.toLong() * MAX_HOLD_SECONDS) running = false // stuck-key safety
@@ -505,14 +488,13 @@ class AsrService : Service() {
     // big cores instead of waking every little core. Explicit affinity is not set.
     private fun threads() = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
 
-    private fun reply(target: Messenger, what: Int, text: String = "", code: Int = 0, last: Boolean = false, meta: String = "", session: Int = -1) {
+    private fun reply(target: Messenger, what: Int, text: String = "", code: Int = 0, last: Boolean = false, meta: String = "") {
         val response = Message.obtain(null, what)
         response.data = Bundle().apply {
             putString(KEY_TEXT, text)
             putInt(KEY_CODE, code)
             putBoolean(KEY_LAST, last || what == MSG_ERROR)
             putString(KEY_META, meta)
-            putInt(KEY_SESSION, session)
         }
         try {
             target.send(response)
@@ -539,7 +521,6 @@ class AsrService : Service() {
         const val KEY_TEXT = "text"
         const val KEY_CODE = "code"
         const val KEY_LAST = "last"
-        const val KEY_SESSION = "session" // the client's number for the hold this reply belongs to, or -1
         const val KEY_META = "meta" // timings and counts only, never text
 
         const val ERR_NO_PERMISSION = 1
