@@ -127,6 +127,20 @@ class ProximityAutocorrectTest {
         assertTrue(EnglishVariants.isVariant("realise"))
     }
 
+    @Test fun unknownNamesStayAsTyped() {
+        assertTrue(ProximityAutocorrect.keepsName("wayan", "way an"))
+        assertTrue(ProximityAutocorrect.keepsName("Wayan", "way an"))
+        assertFalse(ProximityAutocorrect.keepsName("whenbyou", "when you"))
+        assertTrue(ProximityAutocorrect.keepsName("siddharth", "Siddhartha"))
+        assertTrue(ProximityAutocorrect.keepsName("Siddharth", "Siddhartha"))
+        assertFalse(ProximityAutocorrect.keepsName("revolutionar", "revolutionary"))
+        assertTrue(ProximityAutocorrect.keepsName("jalan", "Japan"))
+        assertFalse(ProximityAutocorrect.keepsName("japan", "Japan"))
+        assertFalse(ProximityAutocorrect.keepsName("thinj", "think"))
+        assertFalse(ProximityAutocorrect.keepsName("htis", "this"))
+        assertFalse(ProximityAutocorrect.keepsName("includde", "included"))
+    }
+
     @Test fun everySlangWordIsProtectedOnEveryPath() {
         val words = ProximityAutocorrect.ListWords(listOf(
             w("the", 250), w("this", 240), w("more", 220), w("song", 200),

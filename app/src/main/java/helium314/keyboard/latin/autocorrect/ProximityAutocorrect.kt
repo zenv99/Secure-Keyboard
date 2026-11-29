@@ -547,6 +547,31 @@ object ProximityAutocorrect {
     }
 
     /**
+     * A name the dictionary does not know stays as typed. A token under six letters
+     * is one word ("wayan" is not "way an"). A name does not become a different
+     * proper noun by gaining a last letter ("siddharth" is not "Siddhartha") or, when
+     * typed in lowercase, through one neighbouring key ("jalan" is not "Japan").
+     * A longer run-on ("whenbyou") still splits, and common words still correct.
+     */
+    @JvmStatic
+    fun keepsName(typed: String, commit: String): Boolean {
+        if (typed.equals(commit, ignoreCase = true)) return false
+        val typedLetters = AutocorrectPolicy.lettersOf(typed)
+        val commitLetters = AutocorrectPolicy.lettersOf(commit)
+        if (typedLetters.isEmpty() || commitLetters.isEmpty()) return false
+        if (commit.any { it == ' ' }) return typedLetters.length < 6
+        if (commit.firstOrNull { it.isLetter() }?.isUpperCase() != true) return false
+        if (typedLetters.length >= 8 && commitLetters.length == typedLetters.length + 1
+            && commitLetters.startsWith(typedLetters)
+        ) return true
+        if (typed.any { it.isUpperCase() }) return false
+        if (typedLetters.length < 5 || typedLetters.length != commitLetters.length) return false
+        val diffs = typedLetters.indices.filter { typedLetters[it] != commitLetters[it] }
+        return diffs.size == 1
+            && KeyGeometry.qwertyDistance(typedLetters[diffs[0]], commitLetters[diffs[0]]) <= KeyGeometry.ADJACENT
+    }
+
+    /**
      * A native suggestion that must not replace what was typed: a short run-on,
      * a personal name gaining a last letter, or a neighbouring-key change of a
      * longer token. A distant letter ("hullo" → "hello") still stands.

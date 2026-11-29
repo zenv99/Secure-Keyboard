@@ -2712,12 +2712,23 @@ public final class InputLogic {
                 autoCorrectionOrNull = null;
             }
         }
+        // An unknown name stays as typed, and the on-device guess does not replace it.
+        boolean nameKept = false;
+        if (helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.nameKeep)
+                && !learnedChoice && typedWord != null && stringToCommit != null && !typedWord.equals(stringToCommit)
+                && !userShortcut
+                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)
+                && helium314.keyboard.latin.autocorrect.ProximityAutocorrect.keepsName(typedWord, stringToCommit)) {
+            stringToCommit = typedWord;
+            autoCorrectionOrNull = null;
+            nameKept = true;
+        }
         // The on-device guess runs when native left a non-word unchanged, and a missed
         // space ("iamgoing") replaces a one-word native guess of that non-word.
         // A learned replacement is already the word the user picked. Leave it.
         if ((helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.proximityFallback)
                     || (helium314.keyboard.latin.TypingAddons.proximityFallbackUnchanged && typedWord != null && typedWord.equals(stringToCommit)))
-                && !learnedChoice && settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
+                && !learnedChoice && !nameKept && settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
                 && typedWord.length() > 1
                 && !userShortcut
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
@@ -2761,6 +2772,15 @@ public final class InputLogic {
                         SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
                 mWordComposer.setAutoCorrection(autoCorrectionOrNull);
             } else if (prefer && helium314.keyboard.latin.autocorrect.ContextCorrection.isUngroundedSwap(typedWord, stringToCommit)) {
+                stringToCommit = typedWord;
+                autoCorrectionOrNull = null;
+                mWordComposer.setAutoCorrection(null);
+            } else if (!prefer && helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.swapKeep) && !learnedChoice
+                    && previousWord != null
+                    && helium314.keyboard.latin.autocorrect.ContextCorrection.isUngroundedSwap(typedWord, stringToCommit)
+                    && helium314.keyboard.latin.autocorrect.ContextCorrection.prefer(typedWord, previousWord,
+                        (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right)) == null) {
+                // "you are ill" stays. At the start of a sentence stock's "ill" -> "I'll" stands.
                 stringToCommit = typedWord;
                 autoCorrectionOrNull = null;
                 mWordComposer.setAutoCorrection(null);
