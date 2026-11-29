@@ -59,13 +59,12 @@ class TypingPathAutocorrectTest {
         }
 
     @AfterTest fun restoreTypingAddons() {
-        TypingAddons.hitTesting = true
-        TypingAddons.autocorrect = false
+        TypingAddons.setDefaults()
     }
 
     @BeforeTest fun loadEnglishMainDictionary() {
         ShadowLog.stream = System.out
-        // These cases exercise the fork autocorrect add-ons, which are off in the shipped build.
+        // These cases exercise the fork autocorrect add-ons, most of which are off in the shipped build.
         TypingAddons.autocorrect = true
         TypingAddons.hitTesting = true
         // Other tests in this process can turn revert-on-backspace off. This class needs it on.
