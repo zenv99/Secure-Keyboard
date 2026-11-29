@@ -68,13 +68,17 @@ public class KeyDetector {
     }
 
     public int getTouchX(final int x) {
-        final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetX(mKeyboard.mMostCommonKeyWidth) : 0;
+        final boolean learn = mAdaptive && mKeyboard != null
+                && helium314.keyboard.latin.TypingAddons.hitTesting();
+        final int learned = learn ? TouchAdapter.offsetX(mKeyboard.mMostCommonKeyWidth) : 0;
         return getLayoutX(x) + learned;
     }
 
     // TODO: Remove vertical correction.
     public int getTouchY(final int y) {
-        final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetY(mKeyboard.mMostCommonKeyHeight) : 0;
+        final boolean learn = mAdaptive && mKeyboard != null
+                && helium314.keyboard.latin.TypingAddons.hitTesting();
+        final int learned = learn ? TouchAdapter.offsetY(mKeyboard.mMostCommonKeyHeight) : 0;
         return getLayoutY(y) + learned;
     }
 
@@ -84,6 +88,29 @@ public class KeyDetector {
 
     public boolean alwaysAllowsKeySelectionByDraggingFinger() {
         return false;
+    }
+
+    /** Stock HeliBoard hit test: proximity cell, no learned shift, no space or next-key rules. */
+    private Key detectHitKeyStock(final int x, final int y) {
+        final int touchX = getTouchX(x);
+        final int touchY = getTouchY(y);
+        int minDistance = Integer.MAX_VALUE;
+        Key primaryKey = null;
+        for (final Key key: mKeyboard.getNearestKeys(touchX, touchY)) {
+            if (!key.isOnKey(touchX, touchY)) {
+                continue;
+            }
+            final int distance = key.squaredDistanceToEdge(touchX, touchY);
+            if (distance > minDistance) {
+                continue;
+            }
+            if (primaryKey == null || distance < minDistance
+                    || key.getCode() > primaryKey.getCode()) {
+                minDistance = distance;
+                primaryKey = key;
+            }
+        }
+        return primaryKey;
     }
 
     /**
@@ -96,6 +123,9 @@ public class KeyDetector {
     public Key detectHitKey(final int x, final int y) {
         if (mKeyboard == null) {
             return null;
+        }
+        if (!helium314.keyboard.latin.TypingAddons.hitTesting()) {
+            return detectHitKeyStock(x, y);
         }
         final int touchX = getTouchX(x);
         final int touchY = getTouchY(y);

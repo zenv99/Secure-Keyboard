@@ -31,6 +31,7 @@ import org.robolectric.shadows.ShadowLooper
 import java.util.ArrayList
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,8 +58,16 @@ class TypingPathAutocorrectTest {
             return field.get(latinIME) as DictionaryFacilitator
         }
 
+    @AfterTest fun restoreTypingAddons() {
+        TypingAddons.hitTesting = true
+        TypingAddons.autocorrect = false
+    }
+
     @BeforeTest fun loadEnglishMainDictionary() {
         ShadowLog.stream = System.out
+        // These cases exercise the fork autocorrect add-ons, which are off in the shipped build.
+        TypingAddons.autocorrect = true
+        TypingAddons.hitTesting = true
         // Other tests in this process can turn revert-on-backspace off. This class needs it on.
         latinIME.prefs().edit { putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, true) }
         Settings.getInstance().loadSettings(latinIME)

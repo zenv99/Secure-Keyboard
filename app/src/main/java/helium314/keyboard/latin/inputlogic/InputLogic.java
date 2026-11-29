@@ -2634,6 +2634,35 @@ public final class InputLogic {
         mSpaceSlipReady = false;
         String typedWord = mWordComposer.getTypedWord();
         String stringToCommit = (autoCorrectionOrNull != null) ? autoCorrectionOrNull.getWord() : typedWord;
+        if (!helium314.keyboard.latin.TypingAddons.autocorrect()) {
+            final boolean userShortcut = typedWord != null
+                    && helium314.keyboard.latin.inputlogic.TextReplacements.expand(typedWord) != null;
+            if (userShortcut && !settingsValues.mInputAttributes.mIsPasswordField) {
+                final String phrase = helium314.keyboard.latin.inputlogic.TextReplacements.expand(typedWord);
+                if (phrase != null) {
+                    stringToCommit = phrase;
+                    autoCorrectionOrNull = new SuggestedWordInfo(phrase, "", SuggestedWordInfo.MAX_SCORE,
+                            SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_USER_SHORTCUT,
+                            SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+                    mWordComposer.setAutoCorrection(autoCorrectionOrNull);
+                }
+            }
+            lastProbeCommit = stringToCommit;
+            boolean isBatchModeStock = mWordComposer.isBatchMode();
+            commitChosenWord(settingsValues, stringToCommit, autoCorrectionOrNull, LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);
+            if (!typedWord.equals(stringToCommit)) {
+                mConnection.commitCorrection(new CorrectionInfo(mConnection.getExpectedSelectionEnd() - stringToCommit.length(),
+                        typedWord, stringToCommit));
+                String prevWordsContext = (autoCorrectionOrNull != null)
+                        ? autoCorrectionOrNull.getPrevWordsContext()
+                        : "";
+                StatsUtils.onAutoCorrection(typedWord, stringToCommit, isBatchModeStock, mDictionaryFacilitator, prevWordsContext);
+                StatsUtils.onWordCommitAutoCorrect(stringToCommit, isBatchModeStock);
+            } else {
+                StatsUtils.onWordCommitUserTyped(stringToCommit, isBatchModeStock);
+            }
+            return;
+        }
         stringToCommit = capsMatchingTypedWord(typedWord, stringToCommit);
         boolean learnedChoice = false;
         if (typedWord != null && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
@@ -2883,6 +2912,7 @@ public final class InputLogic {
      */
     private void lookBackAfterCommit(final SettingsValues settingsValues, final String justCommitted,
             final boolean justCommittedIsTheUsersChoice) {
+        if (!helium314.keyboard.latin.TypingAddons.autocorrect()) return;
         final String previous = mLookBackWord;
         final boolean previousFree = mLookBackFree;
         final java.util.List<String> previousCandidates = mLookBackCandidates;

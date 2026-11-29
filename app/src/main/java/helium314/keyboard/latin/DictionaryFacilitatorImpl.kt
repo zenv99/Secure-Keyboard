@@ -735,6 +735,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     )
 
     override fun autocorrectTypedWord(typed: String): String? {
+        if (!TypingAddons.autocorrect()) return null
         if (typed == "i") return "I"
         val illContraction = typed.equals("ill", ignoreCase = true)
         if (typed.length < 2 || (!illContraction && (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase())))
@@ -782,6 +783,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     override fun spaceSlipCorrection(previous: String, fragment: String): String? {
+        if (!TypingAddons.autocorrect()) return null
         val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
         val keyboard = try {
             helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
@@ -799,12 +801,14 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
     override fun isValidSpellingWord(word: String): Boolean {
         if (word.isEmpty()) return false
-        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
-        if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
-        // A word the user taught the keyboard is not a dictionary word in incognito,
-        // a password field, or a no-learning field.
-        if (!personalizationBlocked()
-            && helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)) return true
+        if (TypingAddons.autocorrect()) {
+            if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+            if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
+            // A word the user taught the keyboard is not a dictionary word in incognito,
+            // a password field, or a no-learning field.
+            if (!personalizationBlocked()
+                && helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)) return true
+        }
         if (dictionaryHas(word)) return true
         // The binary dictionary stores "thinking", not "Thinking". A sentence capital
         // is the same word and must not be treated as unknown.
@@ -853,6 +857,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     override fun mustKeepTypedWord(word: String): Boolean {
+        if (!TypingAddons.autocorrect()) return false
         if (word.isEmpty()) return false
         if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
         if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
