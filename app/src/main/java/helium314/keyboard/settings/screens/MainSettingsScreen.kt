@@ -31,6 +31,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.locale
 import helium314.keyboard.latin.utils.prefs
 import androidx.compose.ui.tooling.preview.Preview
+import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
@@ -71,6 +72,11 @@ fun MainSettingsScreen(
                 Modifier.verticalScroll(rememberScrollState()).then(Modifier.padding(innerPadding))
             ) {
                 MissingMainDictionaryNotice()
+                Preference(
+                    name = stringResource(R.string.version_text, BuildConfig.VERSION_NAME) +
+                        " (build ${BuildConfig.VERSION_CODE})",
+                    icon = R.drawable.ic_settings_about_version,
+                )
                 Preference(
                     name = stringResource(R.string.language_and_layouts_title),
                     description = enabledSubtypes.joinToString(", ") { it.displayName() },
