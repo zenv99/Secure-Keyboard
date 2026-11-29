@@ -1,65 +1,8 @@
 #include "whisper_decode.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <string>
-
-namespace {
-
-// Whisper invents a short filler ("Okay.", "Thank you.") from the start-up noise before speech.
-// Only a whole leading sentence from this list, with more speech after it and low confidence,
-// is dropped. A real "Okay, ..." keeps its comma and stays; a confident "Okay." stays too.
-bool sk_is_filler_sentence(const std::string &sentence) {
-    std::string letters;
-    for (char c : sentence) {
-        if (std::isalpha((unsigned char) c)) letters += (char) std::tolower((unsigned char) c);
-        else if (c == ' ' && !letters.empty() && letters.back() != ' ') letters += ' ';
-    }
-    while (!letters.empty() && letters.back() == ' ') letters.pop_back();
-    static const char *kFillers[] = {"okay", "ok", "thank you", "thanks", "thanks for watching", "bye",
-                                     "yeah", "you", "hmm", "so"};
-    for (const char *f : kFillers) if (letters == f) return true;
-    return false;
-}
-
-std::string sk_without_invented_lead(whisper_context *ctx, int segment, const char *whole) {
-    const int tokens = whisper_full_n_tokens(ctx, segment);
-    const whisper_token eot = whisper_token_eot(ctx);
-    std::string lead;
-    float sum = 0.0f;
-    int count = 0;
-    int end = -1; // index of the token that ends the first sentence
-    for (int j = 0; j < tokens; j++) {
-        const whisper_token_data data = whisper_full_get_token_data(ctx, segment, j);
-        if (data.id >= eot) continue; // special tokens
-        const char *piece = whisper_full_get_token_text(ctx, segment, j);
-        if (piece == nullptr) continue;
-        lead += piece;
-        sum += data.p;
-        count++;
-        const size_t last = lead.find_last_not_of(" \t");
-        if (last != std::string::npos && (lead[last] == '.' || lead[last] == '?' || lead[last] == '!')) {
-            end = j;
-            break;
-        }
-    }
-    if (end < 0 || count == 0 || end + 1 >= tokens) return whole;
-    if (lead.find(',') != std::string::npos || !sk_is_filler_sentence(lead)) return whole;
-    const float meanP = sum / (float) count;
-    const float noSpeech = whisper_full_get_segment_no_speech_prob(ctx, segment);
-    if (meanP >= 0.6f && noSpeech <= 0.2f) return whole;
-    std::string rest;
-    for (int j = end + 1; j < tokens; j++) {
-        const whisper_token_data data = whisper_full_get_token_data(ctx, segment, j);
-        if (data.id >= eot) continue;
-        const char *piece = whisper_full_get_token_text(ctx, segment, j);
-        if (piece != nullptr) rest += piece;
-    }
-    return rest.find_first_not_of(" \t\n") == std::string::npos ? std::string(whole) : rest;
-}
-
-}  // namespace
 
 std::string sk_whisper_transcribe(whisper_context *ctx, const float *samples, int n,
                                   const char *language, int threads, const char *prompt) {
@@ -111,12 +54,7 @@ std::string sk_whisper_transcribe(whisper_context *ctx, const float *samples, in
         const int segments = whisper_full_n_segments(ctx);
         for (int i = 0; i < segments; i++) {
             const char *text = whisper_full_get_segment_text(ctx, i);
-            if (text == nullptr) continue;
-            if (i == 0) {
-                out += sk_without_invented_lead(ctx, i, text);
-            } else {
-                out += text;
-            }
+            if (text != nullptr) out += text;
         }
     }
     return out;
