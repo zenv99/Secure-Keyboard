@@ -53,7 +53,7 @@ fun PreferenceCategory(
 @Composable
 fun Preference(
     name: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     description: String? = null,
     @DrawableRes icon: Int? = null,
@@ -62,7 +62,7 @@ fun Preference(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .heightIn(min = 44.dp)
             .padding(vertical = 10.dp, horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

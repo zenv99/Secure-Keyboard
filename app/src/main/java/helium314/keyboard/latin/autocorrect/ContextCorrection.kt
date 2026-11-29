@@ -38,6 +38,147 @@ object ContextCorrection {
         return null
     }
 
+    /**
+     * A real word that does not fit after [previous], when a word one slip away fits very well.
+     * Zen (Nov 27): "the was" for "the way", "are yo" for "are you", "food o the" for "food on
+     * the", "just live" for "just love". A slip is one neighbouring key, one missed or extra
+     * letter, or two letters swapped. The dictionary's bigram for the previous word decides,
+     * and only a clear winner replaces the word; with no strong bigram the word stays.
+     */
+    @JvmStatic
+    fun repairRealWord(word: String, previous: String?, ngram: NgramScore): String? {
+        val key = surface(word)
+        if (key.length !in 1..9 || key.any { it !in 'a'..'z' }) return null
+        val prev = previous?.let { surface(it) }.orEmpty()
+        if (prev.isEmpty() || prev.any { it !in 'a'..'z' && it != '\'' }) return null
+        val kept = ngram.score(prev, key)
+        if (kept >= STRONG) return null // the word already fits
+        var best: String? = null
+        var bestScore = 0
+        var bestFar = false
+        for ((candidate, far) in slips(key)) {
+            val score = ngram.score(prev, candidate)
+            if (score > bestScore || (score == bestScore && bestFar && !far)) {
+                bestScore = score
+                best = candidate
+                bestFar = far
+            }
+        }
+        if (best == null) return null
+        // Slang is usually meant ("my boo" stays). A clipped "you" is repaired, and so is slang
+        // a neighbouring key away from a very common pair with nothing for the slang ("the wat").
+        if (SlangWords.isSlang(key) && best != "you" && (bestFar || kept > 0 || bestScore < 150)) return null
+        // A slip to a far key ("was" for "way") needs a much clearer winner than a neighbour.
+        val need = if (bestFar) STRONG_FAR else STRONG
+        val margin = if (bestFar) 80 else 50
+        val factor = if (bestFar) 4 else 3
+        if (bestScore < need || bestScore < kept + margin || bestScore < kept * factor) return null
+        return best
+    }
+
+    /**
+     * Two-slip misses: "do you want to meet" came out "i'd yi what to net" (Zen, Nov 27). The
+     * suggestion engine already lists the words that are spatially close to what was typed;
+     * this picks one of them when the previous word makes it a very common pair and the word
+     * about to be committed is not. [candidates] come from the suggestion strip, best first.
+     */
+    @JvmStatic
+    fun rerankBySentence(commit: String, previous: String?, candidates: List<String>, ngram: NgramScore): String? {
+        val key = surface(commit)
+        if (key.isEmpty() || key.length > 14) return null
+        val prev = previous?.let { surface(it) }.orEmpty()
+        if (prev.isEmpty() || prev.any { it !in 'a'..'z' && it != '\'' }) return null
+        val kept = ngram.score(prev, key)
+        if (kept >= STRONG) return null
+        var best: String? = null
+        var bestScore = 0
+        for ((rank, raw) in candidates.withIndex()) {
+            if (rank >= 5) break
+            val candidate = surface(raw)
+            if (candidate.isEmpty() || candidate == key || candidate.any { it == ' ' }) continue
+            val score = ngram.score(prev, candidate)
+            if (score > bestScore) {
+                bestScore = score
+                best = raw
+            }
+        }
+        if (best == null || bestScore < STRONG_RERANK) return null
+        if (bestScore < kept + 60 || bestScore < kept * 3) return null
+        return best
+    }
+
+    private const val STRONG_RERANK = 100
+
+    /**
+     * Look back, the way iPhone does: once the next word is typed, a word that fits neither
+     * neighbour is replaced by one that fits both. "as toy doing" -> "as you doing",
+     * "you optic up" -> "you pick up" (Zen, Nov 27). [candidates] are the suggestions that were
+     * shown for [word] when it was typed. Only a one-slip neighbour or one of those suggestions
+     * can replace it, and only when both pairs around it are clearly better.
+     */
+    @JvmStatic
+    fun lookBack(before: String?, word: String, next: String, candidates: List<String>, ngram: NgramScore): String? {
+        val key = surface(word)
+        val after = surface(next)
+        if (key.isEmpty() || key.length > 12 || key.any { it !in 'a'..'z' && it != '\'' }) return null
+        if (after.isEmpty() || after.any { it !in 'a'..'z' && it != '\'' }) return null
+        val left = before?.let { surface(it) }.orEmpty().takeIf { s -> s.all { it in 'a'..'z' || it == '\'' } }.orEmpty()
+        if (ngram.score(key, after) >= STRONG) return null // it fits the next word
+        fun around(candidate: String) = (if (left.isEmpty()) 0 else ngram.score(left, candidate)) + ngram.score(candidate, after)
+        val kept = around(key)
+        val options = LinkedHashSet<String>()
+        if (key.none { it == '\'' }) for ((candidate, far) in slips(key)) if (!far) options.add(candidate)
+        for ((rank, raw) in candidates.withIndex()) {
+            if (rank >= 5) break
+            val c = surface(raw)
+            if (c.isNotEmpty() && c != key && c.none { it == ' ' }) options.add(c)
+        }
+        var best: String? = null
+        var bestScore = 0
+        for (candidate in options) {
+            val score = around(candidate)
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        if (best == null) return null
+        if (SlangWords.isSlang(key) && best != "you") return null
+        if (ngram.score(best, after) < STRONG || bestScore < LOOK_BACK_PAIR) return null
+        if (bestScore < kept + 100 || bestScore < kept * 2) return null
+        return best
+    }
+
+    private const val LOOK_BACK_PAIR = 160
+
+    /** A bigram this strong is a common pair ("are you", "the way"). */
+    private const val STRONG = 80
+    private const val STRONG_FAR = 120
+
+    /** Every word one slip from [word], with true when the slip is a far key. */
+    private fun slips(word: String): Map<String, Boolean> {
+        val out = LinkedHashMap<String, Boolean>()
+        fun put(candidate: String, far: Boolean) {
+            if (candidate == word) return
+            val had = out[candidate]
+            if (had == null || (had && !far)) out[candidate] = far
+        }
+        val letters = 'a'..'z'
+        for (i in word.indices) {
+            for (c in letters) {
+                if (c == word[i]) continue
+                val far = KeyGeometry.qwertyDistance(word[i], c) > KeyGeometry.ADJACENT
+                put(word.substring(0, i) + c + word.substring(i + 1), far)
+            }
+            if (word.length > 1) put(word.removeRange(i, i + 1), false)
+            if (i + 1 < word.length && word[i] != word[i + 1]) {
+                put(word.substring(0, i) + word[i + 1] + word[i] + word.substring(i + 2), false)
+            }
+        }
+        for (i in 0..word.length) for (c in letters) put(word.substring(0, i) + c + word.substring(i), false)
+        return out
+    }
+
     /** True when [commit] is the confusion twin of [typed]. Used to undo an ungrounded swap. */
     @JvmStatic
     fun isUngroundedSwap(typed: String, commit: String): Boolean {

@@ -49,15 +49,6 @@ object BundledMainDictionary {
                 Log.w(TAG, "en-US main extract failed path=$ASSET_PATH")
                 return if (userAdded.isFile) userAdded else null
             }
-            // The keyboard may already have loaded its dictionaries while this copy was missing
-            // (right after an update), and would then correct nothing until it restarted.
-            // Tell it the main dictionary changed so it reloads now.
-            runCatching {
-                context.sendBroadcast(
-                    android.content.Intent(helium314.keyboard.dictionarypack.DictionaryPackConstants.NEW_DICTIONARY_INTENT_ACTION)
-                        .setPackage(context.packageName)
-                )
-            }
         }
         val inUse = if (userAdded.isFile) userAdded else target
         Log.i(TAG, "en-US main in use path=${inUse.absolutePath} size=${inUse.length()} asset=$ASSET_PATH userAdded=${userAdded.isFile}")

@@ -5,13 +5,14 @@ import android.util.Log
 import java.io.File
 
 /**
- * A typo the user has replaced with one word, two or three times.
- * The next time that typo is typed, the commit is their choice.
+ * A typo the user has replaced with one word. The next time that typo is typed, the commit is
+ * their choice. Zen (Nov 27): "it should remember what I correct" - one correction is enough
+ * (it used to take two). A later different choice for the same typo replaces it.
  * Stored only in app-private storage.
  */
 object CorrectionChoices {
     const val FILE_NAME = "correction_choices.txt"
-    private const val MIN_COUNT = 2
+    private const val MIN_COUNT = 1
 
     private val counts = LinkedHashMap<String, Pair<String, Int>>()
     private var loadedDir: File? = null
@@ -43,7 +44,7 @@ object CorrectionChoices {
         ensureLoaded(dir)
     }
 
-    /** The user's word for [typed], once they have chosen it at least twice. */
+    /** The user's word for [typed], once they have chosen it. */
     @JvmStatic
     @Synchronized
     fun choice(typed: String): String? {
@@ -63,7 +64,9 @@ object CorrectionChoices {
         val count = if (previous != null && previous.first.equals(word, ignoreCase = true)) previous.second + 1 else 1
         counts[key] = word to count
         write(dir)
-        Log.i("SecureKeyboard.Learn", "choice typed=$key chosen=$word count=$count")
+        if (helium314.keyboard.latin.utils.TypedTextLog.allowed) {
+            Log.i("SecureKeyboard.Learn", "choice typed=$key chosen=$word count=$count")
+        }
     }
 
     private fun write(dir: File) {
