@@ -226,7 +226,7 @@ class AsrService : Service() {
             val cut = DictationPipeline.streamCut(pending)
             if (cut <= DictationPipeline.OVERLAP_SAMPLES) return
             submit(pending.copyOf(cut), last = false)
-            val keepFrom = (cut - DictationPipeline.OVERLAP_SAMPLES).coerceAtLeast(0)
+            val keepFrom = DictationPipeline.streamKeepFrom(pending, cut)
             val rest = pending.copyOfRange(keepFrom, pending.size)
             pending.fill(0)
             pending = rest
@@ -318,7 +318,9 @@ class AsrService : Service() {
                         )
                         // Energy VAD: drop leading and trailing silence, but keep a soft ending.
                         var speech = DictationPipeline.trimSilence(audio)
-                        if (speech == null && last && full != null && full.size > audio.size) {
+                        // Only a hold that has typed nothing yet may fall back to the whole capture.
+                        // Otherwise the release decoded every phrase of the hold a second time.
+                        if (speech == null && last && full != null && full.size > audio.size && sessionText.isBlank()) {
                             speech = DictationPipeline.trimSilence(full)
                         }
                         if (speech == null && level > 80) {

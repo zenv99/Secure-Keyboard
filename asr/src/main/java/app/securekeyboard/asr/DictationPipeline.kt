@@ -376,6 +376,24 @@ object DictationPipeline {
         return 0
     }
 
+    /**
+     * Where the next piece starts after [streamCut] returned [cut]. A cut in a pause needs no
+     * overlap: keeping the last second of the finished phrase made it decode again on its own,
+     * and that clipped fragment ("...feels a lot faster" -> "It's a lot faster.") was typed as
+     * an extra sentence. Only a cut inside running speech keeps [OVERLAP_SAMPLES].
+     */
+    fun streamKeepFrom(pcm: ShortArray, cut: Int): Int {
+        if (cut >= pcm.size) return cut
+        val threshold = activityThreshold(pcm)
+        val end = min(pcm.size, cut + PAUSE_SPLIT_SAMPLES)
+        var at = cut
+        while (at + VAD_WINDOW <= end) {
+            if (windowMeanAbs(pcm, at) > threshold) return (cut - OVERLAP_SAMPLES).coerceAtLeast(0)
+            at += VAD_WINDOW
+        }
+        return cut
+    }
+
     private fun padded(length: Int, from: Int, to: Int): IntRange {
         val start = maxOf(0, from - TRIM_LEAD_SAMPLES)
         val end = min(length, to + TRIM_TRAIL_SAMPLES)

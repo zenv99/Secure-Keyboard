@@ -161,6 +161,25 @@ class DictationPipelineTest {
         assertEquals(0, DictationPipeline.streamCut(pcm.copyOf(burst)))
     }
 
+    @Test fun aCutInAPauseKeepsNoOverlapButACutInSpeechDoes() {
+        val rate = DictationPipeline.SAMPLE_RATE
+        val burst = rate * 2
+        val pause = DictationPipeline.PAUSE_SPLIT_SAMPLES + rate / 5
+        val pcm = ShortArray(burst + pause)
+        for (i in 0 until burst) pcm[i] = if (i % 2 == 0) 8000 else -8000
+        for (i in burst until pcm.size) pcm[i] = ((i % 5) - 2).toShort()
+        val cut = DictationPipeline.streamCut(pcm)
+        assertTrue(cut > 0)
+        assertEquals(cut, DictationPipeline.streamKeepFrom(pcm, cut), "a finished phrase must not be decoded twice")
+        val running = ShortArray(DictationPipeline.STREAM_WINDOW_SAMPLES + rate) { if (it % 2 == 0) 8000 else -8000 }
+        for (w in 0 until running.size / (rate / 2)) if (w % 2 == 1) {
+            for (i in w * rate / 2 until min(running.size, w * rate / 2 + rate / 10)) running[i] = 2000
+        }
+        val forced = DictationPipeline.streamCut(running)
+        assertTrue(forced > 0)
+        assertEquals(forced - DictationPipeline.OVERLAP_SAMPLES, DictationPipeline.streamKeepFrom(running, forced))
+    }
+
     @Test fun longClipIsOverlappingWindowsAndNothingIsLeftOut() {
         val count = 35 * DictationPipeline.SAMPLE_RATE
         val windows = DictationPipeline.windows(count)
