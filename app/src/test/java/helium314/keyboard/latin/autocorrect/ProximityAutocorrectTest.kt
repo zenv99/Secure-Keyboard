@@ -139,6 +139,15 @@ class ProximityAutocorrectTest {
         assertFalse(ProximityAutocorrect.keepsName("thinj", "think"))
         assertFalse(ProximityAutocorrect.keepsName("htis", "this"))
         assertFalse(ProximityAutocorrect.keepsName("includde", "included"))
+        assertTrue(ProximityAutocorrect.isFatFingerFix("thoijg", "thing"))
+        assertTrue(ProximityAutocorrect.isFatFingerFix("remmebr", "remember"))
+        assertTrue(ProximityAutocorrect.isFatFingerFix("trwfidic", "traffic"))
+        assertTrue(ProximityAutocorrect.isFatFingerFix("kke", "like"))
+        assertTrue(ProximityAutocorrect.isFatFingerFix("tinuggf", "tonight"))
+        assertFalse(ProximityAutocorrect.isFatFingerFix("ketut", "jett"))
+        assertFalse(ProximityAutocorrect.isFatFingerFix("evtol", "evil"))
+        assertFalse(ProximityAutocorrect.isFatFingerFix("gojek", "gone"))
+        assertFalse(ProximityAutocorrect.isFatFingerFix("salamat", "walmart"))
     }
 
     @Test fun everySlangWordIsProtectedOnEveryPath() {
@@ -146,7 +155,7 @@ class ProximityAutocorrectTest {
             w("the", 250), w("this", 240), w("more", 220), w("song", 200),
         ))
         val slang = SlangWords.all()
-        assertEquals(47, slang.size)
+        assertEquals(48, slang.size)
         for (word in slang) {
             assertTrue(SlangWords.isSlang(word), word)
             assertNull(ProximityAutocorrect.correct(word, words), word)

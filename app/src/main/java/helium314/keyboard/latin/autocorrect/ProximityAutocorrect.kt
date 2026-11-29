@@ -547,6 +547,42 @@ object ProximityAutocorrect {
     }
 
     /**
+     * True when [candidate] can come from [typed] by fat-finger slips only: the first
+     * letter stays (a word of up to four letters may start one key over), changed letters are neighbouring keys, and a typed letter that is
+     * dropped is a double tap or sits next to the key before or after it. A word of
+     * eight or more letters may also carry one stray key. "thoijg" → "thing" passes;
+     * "ketut" → "jett" and "evtol" → "evil" drop a letter from nowhere and do not.
+     */
+    @JvmStatic
+    fun isFatFingerFix(typed: String, candidate: String): Boolean {
+        val t = AutocorrectPolicy.lettersOf(typed)
+        val c = AutocorrectPolicy.lettersOf(candidate)
+        fun near(a: Char, b: Char) = a == b || KeyGeometry.qwertyDistance(a, b) <= KeyGeometry.ADJACENT
+        // A short word may start one key over ("kke" → "like"); a longer one keeps its first letter.
+        if (t.isEmpty() || c.isEmpty() || (t[0] != c[0] && (t.length > 4 || !near(t[0], c[0])))) return false
+        val n = t.length
+        val m = c.length
+        val inf = 99
+        val stray = Array(n + 1) { IntArray(m + 1) { inf } }
+        stray[0][0] = 0
+        for (i in 0..n) for (j in 0..m) {
+            val cur = stray[i][j]
+            if (cur >= inf) continue
+            if (i < n && j < m && near(t[i], c[j]) && cur < stray[i + 1][j + 1]) stray[i + 1][j + 1] = cur
+            if (i + 1 < n && j + 1 < m && t[i] == c[j + 1] && t[i + 1] == c[j] && cur < stray[i + 2][j + 2]) {
+                stray[i + 2][j + 2] = cur
+            }
+            if (j < m && cur < stray[i][j + 1]) stray[i][j + 1] = cur
+            if (i < n) {
+                val beside = (i > 0 && near(t[i], t[i - 1])) || (i + 1 < n && near(t[i], t[i + 1]))
+                val next = cur + if (beside) 0 else 1
+                if (next < stray[i + 1][j]) stray[i + 1][j] = next
+            }
+        }
+        return stray[n][m] <= if (n >= 8) 1 else 0
+    }
+
+    /**
      * A name the dictionary does not know stays as typed. A token under six letters
      * is one word ("wayan" is not "way an"). A name does not become a different
      * proper noun by gaining a last letter ("siddharth" is not "Siddhartha") or, when

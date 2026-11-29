@@ -768,10 +768,14 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         } ?: return null
         // No previous word here. A capital is scored as a name unless the edit is strong.
         val sentenceStart = false
+        // A guess that needs a letter from nowhere is how a name becomes a word ("ketut" → "jett").
         val fixed = helium314.keyboard.latin.glide.GlideTyping.missingSpace(main, typed, keyboard)
             ?: helium314.keyboard.latin.glide.GlideTyping.proximityCorrection(
                 main, typed, keyboard, sentenceStart, null
-            )
+            )?.takeIf {
+                !TypingAddons.on(TypingAddons.nameKeep)
+                    || helium314.keyboard.latin.autocorrect.ProximityAutocorrect.isFatFingerFix(typed, it)
+            }
         if (fallbackLog.contains(typed.lowercase())) {
             android.util.Log.i(
                 TAG,
@@ -863,7 +867,10 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         if (TypingAddons.on(TypingAddons.variantKeep)
             && helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
         if (!TypingAddons.on(TypingAddons.mustKeep)) {
-            return TypingAddons.on(TypingAddons.learnedWords) && !personalizationBlocked()
+            if (personalizationBlocked()) return false
+            // A correction the user took back with backspace is not made again.
+            if (TypingAddons.on(TypingAddons.undoKeep) && AcceptedTypedWords.remembers(word)) return true
+            return TypingAddons.on(TypingAddons.learnedWords)
                 && helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)
         }
         if (word.lowercase() in BRANDS_KEPT_AS_TYPED) return true

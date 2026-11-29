@@ -34,6 +34,12 @@ object TypingAddons {
     @JvmField var nameKeep: Boolean = true
     /** After another word, a real word is not swapped for its look-alike (ill/I'll, their/there) unless that word supports it. */
     @JvmField var swapKeep: Boolean = true
+    /** A word the user restored with backspace after a correction stays as typed from then on. */
+    @JvmField var undoKeep: Boolean = true
+    /** Nothing after "://" and no address, email, path, @handle, #tag or identifier is corrected. */
+    @JvmField var contextGuard: Boolean = true
+    /** An unknown word of five or more letters is not replaced by a guess several far keys away ("lolpm" → "loop"). */
+    @JvmField var farKeep: Boolean = true
     /** First-letter and far-key checks that undo a stock correction. */
     @JvmField var proximityBlocks: Boolean = false
     /** Joins a word split by a space-bar slip. */
@@ -64,18 +70,18 @@ object TypingAddons {
         slangKeep = false; variantKeep = false; abbrevCommonKeep = false; literalTokens = false
         mustKeep = false; learnedWords = false; realWordKeep = false; proximityFallback = false
         proximityFallbackUnchanged = false; proximityBlocks = false; spaceSlip = false
-        nameKeep = false; swapKeep = false
+        nameKeep = false; swapKeep = false; undoKeep = false; contextGuard = false; farKeep = false
         contextPrefer = false; contextRepair = false; lookBack = false; correctionChoices = false
         spacing = false; promotions = false; caps = false
     }
 
-    /** The shipped set: hit testing, slang, British spellings, names and look-alike words kept, and a guess for a non-word stock left unchanged. */
+    /** The shipped set: hit testing, slang, British spellings, names, look-alike and restored words, addresses and identifiers kept, and a guess for a non-word stock left unchanged. */
     @JvmStatic
     fun setDefaults() {
         hitTesting = true
         autocorrectOff()
         slangKeep = true; variantKeep = true; proximityFallbackUnchanged = true
-        nameKeep = true; swapKeep = true
+        nameKeep = true; swapKeep = true; undoKeep = true; contextGuard = true; farKeep = true
     }
 
     /** Turns every fork typing add-on off (stock HeliBoard). */
