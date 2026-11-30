@@ -62,6 +62,7 @@ class GlobeKeyTest {
     }
 
     @Test fun globeSitsBottomRightAndIsBigEnough() {
+        enableEnglishAndGerman()
         val keyboard = showKeyboard().keyboard!!
         val globe = assertNotNull(keyboard.getKey(KeyCode.LANGUAGE_SWITCH), "no globe key")
         val space = keyboard.getKey(Constants.CODE_SPACE)!!
@@ -80,6 +81,7 @@ class GlobeKeyTest {
     }
 
     @Test fun noBottomRowKeyOverlapsAnotherAndEachAnswersWhereItIsDrawn() {
+        enableEnglishAndGerman()
         for (globeOn in listOf(false, true)) {
             latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, globeOn) }
             Settings.getInstance().loadSettings(latinIME)
@@ -102,7 +104,35 @@ class GlobeKeyTest {
         }
     }
 
+    private fun bottomRowWidthsDp(): List<Pair<Int, Float>> {
+        val keyboard = showKeyboard().keyboard!!
+        val space = keyboard.getKey(Constants.CODE_SPACE)!!
+        val density = latinIME.resources.displayMetrics.density
+        return keyboard.sortedKeys.filter { it.y == space.y && !it.isSpacer }.sortedBy { it.x }.map { it.code to it.width / density }
+    }
+
+    @Test fun withOneLanguageThereIsNoGlobeAndTheBottomRowIsAsBefore() {
+        latinIME.prefs().edit { remove(Settings.PREF_ENABLED_SUBTYPES) }
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
+        SubtypeSettings.addEnabledSubtype(latinIME.prefs(), SubtypeSettings.getResourceSubtypesForLocale(Locale.US).first())
+        assertTrue(Defaults.PREF_SHOW_LANGUAGE_SWITCH_KEY, "the setting stays on by default")
+        val oneLanguage = bottomRowWidthsDp()
+        assertTrue(oneLanguage.none { it.first == KeyCode.LANGUAGE_SWITCH }, "no globe with one language: $oneLanguage")
+        latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, false) }
+        Settings.getInstance().loadSettings(latinIME)
+        assertEquals(bottomRowWidthsDp(), oneLanguage, "same row as with the globe turned off")
+        val space = oneLanguage.first { it.first == Constants.CODE_SPACE }.second
+        assertTrue(space >= 180f, "space bar keeps its full width: ${space}dp")
+    }
+
+    @Test fun withTwoLanguagesTheGlobeShows() {
+        enableEnglishAndGerman()
+        Settings.getInstance().loadSettings(latinIME)
+        assertTrue(bottomRowWidthsDp().any { it.first == KeyCode.LANGUAGE_SWITCH })
+    }
+
     @Test fun globeIsReadAsSwitchLanguage() {
+        enableEnglishAndGerman()
         val view = showKeyboard()
         val keyboard = view.keyboard!!
         val globe = keyboard.getKey(KeyCode.LANGUAGE_SWITCH)!!
@@ -111,6 +141,7 @@ class GlobeKeyTest {
     }
 
     @Test fun globeCanBeTurnedOff() {
+        enableEnglishAndGerman()
         latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, false) }
         val keyboard = showKeyboard().keyboard!!
         assertNull(keyboard.getKey(KeyCode.LANGUAGE_SWITCH))

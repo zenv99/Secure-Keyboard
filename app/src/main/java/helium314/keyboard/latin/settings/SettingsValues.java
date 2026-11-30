@@ -381,9 +381,11 @@ public class SettingsValues {
     }
 
     public boolean isLanguageSwitchKeyEnabled() {
-        // The globe key shows whenever its setting is on, also with a single language:
-        // a long-press lists the enabled languages and keyboards.
-        return mShowsLanguageSwitchKey;
+        // Like iOS: the globe shows only when there is something to switch to, i.e. two or more
+        // languages or layouts are enabled here. With one, the bottom row and the wide space bar
+        // stay as they were before the globe.
+        if (!mShowsLanguageSwitchKey) return false;
+        return SubtypeSettings.INSTANCE.getEnabledSubtypes(true).size() > 1;
     }
 
     public boolean isSameInputType(final EditorInfo editorInfo) {
