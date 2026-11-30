@@ -508,7 +508,25 @@ def wait_for_keyboard() -> None:
     raise RuntimeError("keyboard window not found")
 
 
+def layout_centre(letter: str) -> tuple[int, int] | None:
+    """Centre of a key from the keyboard's own layout report, in screen pixels."""
+    wanted = letter.lower()
+    report = adb("shell", "dumpsys", "input_method", check=False)
+    for match in re.finditer(r"key code=(-?\d+) x=(-?\d+) y=(-?\d+) w=(-?\d+) h=(-?\d+)", report):
+        code = int(match.group(1))
+        name = {32: "space", -7: "delete"}.get(code) or (chr(code).lower() if 65 <= code <= 122 and chr(code).isalpha() else None)
+        if name == wanted:
+            return int(match.group(2)) + int(match.group(4)) // 2, int(match.group(3)) + int(match.group(5)) // 2
+    return None
+
+
 def tap_key_grid(letter: str) -> None:
+    # The layout report knows where each key is drawn; window fractions are the fallback.
+    centre = layout_centre(letter)
+    if centre:
+        tap(*centre)
+        time.sleep(0.15)
+        return
     frame = ime_frame()
     if not frame:
         raise RuntimeError(f"keyboard window not found for {letter}")

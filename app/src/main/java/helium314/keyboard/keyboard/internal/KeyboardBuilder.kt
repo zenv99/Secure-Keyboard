@@ -250,10 +250,9 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
     /**
      * Period and check faces are 1.5× the old 35dp oval, and the same width as each other.
      * One standard gap sits between the hit boxes, so a tap on the check is never a period.
-     * Every functional key between the space bar and the check (period, and the globe when it
-     * is shown) gets its own slot, right to left. The space bar gives up the width and ends
-     * where the first of them starts, so no key overlaps it. 1.0.16 seated the globe in the
-     * period's slot and left the period drawn on top of the space bar.
+     * The space bar gives up the width and ends where the period starts, so no key overlaps it.
+     * The globe, when shown, does not take a slot in this row: it moves to the bottom-right
+     * corner under the check (see [seatGlobeUnderTheCheck]), so the row is the same with or without it.
      */
     private fun seatPeriodBesideTheCheck() {
         if (!mParams.mId.element.isAlphabet || mParams.mId.isSplitLayout) return
@@ -262,33 +261,77 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
             it.mCode == Constants.CODE_ENTER || it.mBackgroundType == Key.BACKGROUND_TYPE_ACTION
         }
         if (actionIndex <= 0) return
-        val spaceIndex = row.subList(0, actionIndex).indexOfLast { it.mCode == Constants.CODE_SPACE }
-        if (spaceIndex < 0 || spaceIndex >= actionIndex - 1) return
-        val between = row.subList(spaceIndex + 1, actionIndex)
-        if (between.any { it.isSpacer || it.mBackgroundType != Key.BACKGROUND_TYPE_FUNCTIONAL }) return
+        val period = row[actionIndex - 1]
+        if (period.isSpacer || period.mCode == Constants.CODE_SPACE) return
+        if (period.mBackgroundType != Key.BACKGROUND_TYPE_FUNCTIONAL) return
+        val spaceIndex = row.indexOfLast { it.mCode == Constants.CODE_SPACE && it.xPos < period.xPos }
+        if (spaceIndex < 0) return
         val action = row[actionIndex]
         val space = row[spaceIndex]
         val gap = mParams.mHorizontalGap.toFloat()
-        fun dp(value: Float) = android.util.TypedValue.applyDimension(
-            android.util.TypedValue.COMPLEX_UNIT_DIP, value, mResources.displayMetrics)
         val face = dp(PERIOD_AND_CHECK_FACE_DP)
         if (face <= 0f || gap < 0f) return
+        val slot = face + gap
         val actionRight = action.xPos + action.mAbsoluteWidth
-        action.mAbsoluteWidth = face + gap
-        action.xPos = actionRight - action.mAbsoluteWidth
-        var left = action.xPos
-        for (key in between.asReversed()) {
-            val slot = (if (key.mCode == KeyCode.LANGUAGE_SWITCH) dp(GLOBE_FACE_DP) else face) + gap
-            key.mAbsoluteWidth = slot
-            key.xPos = left - slot
-            left = key.xPos
+        action.mAbsoluteWidth = slot
+        action.xPos = actionRight - slot
+        period.mAbsoluteWidth = slot
+        period.xPos = action.xPos - slot
+        if (period.xPos <= space.xPos) return
+        space.mAbsoluteWidth = period.xPos - space.xPos
+    }
+
+    private fun dp(value: Float) = android.util.TypedValue.applyDimension(
+        android.util.TypedValue.COMPLEX_UNIT_DIP, value, mResources.displayMetrics)
+
+    /**
+     * The globe sits in the bottom-right corner, under the check, in a short strip of its own.
+     * It is taken out of the bottom row first, so the space bar, period and check keep their
+     * places and widths. Its touch target is at least 48dp each way.
+     */
+    private fun takeGlobeOutOfTheBottomRow(): KeyParams? {
+        // Letters and symbols both carry the strip, so the keyboard keeps its height when switching.
+        if (mParams.mId.isSplitLayout || mParams.mId.element.isEmojiLayout) return null
+        val row = keysInRows.lastOrNull() ?: return null
+        val globeIndex = row.indexOfFirst { it.mCode == KeyCode.LANGUAGE_SWITCH }
+        if (globeIndex < 0) return null
+        if (row.none { it.mCode == Constants.CODE_ENTER || it.mBackgroundType == Key.BACKGROUND_TYPE_ACTION }) return null
+        val globe = row.removeAt(globeIndex)
+        // Give the freed width back as the layout would have laid it out without the globe.
+        val rowWidth = mParams.mOccupiedWidth - mParams.mLeftPadding - mParams.mRightPadding
+        val used = row.fold(0f) { sum, key -> sum + key.mAbsoluteWidth }
+        val space = row.firstOrNull { it.mCode == Constants.CODE_SPACE }
+        if (space != null) space.mAbsoluteWidth += (rowWidth - used).coerceAtLeast(0f)
+        var x = mParams.mLeftPadding.toFloat()
+        for (key in row) {
+            key.xPos = x
+            x += key.mAbsoluteWidth
         }
-        if (left <= space.xPos) return
-        space.mAbsoluteWidth = left - space.xPos
+        return globe
+    }
+
+    private fun seatGlobeUnderTheCheck(globe: KeyParams) {
+        val row = keysInRows.lastOrNull() ?: return
+        val action = row.lastOrNull {
+            it.mCode == Constants.CODE_ENTER || it.mBackgroundType == Key.BACKGROUND_TYPE_ACTION
+        } ?: return
+        val strip = dp(GLOBE_TARGET_DP).coerceAtLeast(mParams.mVerticalGap + 1f)
+        globe.xPos = action.xPos
+        globe.mAbsoluteWidth = action.mAbsoluteWidth
+        globe.yPos = action.yPos + action.mAbsoluteHeight
+        globe.mAbsoluteHeight = strip
+        // A taller keyboard keeps every other key's gaps: the relative gap is scaled back.
+        val oldHeight = mParams.mOccupiedHeight.toFloat()
+        val newHeight = mParams.mOccupiedHeight + Math.round(strip)
+        if (oldHeight > 0f) mParams.mRelativeVerticalGap = mParams.mRelativeVerticalGap * oldHeight / newHeight
+        mParams.mOccupiedHeight = newHeight
+        keysInRows.add(arrayListOf(globe))
     }
 
     private fun addKeysToParams() {
+        val globe = takeGlobeOutOfTheBottomRow()
         seatPeriodBesideTheCheck()
+        if (globe != null) seatGlobeUnderTheCheck(globe)
         // need to reset it, we need to sum it up to get the height nicely
         // (though in the end we could just not touch it at all, final used value is the same as the one before resetting)
         mCurrentY = 0
@@ -306,6 +349,6 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
     companion object {
         private const val TAG = "Keyboard.Builder"
         private const val PERIOD_AND_CHECK_FACE_DP = 52.5f
-        private const val GLOBE_FACE_DP = 48f
+        private const val GLOBE_TARGET_DP = 48f
     }
 }

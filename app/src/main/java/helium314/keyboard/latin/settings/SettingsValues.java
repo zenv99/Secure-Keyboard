@@ -381,11 +381,9 @@ public class SettingsValues {
     }
 
     public boolean isLanguageSwitchKeyEnabled() {
-        // Like iOS: the globe shows only when there is something to switch to, i.e. two or more
-        // languages or layouts are enabled here. With one, the bottom row and the wide space bar
-        // stay as they were before the globe.
-        if (!mShowsLanguageSwitchKey) return false;
-        return SubtypeSettings.INSTANCE.getEnabledSubtypes(true).size() > 1;
+        // The globe shows whenever its setting is on, also with a single language: it sits under
+        // the check, so it costs the space bar nothing, and a long-press lists the keyboards.
+        return mShowsLanguageSwitchKey;
     }
 
     public boolean isSameInputType(final EditorInfo editorInfo) {
