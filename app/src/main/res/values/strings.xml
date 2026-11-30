@@ -730,6 +730,10 @@ New dictionary:
     <string name="delete">Delete</string>
     <!-- Text for application version -->
     <string name="version_text">Version %s</string>
+    <!-- Settings row under the version. Opens the releases page in the browser; the keyboard itself does no network. -->
+    <string name="check_for_updates">Check for updates</string>
+    <string name="check_for_updates_summary">Opens the releases page in your browser</string>
+    <string name="check_for_updates_no_browser">No browser found to open the releases page</string>
     <!-- User dictionary settings. Label to put before the shortcut field (once a shortcut is registered, the user can type the shortcut and get the word it points to in the suggestions). -->
     <string name="user_dict_settings_add_shortcut_option_name">Shortcut:</string>
     <!-- User dictionary settings. Label to put before the weight field -->
