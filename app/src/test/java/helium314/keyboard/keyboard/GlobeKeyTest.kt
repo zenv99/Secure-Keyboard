@@ -66,23 +66,60 @@ class GlobeKeyTest {
         Settings.getInstance().loadSettings(latinIME)
     }
 
-    @Test fun globeSitsInTheBottomRightCornerUnderTheCheck() {
-        enableEnglishAndGerman()
-        val keyboard = showKeyboard().keyboard!!
-        val globe = assertNotNull(keyboard.getKey(KeyCode.LANGUAGE_SWITCH), "no globe key")
-        val space = keyboard.getKey(Constants.CODE_SPACE)!!
-        val bottomRow = keyboard.sortedKeys.filter { it.y == space.y && !it.isSpacer }.sortedBy { it.x }
-        val action = bottomRow.last()
-        assertTrue(bottomRow.none { it.code == KeyCode.LANGUAGE_SWITCH }, "globe is not in the space row: ${bottomRow.map { it.code }}")
-        assertTrue(globe.y >= action.y + action.height, "globe is under the check")
-        assertEquals(action.x, globe.x, "globe lines up with the check")
-        assertEquals(action.width, globe.width, "globe is as wide as the check")
-        assertTrue(keyboard.sortedKeys.none { it !== globe && !it.isSpacer && it.y >= globe.y + globe.height }, "nothing below the globe")
-        assertTrue(keyboard.sortedKeys.none { it !== globe && !it.isSpacer && it.x < globe.x + globe.width && globe.x < it.x + it.width &&
-            it.y < globe.y + globe.height && globe.y < it.y + it.height }, "nothing overlaps the globe")
-        assertTrue(globe.y + globe.height <= space.y + space.height + space.verticalGap, "globe stays inside the space row's height")
-        assertTrue(action.height > globe.height, "the check keeps the bigger part of the slot")
-        assertTrue(globe.isLongPressEnabled, "long-press opens the language list")
+    /** Zen, 1.0.20: no globe in the keyboard. Android's own switch button in the navigation bar does it. */
+    @Test fun noGlobeInTheKeyboardWithOneOrTwoLanguages() {
+        for (languages in listOf(1, 2)) {
+            if (languages == 2) enableEnglishAndGerman()
+            setGlobe(true)
+            val keyboard = showKeyboard().keyboard!!
+            assertNull(keyboard.getKey(KeyCode.LANGUAGE_SWITCH), "globe in the keyboard with $languages language(s)")
+            val space = keyboard.getKey(Constants.CODE_SPACE)!!
+            val action = keyboard.sortedKeys.filter { it.y == space.y && !it.isSpacer }.maxBy { it.x }
+            assertEquals(space.height, action.height, "the check has the whole space-row height again")
+        }
+    }
+
+    private fun geometry(): String {
+        val out = StringBuilder()
+        val prefs = latinIME.prefs()
+        for (languages in listOf(1, 2)) {
+            prefs.edit(commit = true) { remove(Settings.PREF_ENABLED_SUBTYPES) }
+            SubtypeSettings.reloadEnabledSubtypes(latinIME)
+            if (languages == 2) {
+                SubtypeSettings.addEnabledSubtype(prefs, SubtypeSettings.getResourceSubtypesForLocale(Locale.US).first())
+                SubtypeSettings.addEnabledSubtype(prefs, SubtypeSettings.getResourceSubtypesForLocale(Locale.GERMAN).first())
+            }
+            val switcher = KeyboardSwitcher.getInstance()
+            switcher.onCreateInputView(latinIME, true)
+            switcher.reloadMainKeyboard()
+            val view = switcher.mainKeyboardView!!
+            view.measure(MeasureSpec.makeMeasureSpec(1080, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(900, MeasureSpec.EXACTLY))
+            view.layout(0, 1400, 1080, 2300)
+            val kb = view.keyboard!!
+            out.append("languages=$languages page=alpha height=${kb.mOccupiedHeight} width=${kb.mOccupiedWidth}\n")
+            for (key in kb.sortedKeys) out.append("  code=${key.code} label=${key.label} x=${key.x} y=${key.y} w=${key.width} h=${key.height}\n")
+        }
+        return out.toString()
+    }
+
+    private fun golden(name: String) = javaClass.classLoader!!.getResource(name)!!.readText()
+
+    /**
+     * Same phone as the goldens (411dp, xxhdpi). Against 1.0.16 every key, the check included, is
+     * where it was, except the period (1.0.17 gave it a bigger face; 1.0.19 kept it). Against 1.0.19
+     * every key is where it was, except the check, which gets back the height the globe took.
+     */
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    @Test fun everyKeyMatches1016AndTheCheckIsItsFull1016Size() {
+        val now = geometry().lines()
+        val v16 = golden("key-geometry-1.0.16.txt").lines()
+        val v19 = golden("key-geometry-1.0.19.txt").lines()
+        val globe = "code=${KeyCode.LANGUAGE_SWITCH} "
+        val period = "code=${Constants.CODE_PERIOD} "
+        val check = "code=${Constants.CODE_ENTER} "
+        assertEquals(v16.filterNot { globe in it || period in it }, now.filterNot { period in it }, "every key but the period, against 1.0.16")
+        assertEquals(v19.filterNot { globe in it || check in it }, now.filterNot { check in it }, "every key but the check, against 1.0.19")
+        assertEquals(v16.filter { check in it }, now.filter { check in it }, "the check, against 1.0.16")
     }
 
     /** 1.0.17 added a 48dp strip under the space row: every row moved up and taps landed a row low. */
@@ -96,7 +133,6 @@ class GlobeKeyTest {
         setGlobe(false)
         val off = rows()
         setGlobe(true)
-        assertNotNull(showKeyboard().keyboard!!.getKey(KeyCode.LANGUAGE_SWITCH))
         val on = rows()
         assertEquals(off.first, on.first, "keyboard height")
         assertEquals(off.second, on.second, "every key's row")
@@ -119,7 +155,6 @@ class GlobeKeyTest {
             setGlobe(false)
             val off = bottomRowWidthsDp()
             setGlobe(true)
-            assertNotNull(showKeyboard().keyboard!!.getKey(KeyCode.LANGUAGE_SWITCH), "globe shows with $languages language(s) when on")
             val on = bottomRowWidthsDp()
             assertEquals(off, on, "space row with $languages language(s)")
             assertEquals(listOf(KeyCode.SYMBOL_ALPHA, Constants.CODE_SPACE, Constants.CODE_PERIOD), on.dropLast(1).map { it.first }, "period keeps its slot")
@@ -136,7 +171,7 @@ class GlobeKeyTest {
             val keyboard = view.keyboard!!
             val space = keyboard.getKey(Constants.CODE_SPACE)!!
             val keys = keyboard.sortedKeys.filter { !it.isSpacer }
-            assertEquals(globeOn, keys.any { it.code == KeyCode.LANGUAGE_SWITCH }, "globe shown only when on")
+            assertTrue(keys.none { it.code == KeyCode.LANGUAGE_SWITCH }, "no globe in the keyboard")
             for (key in keys) {
                 if (key === space) continue
                 val overlapsX = key.x < space.x + space.width && space.x < key.x + key.width
@@ -152,28 +187,6 @@ class GlobeKeyTest {
                 }
             }
         }
-    }
-
-    @Test fun withTwoLanguagesTheGlobeShows() {
-        enableEnglishAndGerman()
-        Settings.getInstance().loadSettings(latinIME)
-        assertTrue(showKeyboard().keyboard!!.getKey(KeyCode.LANGUAGE_SWITCH) != null)
-    }
-
-    @Test fun globeIsReadAsSwitchLanguage() {
-        enableEnglishAndGerman()
-        val view = showKeyboard()
-        val keyboard = view.keyboard!!
-        val globe = keyboard.getKey(KeyCode.LANGUAGE_SWITCH)!!
-        val description = KeyCodeDescriptionMapper.instance.getDescriptionForKey(latinIME, keyboard, globe, false)
-        assertEquals("Switch language", description)
-    }
-
-    @Test fun globeCanBeTurnedOff() {
-        enableEnglishAndGerman()
-        latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, false) }
-        val keyboard = showKeyboard().keyboard!!
-        assertNull(keyboard.getKey(KeyCode.LANGUAGE_SWITCH))
     }
 
     @Test fun tapGoesToTheNextLanguageAndTheSpaceBarNamesItBriefly() {

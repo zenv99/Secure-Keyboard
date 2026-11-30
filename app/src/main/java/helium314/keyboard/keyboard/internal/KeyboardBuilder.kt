@@ -251,8 +251,7 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
      * Period and check faces are 1.5× the old 35dp oval, and the same width as each other.
      * One standard gap sits between the hit boxes, so a tap on the check is never a period.
      * The space bar gives up the width and ends where the period starts, so no key overlaps it.
-     * The globe, when shown, does not take a slot in this row: it moves to the bottom-right
-     * corner under the check (see [seatGlobeUnderTheCheck]), so the row is the same with or without it.
+     * The globe never takes a slot in this row (see [takeGlobeOutOfTheBottomRow]).
      */
     private fun seatPeriodBesideTheCheck() {
         if (!mParams.mId.element.isAlphabet || mParams.mId.isSplitLayout) return
@@ -285,8 +284,7 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         android.util.TypedValue.COMPLEX_UNIT_DIP, value, mResources.displayMetrics)
 
     /**
-     * The globe sits in the bottom-right corner, under the check, inside the check's own slot.
-     * It is taken out of the bottom row first, so the space bar, period and check keep their
+     * The globe is taken out of the bottom row, so the space bar, period and check keep their
      * places and widths, and the keyboard keeps its 4848 height: every row stays where the thumb
      * learned it (a strip below the bottom row lifted all rows by 48dp and cost accuracy in 1.0.17).
      */
@@ -311,28 +309,12 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         return globe
     }
 
-    private fun seatGlobeUnderTheCheck(globe: KeyParams) {
-        val row = keysInRows.lastOrNull() ?: return
-        val action = row.lastOrNull {
-            it.mCode == Constants.CODE_ENTER || it.mBackgroundType == Key.BACKGROUND_TYPE_ACTION
-        } ?: return
-        // The check keeps the top part of its slot, the globe takes the bottom part. Nothing is added
-        // to the keyboard's height, so no row moves.
-        val slot = action.mAbsoluteHeight
-        val globeHeight = slot * GLOBE_SHARE
-        action.mAbsoluteHeight = slot - globeHeight
-        globe.xPos = action.xPos
-        globe.mAbsoluteWidth = action.mAbsoluteWidth
-        globe.yPos = action.yPos + action.mAbsoluteHeight
-        globe.mAbsoluteHeight = globeHeight
-        // Before the check, so the check stays the row's right edge key.
-        row.add(row.indexOf(action), globe)
-    }
-
     private fun addKeysToParams() {
-        val globe = takeGlobeOutOfTheBottomRow()
+        // No globe in the keyboard: Android's own keyboard-switch button in the navigation bar,
+        // opposite the hide arrow, switches languages. The row is laid out exactly as without
+        // it, so the check gets back its full 1.0.16 size and no other key moves.
+        takeGlobeOutOfTheBottomRow()
         seatPeriodBesideTheCheck()
-        if (globe != null) seatGlobeUnderTheCheck(globe)
         // need to reset it, we need to sum it up to get the height nicely
         // (though in the end we could just not touch it at all, final used value is the same as the one before resetting)
         mCurrentY = 0
@@ -350,7 +332,5 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
     companion object {
         private const val TAG = "Keyboard.Builder"
         private const val PERIOD_AND_CHECK_FACE_DP = 52.5f
-        /** Share of the check slot's height that the globe takes. */
-        private const val GLOBE_SHARE = 0.4f
     }
 }
