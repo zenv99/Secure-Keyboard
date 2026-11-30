@@ -364,6 +364,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             }
         }
         inputLogic.setTrackpadOwnsCaret(trackpadText != null)
+        traceForTest?.add("begin caret=$caret end=${connection.expectedSelectionEnd} arrows=$trackpadArrows web=$web " +
+            "snapshot=${trackpadText?.length} base=$trackpadBase origin=$trackpadOrigin after=$trackpadStepsAfter")
         trackpadActive = true
         inputLogic.setTrackpadDragging(true)
         trackpadMotion.reset()
@@ -408,6 +410,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     private fun applyTrackpadSteps(steps: TrackpadSteps) {
         if (steps.graphemes == 0 && steps.lines == 0) return
+        traceForTest?.add("steps g=${steps.graphemes} l=${steps.lines} arrows=$trackpadArrows index=$trackpadIndex " +
+            "expected=${connection.expectedSelectionStart}")
         // Vertical movement is a visual line. Wrapped text has no newline, so DPAD_UP/DOWN
         // is the move every editor already clamps at the top and bottom.
         if (steps.lines != 0) {
@@ -775,6 +779,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     companion object {
         /** Characters read on each side of the caret when a trackpad drag starts. */
         private const val TRACKPAD_WINDOW = 4000
+        /** Device tests read what the trackpad did on each frame. Null outside tests. */
+        @JvmField var traceForTest: MutableList<String>? = null
         private enum class MetaPressState {
             UNSET, // default state, not active
             SET, // enabled without onPressKey (e.g. in popup)

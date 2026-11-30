@@ -48,6 +48,15 @@ class KeyboardTestActivity : Activity() {
                         InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
                     imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 }
+                FIELD_MESSAGE -> {
+                    // A Messages-style compose box.
+                    inputType = InputType.TYPE_CLASS_TEXT or
+                        InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE or
+                        InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                        InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                    imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                }
                 FIELD_TELEGRAM, FIELD_SIGNAL, FIELD_SMS -> {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                     imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
@@ -331,6 +340,7 @@ world</textarea>
         const val FIELD_TELEGRAM = "telegram"
         const val FIELD_SIGNAL = "signal"
         const val FIELD_SMS = "sms"
+        const val FIELD_MESSAGE = "message"
         const val FIELD_GMAIL = "gmail"
         const val FIELD_K9 = "k9"
         const val FIELD_FIREFOX = "firefox"
