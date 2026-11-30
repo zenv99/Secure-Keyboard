@@ -76,6 +76,7 @@ object SpaceBoundary {
     /** Called with the key the hit test chose. Returns that key, the space bar, or the letter above it. */
     @JvmStatic
     fun adjust(keyboard: Keyboard, chosen: Key, touchX: Int, touchY: Int): Key {
+        if (!helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.spaceEdge)) return chosen
         val space = keyboard.getKey(Constants.CODE_SPACE) ?: return chosen
         if (touchX < space.x || touchX >= space.x + space.width) return chosen
         val length = typedLength

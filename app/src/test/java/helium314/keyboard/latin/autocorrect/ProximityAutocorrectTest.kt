@@ -39,19 +39,33 @@ class ProximityAutocorrectTest {
         assertEquals(null, ProximityAutocorrect.spaceForLetter("me", "xq", words))
     }
 
+    /** Zen, Nov 30: 1.0.17 typed worse than 1.0.16. The 1.0.17 rules C1, C2 and C3 ship off. */
+    @Test fun spaceEdgeSpaceForLetterAndSlipRulesShipOff() {
+        helium314.keyboard.latin.TypingAddons.setDefaults()
+        kotlin.test.assertFalse(helium314.keyboard.latin.TypingAddons.spaceEdge)
+        kotlin.test.assertFalse(helium314.keyboard.latin.TypingAddons.spaceForLetter)
+        kotlin.test.assertFalse(helium314.keyboard.latin.TypingAddons.slipRules)
+    }
+
+    /** C3, off by default since 1.0.19: checked with the rules turned on. */
     @Test fun neighbourSlipsCountAsHalfAnEdit() {
-        val words = ProximityAutocorrect.ListWords(listOf(
-            w("over", 171), w("oct", 132), w("once", 151), w("ice", 137), w("let", 138),
-            w("afternoon", 150), w("after", 200), w("word", 180), w("was", 230),
-        ))
-        // Two neighbouring slips to a common word beat dropping a typed letter for a rarer one.
-        assertEquals("over", ProximityAutocorrect.correct("ocet", words), ProximityAutocorrect.lastDebug)
-        // Five neighbouring slips on a nine-letter word.
-        assertEquals("afternoon", ProximityAutocorrect.correct("afyedbikn", words), ProximityAutocorrect.lastDebug)
-        // A missed letter is still put back.
-        assertEquals("word", ProximityAutocorrect.correct("wrd", words), ProximityAutocorrect.lastDebug)
-        assertEquals(2, ProximityAutocorrect.editHalves("ocet", "over"))
-        assertEquals(2, ProximityAutocorrect.editHalves("ocet", "oct"))
+        helium314.keyboard.latin.TypingAddons.slipRules = true
+        try {
+            val words = ProximityAutocorrect.ListWords(listOf(
+                w("over", 171), w("oct", 132), w("once", 151), w("ice", 137), w("let", 138),
+                w("afternoon", 150), w("after", 200), w("word", 180), w("was", 230),
+            ))
+            // Two neighbouring slips to a common word beat dropping a typed letter for a rarer one.
+            assertEquals("over", ProximityAutocorrect.correct("ocet", words), ProximityAutocorrect.lastDebug)
+            // Five neighbouring slips on a nine-letter word.
+            assertEquals("afternoon", ProximityAutocorrect.correct("afyedbikn", words), ProximityAutocorrect.lastDebug)
+            // A missed letter is still put back.
+            assertEquals("word", ProximityAutocorrect.correct("wrd", words), ProximityAutocorrect.lastDebug)
+            assertEquals(2, ProximityAutocorrect.editHalves("ocet", "over"))
+            assertEquals(2, ProximityAutocorrect.editHalves("ocet", "oct"))
+        } finally {
+            helium314.keyboard.latin.TypingAddons.slipRules = false
+        }
     }
 
     @Test fun fastPhoneTypos() {

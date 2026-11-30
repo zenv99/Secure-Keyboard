@@ -217,6 +217,8 @@ object ProximityAutocorrect {
         /** False for the halves of a split and other partial pieces: the slip rules are for whole words only. */
         slips: Boolean = true,
     ): String? {
+        // C3 is off by default since 1.0.19 (Zen: 1.0.17 typed worse than 1.0.16).
+        val slipsOn = slips && helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.slipRules)
         if (kept || SlangWords.isSlang(typed) || AutocorrectPolicy.isLiteralToken(typed) || isMixedCase(typed)) return null
         if (EnglishVariants.isVariant(typed)) return null
         if (AutocorrectPolicy.lettersOf(typed) in DO_NOT_SPLIT) return null
@@ -301,14 +303,14 @@ object ProximityAutocorrect {
             // One edit past the budget is allowed for a same-length word reached only through
             // neighbouring keys ("afyedbikn" is five neighbour slips from "afternoon").
             // It still ranks after every word inside the budget.
-            if (edits > budget && !(slips && edits == budget + 1 && halves == edits && typedLetters.length >= 7
+            if (edits > budget && !(slipsOn && edits == budget + 1 && halves == edits && typedLetters.length >= 7
                     && candidateLetters.length == typedLetters.length)) continue
             if (raw > HEAVY_RAW && probability < HEAVY_MIN_PROBABILITY && edits > 1) continue
             val rankEdits = edits.coerceAtMost(30)
             if (traced.size < 5) traced.add("$candidateLetters:e$edits:h$halves:p$probability:r${"%.2f".format(raw)}")
             // Two neighbouring slips are as likely as one dropped or added letter.
             // "ocet": "over" (two slips, common) beats "oct" (one dropped letter, rarer).
-            if (slips && edits >= 2 && halves == edits && edits - 1 <= budget && probability >= slipMinProb(edits)
+            if (slipsOn && edits >= 2 && halves == edits && edits - 1 <= budget && probability >= slipMinProb(edits)
                 && (slipWord == null || edits < slipEdits || (edits == slipEdits && probability > slipProb))) {
                 slipWord = candidate
                 slipEdits = edits

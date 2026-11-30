@@ -40,6 +40,12 @@ object TypingAddons {
     @JvmField var contextGuard: Boolean = true
     /** An unknown word of five or more letters is not replaced by a guess several far keys away ("lolpm" → "loop"). */
     @JvmField var farKeep: Boolean = true
+    /** C1 (1.0.17): mid-word, the space bar's top edge under a likely next letter is that letter, and the reverse. Off since 1.0.19. */
+    @JvmField var spaceEdge: Boolean = false
+    /** C2 (1.0.17): "o er" -> "over", the space bar taken for c/v/b/n/m after a short word. Off since 1.0.19. */
+    @JvmField var spaceForLetter: Boolean = false
+    /** C3 (1.0.17): neighbour-slip rules ("ocet" -> "over" over "oct", one slip past the budget) and the on-device strip guess. Off since 1.0.19. */
+    @JvmField var slipRules: Boolean = false
     /** First-letter and far-key checks that undo a stock correction. */
     @JvmField var proximityBlocks: Boolean = false
     /** Joins a word split by a space-bar slip. */
@@ -72,6 +78,7 @@ object TypingAddons {
         proximityFallbackUnchanged = false; proximityBlocks = false; spaceSlip = false
         nameKeep = false; swapKeep = false; undoKeep = false; contextGuard = false; farKeep = false
         contextPrefer = false; contextRepair = false; lookBack = false; correctionChoices = false
+        spaceEdge = false; spaceForLetter = false; slipRules = false
         spacing = false; promotions = false; caps = false
     }
 
