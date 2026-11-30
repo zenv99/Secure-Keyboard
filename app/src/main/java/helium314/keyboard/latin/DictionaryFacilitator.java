@@ -148,6 +148,14 @@ public interface DictionaryFacilitator {
         return null;
     }
 
+    /**
+     * "o" + "er" → "over" when the space bar took the place of c, v, b, n or m right after a
+     * short real word. Null when the two tokens should stay separate.
+     */
+    default String spaceForLetterCorrection(String previous, String fragment) {
+        return null;
+    }
+
     /** Fat-finger or run-on fix for [typed], or null when the word should be left as typed. */
     default String autocorrectTypedWord(String typed) {
         return null;

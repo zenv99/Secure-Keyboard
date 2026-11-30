@@ -597,6 +597,38 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                     }
                 }
             }
+        } else if (nativeSuggestionCount > 0 && !composedData.mIsBatchMode && typedForFuzzy.length >= 4
+            && (TypingAddons.on(TypingAddons.proximityFallback) || TypingAddons.proximityFallbackUnchanged)
+            && !isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())
+            && !mustKeepTypedWord(typedForFuzzy)
+            && !AutocorrectPolicy.isLiteralToken(typedForFuzzy)) {
+            // Native found something, but several neighbouring-key slips ("kormkf", "afyedbikn")
+            // are out of its reach. The on-device guess is offered in the strip, below the
+            // native top word, and does not change what space commits here.
+            val main = dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN)
+            if (main != null) {
+                val corrected = helium314.keyboard.latin.glide.GlideTyping.proximityCorrection(
+                    main, typedForFuzzy, keyboard, isSentenceBoundary(previousWord), composedData.mInputPointers, previousWord
+                )
+                if (corrected != null && !corrected.contains(' ')
+                    && suggestionResults.none { it.word.equals(corrected, ignoreCase = true) }) {
+                    val top = suggestionResults.maxOfOrNull { it.score } ?: 0
+                    suggestionResults.add(SuggestedWordInfo(corrected, "", (top - 1).coerceAtLeast(1),
+                        SuggestedWordInfo.KIND_CORRECTION, main, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
+                }
+            }
+        }
+
+        // Which letters can still continue the typed word, for the space bar's moving edge.
+        if (!composedData.mIsBatchMode && typedForFuzzy.length in 1..16) {
+            val main = dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN)
+            val next = if (main == null) null else try {
+                helium314.keyboard.latin.glide.GlideTyping.nextLetters(
+                    main, typedForFuzzy, helium314.keyboard.keyboard.SpaceBoundary.CONTINUATION_MIN_PROBABILITY)
+            } catch (_: Throwable) {
+                null
+            }
+            helium314.keyboard.keyboard.SpaceBoundary.dictionaryContinuations(typedForFuzzy, next)
         }
 
         // Emoji for the word just typed ("sun" -> sun emoji); the strip keeps them after the first two real words.
@@ -795,6 +827,17 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             null
         } ?: return helium314.keyboard.latin.glide.GlideTyping.spaceSlip(main, previous, fragment, null)
         return helium314.keyboard.latin.glide.GlideTyping.spaceSlip(main, previous, fragment, keyboard)
+    }
+
+    override fun spaceForLetterCorrection(previous: String, fragment: String): String? {
+        if (!TypingAddons.on(TypingAddons.spaceSlip)) return null
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
+        val keyboard = try {
+            helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
+        } catch (_: Exception) {
+            null
+        }
+        return helium314.keyboard.latin.glide.GlideTyping.spaceForLetter(main, previous, fragment, keyboard)
     }
 
     private fun isSentenceBoundary(previousWord: String?): Boolean {

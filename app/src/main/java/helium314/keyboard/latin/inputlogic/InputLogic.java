@@ -603,6 +603,8 @@ public final class InputLogic {
         if (revertedAtStart || !mJustRevertedACommit) {
             mJustRevertedACommit = false;
         }
+        helium314.keyboard.keyboard.SpaceBoundary.typing(
+                mWordComposer.isComposingWord() ? mWordComposer.getTypedWord() : "");
         mConnection.endBatchEdit();
         return inputTransaction;
     }
@@ -722,6 +724,13 @@ public final class InputLogic {
         for (int i = 0; i < shown; i++) nextWords.add(suggestedWords.getWord(i));
         helium314.keyboard.keyboard.NextKeyBias.update(
                 mWordComposer.isComposingWord() ? mWordComposer.getTypedWord() : "", nextWords);
+        final java.util.ArrayList<String> allWords = new java.util.ArrayList<>();
+        for (int i = 0; i < suggestedWords.size(); i++) allWords.add(suggestedWords.getWord(i));
+        // The validity belongs to the word these suggestions were made for, which may be older than the composer.
+        helium314.keyboard.keyboard.SpaceBoundary.update(
+                mWordComposer.isComposingWord() && suggestedWords.getTypedWordInfo() != null
+                        ? suggestedWords.getTypedWordInfo().getWord() : "",
+                mWordComposer.isComposingWord() && suggestedWords.getTypedWordValid(), allWords);
         final boolean newAutoCorrectionIndicator = suggestedWords.getWillAutoCorrect();
 
         // Put a blue underline to a word in TextView which will be auto-corrected.
@@ -2540,13 +2549,20 @@ public final class InputLogic {
         int start = upToSpace.length() - 2;
         while (start >= 0 && !Character.isWhitespace(upToSpace.charAt(start))) start--;
         final String previous = upToSpace.substring(start + 1, upToSpace.length() - 1);
-        if (previous.length() < 2) return;
-        // Deleting a whole word is never a correction. "the way and" must not become "the and".
-        if (mDictionaryFacilitator.isValidSpellingWord(previous)
-                || mDictionaryFacilitator.mustKeepTypedWord(previous)) return;
+        if (previous.isEmpty()) return;
         if (fragment.length() >= 2 && (mDictionaryFacilitator.isValidSpellingWord(fragment)
                 || mDictionaryFacilitator.mustKeepTypedWord(fragment))) return;
-        final String merged = mDictionaryFacilitator.spaceSlipCorrection(previous, fragment);
+        final String merged;
+        if (previous.length() < 2 || mDictionaryFacilitator.isValidSpellingWord(previous)) {
+            // A short real word before a non-word: the space bar may have been c, v, b, n or m
+            // ("o er" -> "over"). A longer real word is never eaten: "the way and" stays.
+            if (previous.length() > 3 || fragment.length() < 2
+                    || mDictionaryFacilitator.mustKeepTypedWord(previous)) return;
+            merged = mDictionaryFacilitator.spaceForLetterCorrection(previous, fragment);
+        } else {
+            if (mDictionaryFacilitator.mustKeepTypedWord(previous)) return;
+            merged = mDictionaryFacilitator.spaceSlipCorrection(previous, fragment);
+        }
         if (merged == null || merged.equalsIgnoreCase(fragment)) return;
         // Drop the fragment, then the previous token and its space, and compose the joined word.
         mConnection.setComposingText("", 1);

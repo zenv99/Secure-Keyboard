@@ -101,6 +101,15 @@ class SpaceTapTest {
         "How razorback-jumping frogs can level six piqued gymnasts." to "How a razodbsck jumping drops can level six piqued gymnasts",
         "Jackdaws love my big sphinx of quartz." to "Jackdaws love my big sojimx of quartz",
         "The five boxing wizards jump quickly." to "The for boxing wizards jumonwuijcky",
+        // 1.0.16. The place name is a made-up one; the real one came out as a far-off word.
+        "The quick brown fox jumps over the lazy dog near the old barn." to "Thebwuick broke fox jumps ocet the lazy dog meaenrgr old barn",
+        "Meet me at the airport at nine tomorrow morning" to "Meet me at the airport at nine tomorrow morning",
+        "The meeting starts at nine in the morning" to "The meeting starts at none in the kormkf",
+        "I will call you when I land in Kelvaro tonight." to "I will csll you when I land in (a far-off word) to ighg",
+        "The weather looks good for flying this afternoon." to "The weather looks good for fkhjf this afyedbikn",
+        "Can you pick up some coffee and bread on the way home?" to "Can hit optic up some bread in FBS sat gond",
+        "Thanks for your help, I really appreciate it." to "Thanks for the hell I really appreciate it",
+        "Let me know if you need anything else from me." to "Letvne know if you need she ibf else from me",
     )
 
     @Test fun zensSentencesComeOutAsTypedWhenEverySpaceTapDrifts() {
@@ -109,7 +118,8 @@ class SpaceTapTest {
             val (sentence, broken) = pair
             // The letters are tapped on the key centres, so only the space taps can go wrong.
             // The hyphen is on the symbols layer and is typed as a space; the final period is left out.
-            val typed = sentence.lowercase().replace('-', ' ').removeSuffix(".")
+            // Commas and the question mark are on the symbols layer too and are left out.
+            val typed = sentence.lowercase().replace('-', ' ').replace(",", "").removeSuffix(".").removeSuffix("?")
             ShadowInputMethodService.reset()
             val info = android.view.inputmethod.EditorInfo()
             info.inputType = android.text.InputType.TYPE_CLASS_TEXT
@@ -128,7 +138,9 @@ class SpaceTapTest {
             }
             val got = ShadowInputMethodService.text
             println("ZEN '$sentence' -> '$got'")
-            if (got != typed) failures += "'$sentence' came out '$got' (1.0.15: '$broken')"
+            // The pronoun "i" is capitalised on commit when the dictionary library is loaded; either form is fine here.
+            val pronoun = { text: String -> text.split(' ').joinToString(" ") { if (it == "I") "i" else it } }
+            if (pronoun(got) != typed) failures += "'$sentence' came out '$got' (on the phone: '$broken')"
         }
         assertEquals(emptyList(), failures)
     }

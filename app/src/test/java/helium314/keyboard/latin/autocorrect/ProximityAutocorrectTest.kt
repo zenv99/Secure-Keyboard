@@ -24,6 +24,36 @@ class ProximityAutocorrectTest {
         assertEquals("correct", got, ProximityAutocorrect.lastDebug + " edits=" + ProximityAutocorrect.editCount("xoredrt", "correct"))
     }
 
+    @Test fun theSpaceBarCanStandForTheLetterAboveIt() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("over", 171), w("o", 60), w("know", 190), w("k", 50), w("the", 250), w("way", 200),
+            w("me", 220), w("men", 160), w("mean", 170),
+        ))
+        assertEquals("over", ProximityAutocorrect.spaceForLetter("o", "er", words))
+        assertEquals("know", ProximityAutocorrect.spaceForLetter("k", "ow", words))
+        // The fragment is a word: nothing is joined.
+        assertEquals(null, ProximityAutocorrect.spaceForLetter("the", "way", words))
+        // "a" and "i" are words on their own.
+        assertEquals(null, ProximityAutocorrect.spaceForLetter("a", "er", words))
+        // No common word comes out.
+        assertEquals(null, ProximityAutocorrect.spaceForLetter("me", "xq", words))
+    }
+
+    @Test fun neighbourSlipsCountAsHalfAnEdit() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("over", 171), w("oct", 132), w("once", 151), w("ice", 137), w("let", 138),
+            w("afternoon", 150), w("after", 200), w("word", 180), w("was", 230),
+        ))
+        // Two neighbouring slips to a common word beat dropping a typed letter for a rarer one.
+        assertEquals("over", ProximityAutocorrect.correct("ocet", words), ProximityAutocorrect.lastDebug)
+        // Five neighbouring slips on a nine-letter word.
+        assertEquals("afternoon", ProximityAutocorrect.correct("afyedbikn", words), ProximityAutocorrect.lastDebug)
+        // A missed letter is still put back.
+        assertEquals("word", ProximityAutocorrect.correct("wrd", words), ProximityAutocorrect.lastDebug)
+        assertEquals(2, ProximityAutocorrect.editHalves("ocet", "over"))
+        assertEquals(2, ProximityAutocorrect.editHalves("ocet", "oct"))
+    }
+
     @Test fun fastPhoneTypos() {
         val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
             w("the", 220), w("up", 180), w("pick", 160), w("groceries", 140),
