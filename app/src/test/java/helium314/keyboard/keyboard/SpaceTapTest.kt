@@ -93,6 +93,46 @@ class SpaceTapTest {
         assertEquals(emptyList(), failures)
     }
 
+    /** Zen's sentences on 1.0.15, and what the keyboard made of them. */
+    private val zenSentences = listOf(
+        "The quick brown fox jumps over the lazy dog" to "Thrbwuiic broke fox jumps over the lazy dog",
+        "The quick brown fox jumps over the lazy dog." to "threw ioc broke fox jumps ocet rage Lady dog",
+        "Pack my box with five dozen liquor jugs" to "Pack my box djrh five dozen liquid jugs",
+        "How razorback-jumping frogs can level six piqued gymnasts." to "How a razodbsck jumping drops can level six piqued gymnasts",
+        "Jackdaws love my big sphinx of quartz." to "Jackdaws love my big sojimx of quartz",
+        "The five boxing wizards jump quickly." to "The for boxing wizards jumonwuijcky",
+    )
+
+    @Test fun zensSentencesComeOutAsTypedWhenEverySpaceTapDrifts() {
+        val failures = mutableListOf<String>()
+        for ((index, pair) in zenSentences.withIndex()) {
+            val (sentence, broken) = pair
+            // The letters are tapped on the key centres, so only the space taps can go wrong.
+            // The hyphen is on the symbols layer and is typed as a space; the final period is left out.
+            val typed = sentence.lowercase().replace('-', ' ').removeSuffix(".")
+            ShadowInputMethodService.reset()
+            val info = android.view.inputmethod.EditorInfo()
+            info.inputType = android.text.InputType.TYPE_CLASS_TEXT
+            latinIME.mHandler.onStartInput(info, false)
+            latinIME.mHandler.onStartInputView(info, true)
+            ShadowLooper.idleMainLooper()
+            switcher.reloadMainKeyboard()
+            var spaces = 0
+            for (ch in typed) {
+                if (ch == ' ') {
+                    val (dx, dy) = drifts[(index + spaces) % drifts.size]
+                    advance(if (spaces % 2 == 0) 700L else 160L) // after a pause, and typing fast
+                    tap(Constants.CODE_SPACE, dx, dy)
+                    spaces++
+                } else tap(ch.code)
+            }
+            val got = ShadowInputMethodService.text
+            println("ZEN '$sentence' -> '$got'")
+            if (got != typed) failures += "'$sentence' came out '$got' (1.0.15: '$broken')"
+        }
+        assertEquals(emptyList(), failures)
+    }
+
     @Test fun aRealSlideStillMovesTheCaretAndTypesNoSpace() {
         type("the")
         advance(700)
