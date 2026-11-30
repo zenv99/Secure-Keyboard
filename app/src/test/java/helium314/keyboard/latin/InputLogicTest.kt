@@ -1061,7 +1061,7 @@ class InputLogicTest {
         lastAddedWord = ""
 
         // reset settings and words a previous undo asked us to leave alone
-        latinIME.prefs().edit { clear() }
+        latinIME.prefs().edit(commit = true) { clear() } // commit: apply() goes through QueuedWork, whose Handler an earlier test class built without ShadowHandler
         val files = latinIME.filesDir
         java.io.File(files, helium314.keyboard.latin.autocorrect.AcceptedTypedWords.FILE_NAME).delete()
         java.io.File(files, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME).delete()
