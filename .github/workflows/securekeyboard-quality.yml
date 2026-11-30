@@ -388,11 +388,10 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          # The runner starts a new shell for every script line, so each line finds its own APK.
           script: |
-            before="$(find before-apk -name '*.apk' -print -quit)"
-            after="$(find after-apk -name '*.apk' -print -quit)"
-            python3 .github/marketing/capture_dictation.py "$before" - bottom-before.png
-            python3 .github/marketing/capture_dictation.py "$after" - bottom-after.png
+            python3 .github/marketing/capture_dictation.py "$(find before-apk -name '*.apk' -print -quit)" - bottom-before.png
+            python3 .github/marketing/capture_dictation.py "$(find after-apk -name '*.apk' -print -quit)" - bottom-after.png
       - name: Upload bottom-row screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -601,6 +600,16 @@ jobs:
         with:
           name: secure-keyboard-release-apk
           path: release-apks
+      - uses: actions/download-artifact@v4
+        with:
+          name: secure-keyboard-version
+          path: buildinfo
+      - name: Version this run built
+        run: |
+          set -euo pipefail
+          name="$(tr -d '[:space:]' < buildinfo/version_name)"
+          test -n "$name"
+          echo "SK_EXPECT_VERSION_NAME=$name" >> "$GITHUB_ENV"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -737,10 +746,11 @@ jobs:
 
   dictate-arm64:
     if: github.event_name == 'workflow_dispatch'
-    # Hold Send on an arm64 Android image so the arm64 speech library runs natively.
-    # The APK is built on x86. ndk-build does not run on an aarch64 host.
+    # Hold Send with the shipped arm64-only APK. Hosted arm64 runners have no KVM and no Linux
+    # arm64 emulator package, so the job runs the x86_64 Android 34 image, whose arm64 translation
+    # runs the arm64 speech library. The script fails unless the keyboard runs as arm64-v8a.
     needs: [android-build-and-privacy]
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -751,12 +761,6 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
-      - name: Host architecture
-        run: |
-          uname -m
-          ls -l /dev/kvm || echo "NO_KVM"
-      - name: Install Android command-line tools when the image has none
-        run: bash securekeyboard-project/ci/setup_android_sdk.sh
       - name: Install Android SDK platform and build-tools
         shell: bash
         run: |
@@ -782,32 +786,29 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm || true
-          ls -l /dev/kvm || echo "NO_KVM"
-      - name: Cache the arm64 emulator system image
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
         uses: actions/cache@v4
         with:
           path: |
             ~/.android/avd
             ~/.android/adb*
-            /home/runner/android-sdk/system-images/android-34
-            /home/runner/android-sdk/emulator
-          key: avd-34-google-apis-arm64-v8a-home
-      - name: Install the arm64 emulator system image
-        run: bash securekeyboard-project/ci/install_emulator_image.sh 'system-images;android-34;google_apis;arm64-v8a'
-      - name: Hold to dictate on arm64
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
+      - name: Hold to dictate with the arm64 APK
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          arch: arm64-v8a
+          arch: x86_64
           target: google_apis
           force-avd-creation: false
           disable-animations: true
-          emulator-boot-timeout: 1200
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
-          script: |
-            bash securekeyboard-project/ci/build_tapbench.sh
-            PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/dictate_check.py hold release-apks/sk-dictate.apk
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: bash -lc "set -o pipefail; bash securekeyboard-project/ci/dictate_arm64_translated.sh release-apks/sk-dictate.apk 2>&1 | tee dictate-arm64.log"
       - name: Upload arm64 dictation log
         if: always()
         uses: actions/upload-artifact@v4

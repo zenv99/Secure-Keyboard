@@ -37,8 +37,43 @@ build_one 4435 "$OUT/sk-4435.apk"
 build_one 4436 "$OUT/sk-4436.apk"
 # Higher than the published v1.0.7 (versionCode 4459), same signing key. Not a release.
 build_one 4460 "$OUT/sk-4460.apk" "1.0.7"
-gh release download v1.0.6 --repo zenv99/Secure-Keyboard --pattern 'SecureKeyboard-v1.0.6.apk' --dir "$OUT" --clobber
-gh release download v1.0.7 --repo zenv99/Secure-Keyboard --pattern 'SecureKeyboard-v1.0.7.apk' --dir "$OUT" --clobber
+# The published v1.0.6 and v1.0.7 APKs. Their GitHub releases were removed; the tags are still
+# there. Download the release when it exists, otherwise build the tagged source with the same
+# key, version code and name. The certificate check below applies to both.
+published_apk() {
+  local tag="$1" code="$2" name="$3"
+  local dest="$OUT/SecureKeyboard-${tag}.apk"
+  if gh release download "$tag" --repo zenv99/Secure-Keyboard --pattern "SecureKeyboard-${tag}.apk" --dir "$OUT" --clobber 2>/dev/null; then
+    echo "downloaded published $tag"
+    return
+  fi
+  echo "release $tag is gone; building tag $tag as versionCode $code"
+  git fetch --no-tags --depth=1 origin "refs/tags/${tag}:refs/tags/${tag}"
+  local wt="$RUNNER_TEMP/src-${tag}"
+  rm -rf "$wt"
+  git worktree add --detach "$wt" "$tag"
+  git -C "$wt" submodule update --init --recursive --depth=1
+  # Same pinned voice model as this checkout (fetch_model.sh verified it).
+  if [ -d app/src/main/assets/asr ]; then
+    mkdir -p "$wt/app/src/main/assets"
+    cp -r app/src/main/assets/asr "$wt/app/src/main/assets/"
+  fi
+  (
+    cd "$wt"
+    export SK_VERSION_CODE="$code" SK_VERSION_NAME="$name"
+    unset SK_TEST_ABIS
+    chmod +x ./gradlew
+    ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+  )
+  cp "$(echo "$wt"/app/build/outputs/apk/release/*.apk)" "$dest"
+  local got
+  got="$("$AAPT" dump badging "$dest" | sed -n 's/.*versionCode='\''\([0-9]*\)'\''.*/\1/p')"
+  test "$got" = "$code"
+  echo "built $dest from tag $tag versionCode=$got"
+  git worktree remove --force "$wt" || true
+}
+published_apk v1.0.6 4434 1.0.6
+published_apk v1.0.7 4459 1.0.7
 
 for apk in "$OUT/sk-4435.apk" "$OUT/sk-4436.apk" "$OUT/sk-4460.apk" "$OUT/SecureKeyboard-v1.0.6.apk" "$OUT/SecureKeyboard-v1.0.7.apk"; do
   digest="$("$APKSIGNER" verify --print-certs "$apk" | sed -n 's/.*SHA-256 digest: //p' | head -1)"
