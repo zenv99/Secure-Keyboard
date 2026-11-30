@@ -2115,6 +2115,8 @@ public class LatinIME extends InputMethodService implements
     private boolean dictationLearningAllowed() {
         final SettingsValues sv = mSettings.getCurrent();
         if (sv == null || sv.mIncognitoModeEnabled || !sv.mUsePersonalizedDicts) return false;
+        // The personal dictation word list is English only.
+        if (!"en".equals(helium314.keyboard.voice.DictationLanguage.getLastSessionLanguage())) return false;
         return !sv.mInputAttributes.mIsPasswordField && !sv.mInputAttributes.mNoLearning;
     }
 

@@ -86,6 +86,14 @@ fun MainSettingsScreen(
                     icon = R.drawable.ic_settings_about_version,
                 )
                 Preference(
+                    name = stringResource(R.string.voice_languages_title),
+                    description = stringResource(R.string.voice_languages_summary),
+                    onClick = {
+                        context.startActivity(android.content.Intent(context, helium314.keyboard.voice.VoiceLanguagesActivity::class.java))
+                    },
+                    icon = R.drawable.ic_settings_languages,
+                )
+                Preference(
                     name = stringResource(R.string.language_and_layouts_title),
                     description = enabledSubtypes.joinToString(", ") { it.displayName() },
                     onClick = onClickLanguage,

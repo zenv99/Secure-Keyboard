@@ -198,14 +198,19 @@ class PushToTalkController @JvmOverloads constructor(
     private fun startSession() {
         sessionId++
         committedAny = false
-        sessionStarted = send(AsrService.MSG_START)
+        val language = DictationLanguage.forSession(context)
+        DictationLog.add(context, "language " + language)
+        sessionStarted = send(AsrService.MSG_START, language)
         awaiting = sessionStarted
     }
 
-    private fun send(what: Int): Boolean {
+    private fun send(what: Int, language: String? = null): Boolean {
         val target = service ?: return false
         return try {
-            target.send(Message.obtain(null, what).also { it.replyTo = replyTo })
+            target.send(Message.obtain(null, what).also {
+                it.replyTo = replyTo
+                if (language != null) it.data = android.os.Bundle().apply { putString(AsrService.KEY_LANGUAGE, language) }
+            })
             true
         } catch (_: Exception) {
             false

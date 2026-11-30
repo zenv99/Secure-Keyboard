@@ -15,13 +15,13 @@ import helium314.keyboard.latin.R
 object ReleasesLink {
     const val URL = "https://github.com/zenv99/Secure-Keyboard/releases"
 
-    fun intent(): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(URL))
+    fun intent(url: String = URL): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         .addCategory(Intent.CATEGORY_BROWSABLE)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** @return true if a browser was opened. */
-    fun open(context: Context): Boolean = try {
-        context.startActivity(intent())
+    /** Opens [url] (the releases page by default) in the browser. @return true if a browser was opened. */
+    fun open(context: Context, url: String = URL): Boolean = try {
+        context.startActivity(intent(url))
         true
     } catch (e: ActivityNotFoundException) {
         Toast.makeText(context, R.string.check_for_updates_no_browser, Toast.LENGTH_LONG).show()
