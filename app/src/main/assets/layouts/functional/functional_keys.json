@@ -14,6 +14,9 @@
     { "$": "keyboard_state_selector",
       "alphabet": { "label": "period", "width": 0.06, "groupId": 2, "labelFlags": 1073741824 }
     },
+    { "$": "keyboard_state_selector",
+      "languageKeyEnabled": { "$": "keyboard_state_selector", "alphabet": { "label": "language_switch", "width": 0.135 } }
+    },
     { "label": "action", "width": 0.22, "labelFlags": 1073741824 }
   ]
 ]

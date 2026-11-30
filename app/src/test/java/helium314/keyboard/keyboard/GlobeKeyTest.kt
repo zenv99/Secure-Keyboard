@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.keyboard
+
+import android.view.View.MeasureSpec
+import androidx.core.content.edit
+import helium314.keyboard.ShadowInputMethodService
+import helium314.keyboard.StallGuardRunner
+import helium314.keyboard.accessibility.KeyCodeDescriptionMapper
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.latin.LatinIME
+import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.settings.Defaults
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.SubtypeSettings
+import helium314.keyboard.latin.utils.prefs
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.time.Duration
+import java.util.Locale
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@RunWith(StallGuardRunner::class)
+@Config(shadows = [ShadowInputMethodService::class], qualifiers = "w360dp-h780dp-xhdpi")
+class GlobeKeyTest {
+    private val latinIME: LatinIME = Robolectric.setupService(LatinIME::class.java)
+
+    @org.junit.After fun forgetEnabledLanguages() {
+        latinIME.prefs().edit { remove(Settings.PREF_ENABLED_SUBTYPES) }
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
+    }
+
+    private fun showKeyboard(): MainKeyboardView {
+        val switcher = KeyboardSwitcher.getInstance()
+        switcher.onCreateInputView(latinIME, true)
+        switcher.reloadMainKeyboard()
+        val view = switcher.mainKeyboardView!!
+        view.measure(
+            MeasureSpec.makeMeasureSpec(720, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(560, MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 1000, 720, 1560)
+        return view
+    }
+
+    private fun enableEnglishAndGerman() {
+        val prefs = latinIME.prefs()
+        // other tests in this JVM may have enabled languages; start from exactly two
+        prefs.edit { remove(Settings.PREF_ENABLED_SUBTYPES) }
+        SubtypeSettings.reloadEnabledSubtypes(latinIME)
+        SubtypeSettings.addEnabledSubtype(prefs, SubtypeSettings.getResourceSubtypesForLocale(Locale.US).first())
+        SubtypeSettings.addEnabledSubtype(prefs, SubtypeSettings.getResourceSubtypesForLocale(Locale.GERMAN).first())
+    }
+
+    @Test fun globeIsOnByDefault() {
+        assertTrue(Defaults.PREF_SHOW_LANGUAGE_SWITCH_KEY)
+    }
+
+    @Test fun globeSitsBottomRightAndIsBigEnough() {
+        val keyboard = showKeyboard().keyboard!!
+        val globe = assertNotNull(keyboard.getKey(KeyCode.LANGUAGE_SWITCH), "no globe key")
+        val space = keyboard.getKey(Constants.CODE_SPACE)!!
+        val bottomRow = keyboard.sortedKeys.filter { it.y == space.y }.sortedBy { it.x }
+        val action = bottomRow.last()
+        assertEquals(globe, bottomRow[bottomRow.size - 2], "globe is next to the enter key: ${bottomRow.map { it.code }}")
+        assertEquals(space.y, globe.y, "globe is on the bottom row")
+        assertTrue(globe.x > space.x, "globe is right of the space bar")
+        assertTrue(globe.x < action.x, "globe sits just left of the enter key")
+        val density = latinIME.resources.displayMetrics.density
+        val widthDp = (globe.width + globe.horizontalGap) / density
+        val heightDp = (globe.height + globe.verticalGap) / density
+        assertTrue(widthDp >= 48f, "globe target is ${widthDp}dp wide")
+        assertTrue(heightDp >= 48f, "globe target is ${heightDp}dp tall")
+        assertTrue(globe.isLongPressEnabled, "long-press opens the language list")
+    }
+
+    @Test fun globeIsReadAsSwitchLanguage() {
+        val view = showKeyboard()
+        val keyboard = view.keyboard!!
+        val globe = keyboard.getKey(KeyCode.LANGUAGE_SWITCH)!!
+        val description = KeyCodeDescriptionMapper.instance.getDescriptionForKey(latinIME, keyboard, globe, false)
+        assertEquals("Switch language", description)
+    }
+
+    @Test fun globeCanBeTurnedOff() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, false) }
+        val keyboard = showKeyboard().keyboard!!
+        assertNull(keyboard.getKey(KeyCode.LANGUAGE_SWITCH))
+    }
+
+    @Test fun tapGoesToTheNextLanguageAndTheSpaceBarNamesItBriefly() {
+        enableEnglishAndGerman()
+        val view = showKeyboard()
+        val before = view.keyboard!!.mId.subtype.locale
+        assertNull(view.flashedLanguage(), "nothing shown before a switch")
+        latinIME.mKeyboardActionListener.onCodeInput(KeyCode.LANGUAGE_SWITCH, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
+        val after = view.keyboard!!.mId.subtype
+        assertTrue(after.locale != before, "language did not change from $before")
+        assertEquals(after.middleDisplayName, view.flashedLanguage())
+        ShadowLooper.idleMainLooper(SpaceBarLabel.LANGUAGE_FLASH_MS + 100, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertNull(view.flashedLanguage(), "the name goes away again")
+        latinIME.mKeyboardActionListener.onCodeInput(KeyCode.LANGUAGE_SWITCH, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
+        assertEquals(before, view.keyboard!!.mId.subtype.locale, "and back")
+    }
+
+    @Test fun spaceBarFallsBackWhenTheNameDoesNotFit() {
+        assertEquals("German", SpaceBarLabel.pick(listOf("German", "DE", "space")) { true })
+        assertEquals("DE", SpaceBarLabel.pick(listOf("Deutsch (Schweiz)", "DE", "space")) { it.length <= 6 })
+        assertNull(SpaceBarLabel.pick(listOf("Deutsch", "", null)) { false })
+    }
+}

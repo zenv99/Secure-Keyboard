@@ -27,7 +27,6 @@ import helium314.keyboard.keyboard.internal.keyboard_parser.LocaleKeyboardInfos;
 import helium314.keyboard.latin.InputAttributes;
 import helium314.keyboard.latin.PersonalizationPolicy;
 import helium314.keyboard.latin.R;
-import helium314.keyboard.latin.RichInputMethodManager;
 import helium314.keyboard.latin.common.Colors;
 import helium314.keyboard.latin.permissions.PermissionsUtil;
 import helium314.keyboard.latin.suggestions.PunctuationSuggestions;
@@ -382,18 +381,9 @@ public class SettingsValues {
     }
 
     public boolean isLanguageSwitchKeyEnabled() {
-        if (!mShowsLanguageSwitchKey) {
-            return false;
-        }
-        final RichInputMethodManager imm = RichInputMethodManager.getInstance();
-        if (!mLanguageSwitchKeyToOtherSubtypes) {
-            return imm.hasMultipleEnabledIMEsOrSubtypes(false /* include aux subtypes */);
-        }
-        if (!mLanguageSwitchKeyToOtherImes) {
-            return imm.hasMultipleEnabledSubtypesInThisIme(true /* include aux subtypes */);
-        }
-        return imm.hasMultipleEnabledSubtypesInThisIme(false /* include aux subtypes */)
-            || imm.hasMultipleEnabledIMEsOrSubtypes(false /* include aux subtypes */);
+        // The globe key shows whenever its setting is on, also with a single language:
+        // a long-press lists the enabled languages and keyboards.
+        return mShowsLanguageSwitchKey;
     }
 
     public boolean isSameInputType(final EditorInfo editorInfo) {
