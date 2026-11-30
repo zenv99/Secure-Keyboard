@@ -2046,19 +2046,16 @@ public final class InputLogic {
         if (!TextUtils.isEmpty(committedWord)) {
             unlearnWord(committedWordString, inputTransaction.getSettingsValues(), DictionaryFacilitator.UnlearnEvent.REVERT);
         }
-        // The user rejected this correction. Remember the typed spelling so it is not
-        // corrected again. Password and other no-learning fields do not store it.
+        // The user rejected this correction. The typed spelling is remembered only once
+        // they type on past it unchanged (see confirmKeptAfterUndo). A backspace that
+        // undid a correction and then deleted the word taught 1.0.15 the typo itself.
+        // Password and other no-learning fields do not store it.
         if (!inputTransaction.getSettingsValues().mIncognitoModeEnabled
                 && !TextUtils.isEmpty(originallyTypedWord)
                 && !TextUtils.equals(originallyTypedWord, committedWord)) {
-            AcceptedTypedWords.remember(mLatinIME.getFilesDir(), originallyTypedWord.toString());
-            // The kept spelling is a known word from now on (user history, wiped with learned data).
-            if (!inputTransaction.getSettingsValues().mInputAttributes.mNoLearning) {
-                performAdditionToUserHistoryDictionary(inputTransaction.getSettingsValues(),
-                        originallyTypedWord.toString(),
-                        mConnection.getNgramContextFromNthPreviousWord(
-                                inputTransaction.getSettingsValues().mSpacingAndPunctuations, 1));
-            }
+            mKeptAfterUndo = originallyTypedWord.toString();
+            mKeptAfterUndoContext = mConnection.getNgramContextFromNthPreviousWord(
+                    inputTransaction.getSettingsValues().mSpacingAndPunctuations, 1);
             mAwaitingReplacement = originallyTypedWord.toString();
             mDeletedFromLast = mLastCommittedLength;
         }
@@ -2579,9 +2576,53 @@ public final class InputLogic {
      * @param separator the separator that's causing the commit to happen.
      */
     private void noteBackspace(final int charsDeleted) {
+        if (charsDeleted > 0) {
+            mKeptAfterUndo = null;
+            mKeptAfterUndoContext = null;
+        }
         if (charsDeleted <= 0 || mLastCommittedLength <= 0 || mLastCommittedTyped == null) return;
         mDeletedFromLast += charsDeleted;
         if (mDeletedFromLast >= mLastCommittedLength) mAwaitingReplacement = mLastCommittedTyped;
+    }
+
+    /** Log-scale frequency gap within which a lowercase entry is the same common word as its capitalised form. */
+    private static final int COMMON_WORD_NOT_NAME_MARGIN = 30;
+
+    /** A spelling restored with backspace, waiting for the user to type on past it. */
+    private String mKeptAfterUndo;
+    private NgramContext mKeptAfterUndoContext;
+
+    /**
+     * A word is being committed. If it is the restored spelling itself, committed as typed, or the
+     * restored spelling is still the word before it, the user kept it: it is not corrected again,
+     * and it becomes a known word. Deleted or replaced, it teaches nothing.
+     */
+    private void confirmKeptAfterUndo(final SettingsValues settingsValues, @Nullable final String chosenWord) {
+        final String kept = mKeptAfterUndo;
+        final NgramContext context = mKeptAfterUndoContext;
+        mKeptAfterUndo = null;
+        mKeptAfterUndoContext = null;
+        if (kept == null || settingsValues.mIncognitoModeEnabled) return;
+        final CharSequence before = mConnection.getTextBeforeCursor(96, 0);
+        final String typing = mWordComposer.getTypedWord();
+        final boolean committingIt = sameLetters(typing, kept) && sameLetters(chosenWord, kept);
+        if (!committingIt && (before == null || !keptWordStillThere(before.toString(), kept, typing))) return;
+        AcceptedTypedWords.remember(mLatinIME.getFilesDir(), kept);
+        if (!settingsValues.mInputAttributes.mNoLearning && context != null) {
+            performAdditionToUserHistoryDictionary(settingsValues, kept, context);
+        }
+    }
+
+    /** True when the word before the one being typed is [kept], letter for letter. */
+    static boolean keptWordStillThere(final String before, final String kept, @Nullable final String typing) {
+        String prior = before;
+        if (typing != null && !typing.isEmpty() && prior.endsWith(typing))
+            prior = prior.substring(0, prior.length() - typing.length());
+        int end = prior.length();
+        while (end > 0 && Character.isWhitespace(prior.charAt(end - 1))) end--;
+        int start = end;
+        while (start > 0 && !Character.isWhitespace(prior.charAt(start - 1))) start--;
+        return sameLetters(prior.substring(start, end), kept);
     }
 
     private static boolean sameLetters(final String a, final String b) {
@@ -2744,9 +2785,20 @@ public final class InputLogic {
                 && !userShortcut
                 && !mDictionaryFacilitator.isValidSpellingWord(typedWord)
                 && helium314.keyboard.latin.autocorrect.ProximityAutocorrect.keepsName(typedWord, stringToCommit)) {
-            stringToCommit = typedWord;
-            autoCorrectionOrNull = null;
-            nameKept = true;
+            // "sohinx" -> "Sphinx" is the common word "sphinx" one key over, not a name: take it in
+            // lowercase. 1.0.15 kept such words as typed ("sojimx", Zen, Nov 30). A lowercase entry
+            // much rarer than the name ("japan" next to "Japan") does not count.
+            final String lower = stringToCommit.toLowerCase(java.util.Locale.ROOT);
+            final int lowerFrequency = lower.equals(stringToCommit) ? -1 : mDictionaryFacilitator.mainFrequency(lower);
+            if (stringToCommit.indexOf(' ') < 0 && lowerFrequency > 0
+                    && lowerFrequency + COMMON_WORD_NOT_NAME_MARGIN >= mDictionaryFacilitator.mainFrequency(stringToCommit)
+                    && helium314.keyboard.latin.autocorrect.ProximityAutocorrect.isFatFingerFix(typedWord, lower)) {
+                stringToCommit = capsMatchingTypedWord(typedWord, lower);
+            } else {
+                stringToCommit = typedWord;
+                autoCorrectionOrNull = null;
+                nameKept = true;
+            }
         }
         // A guess several far keys from an unknown word is not a typo fix ("lolpm" -> "loop").
         // The on-device guess below may still find a near one.
@@ -3019,6 +3071,7 @@ public final class InputLogic {
             startTimeMillis = SystemClock.elapsedRealtime();
             Log.d(TAG, "commitChosenWord() : [" + chosenWord + "]");
         }
+        confirmKeptAfterUndo(settingsValues, chosenWord);
         // essentially reverted https://github.com/lineageos/android_packages_inputmethods_LatinIME/commit/ee6de1466bc98e27bd414c9a7451f2aee3f9e721
         // can't find any drawback (performance, neither when setting nor when reading)
         final CharSequence chosenWordWithSuggestions = getTextWithSuggestionSpan(mLatinIME, chosenWord,

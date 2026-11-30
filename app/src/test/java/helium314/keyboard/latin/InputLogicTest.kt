@@ -779,7 +779,11 @@ class InputLogicTest {
         lastAddedWord = ""
         functionalKeyPress(KeyCode.DELETE)
         assertEquals("hullo", text)
-        // The kept spelling goes to user history.
+        // Nothing is learned until the restored spelling is kept: typing on past it keeps it,
+        // and the kept spelling goes to user history.
+        assertEquals("", lastAddedWord)
+        chainInput(" ")
+        assertEquals("hullo ", text)
         assertEquals("hullo", lastAddedWord)
         // Later, in a fresh field, the same correction is offered and not made.
         setText("")
