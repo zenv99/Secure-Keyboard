@@ -814,4 +814,19 @@ class ProximityAutocorrectTest {
             happy little brown fox jumps over lazy dog while people watch from the garden gate
         """.trimIndent().split(Regex("\\s+")).map { it.lowercase() }.filter { it.length >= 3 }.distinct()
     }
+
+    /** Zen, 1.0.17, Nov 30: "ocet" stayed in the first sentence after the update, while the word list was still read. */
+    @Test fun twoNeighbourSlipsWithoutTheWordList() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("over", 171), w("oct", 99), w("ice", 137), w("let", 138), w("once", 151), w("here", 160),
+            w("the", 250), w("loop", 123), w("thing", 170),
+        ))
+        assertEquals("over", ProximityAutocorrect.neighbourSlips("ocet", words))
+        // A word of its own, slang, a first-letter change or a far key is left alone.
+        assertNull(ProximityAutocorrect.neighbourSlips("over", words))
+        assertNull(ProximityAutocorrect.neighbourSlips("lowkey", words))
+        assertNull(ProximityAutocorrect.neighbourSlips("gede", words))
+        assertNull(ProximityAutocorrect.neighbourSlips("lolpm", words))
+        assertNull(ProximityAutocorrect.neighbourSlips("ozer", ProximityAutocorrect.ListWords(listOf(w("over", 171)))))
+    }
 }
