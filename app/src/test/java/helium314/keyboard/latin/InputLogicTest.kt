@@ -1241,6 +1241,63 @@ class InputLogicTest {
         handleMessages()
     }
 
+    /**
+     * A steady drag on a busy app: each setSelection lands two frames late, and its
+     * onUpdateSelection arrives then. The caret must move one way only and end where the finger stops.
+     */
+    private fun steadyDragOnABusyApp(direction: Int, from: Int = if (direction > 0) 4 else 40): List<Int> {
+        setText("the quick brown fox jumps over the lazy dog")
+        setCursorPosition(from)
+        trackpadOn()
+        ShadowInputMethodService.selectionLags = true
+        val seen = mutableListOf<Int>()
+        fun deliverOne() {
+            val moved = ShadowInputMethodService.applyOneSelection() ?: return
+            latinIME.onUpdateSelection(moved[0], moved[1], moved[2], moved[3], composingStart, composingEnd)
+            handleMessages()
+        }
+        val apply = trackpadListener.javaClass.getDeclaredMethod("applyTrackpadSteps",
+            helium314.keyboard.keyboard.TrackpadSteps::class.java).apply { isAccessible = true }
+        repeat(12) { frame ->
+            apply.invoke(trackpadListener, helium314.keyboard.keyboard.TrackpadSteps(direction * 2, 0, 0f))
+            if (frame % 2 == 1) deliverOne() // the app keeps up with every other frame only
+            seen += connection.expectedSelectionStart
+        }
+        while (ShadowInputMethodService.pendingSelections.isNotEmpty()) { deliverOne(); seen += connection.expectedSelectionStart }
+        ShadowInputMethodService.selectionLags = false
+        trackpadOff()
+        seen += selectionStart
+        return seen
+    }
+
+    @Test fun aSteadyRightDragMovesOnlyRightAndLandsWhereTheFingerStops() {
+        val seen = steadyDragOnABusyApp(+1)
+        assertEquals(seen.sorted(), seen, "snapped back: $seen")
+        assertEquals(4 + 24, seen.last(), "landed at: $seen")
+        assertEquals(4 + 24, connection.expectedSelectionStart)
+    }
+
+    @Test fun aSteadyLeftDragMovesOnlyLeftAndLandsWhereTheFingerStops() {
+        val seen = steadyDragOnABusyApp(-1)
+        assertEquals(seen.sortedDescending(), seen, "snapped back: $seen")
+        assertEquals(40 - 24, seen.last(), "landed at: $seen")
+        assertEquals(40 - 24, connection.expectedSelectionStart)
+    }
+
+    @Test fun aRightDragPastTheEndStopsAtTheEndOnABusyApp() {
+        val seen = steadyDragOnABusyApp(+1, from = 30)
+        assertEquals(seen.sorted(), seen, "snapped back: $seen")
+        assertTrue(seen.all { it <= 43 }, "went past the end: $seen")
+        assertEquals(43, seen.last())
+    }
+
+    @Test fun aLeftDragPastTheStartStopsAtTheStartOnABusyApp() {
+        val seen = steadyDragOnABusyApp(-1, from = 13)
+        assertEquals(seen.sortedDescending(), seen, "snapped back: $seen")
+        assertTrue(seen.all { it >= 0 }, "went past the start: $seen")
+        assertEquals(0, seen.last())
+    }
+
     @Test fun trackpadMovesLeftThenRight() {
         setText("hello world")
         trackpadOn()

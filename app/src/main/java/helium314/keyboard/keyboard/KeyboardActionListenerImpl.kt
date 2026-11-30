@@ -311,6 +311,11 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
      */
     private var trackpadActive = false
     private var trackpadArrows = false
+    // The field around the caret, read once when the drag starts. Every step of the drag is measured
+    // in this text, the same way in both directions. Reading the field again during the drag saw a
+    // busy app's old caret, so a right drag ran past the end of the text and then jumped back.
+    private var trackpadText: String? = null
+    private var trackpadBase = 0 // field offset of trackpadText[0]
     private val trackpadFrame = Choreographer.FrameCallback {
         trackpadFramePosted = false
         holdTrackpadHighlight()
@@ -340,6 +345,16 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         val before = connection.getTextBeforeCursor(1, 0)
         val selectionLost = connection.expectedSelectionStart < 0 || connection.expectedSelectionEnd < 0
         trackpadArrows = web || before == null || selectionLost
+        trackpadText = null
+        val caret = connection.expectedSelectionStart
+        if (!trackpadArrows && caret == connection.expectedSelectionEnd) {
+            val textBefore = connection.getTextBeforeCursor(TRACKPAD_WINDOW, 0)?.toString()
+            val textAfter = connection.getTextAfterCursor(TRACKPAD_WINDOW, 0)?.toString()
+            if (textBefore != null && textAfter != null && caret >= textBefore.length) {
+                trackpadText = textBefore + textAfter
+                trackpadBase = caret - textBefore.length
+            }
+        }
         trackpadActive = true
         inputLogic.setTrackpadDragging(true)
         trackpadMotion.reset()
@@ -365,6 +380,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             if (end >= 0) connection.setSelection(end, end)
         }
         trackpadArrows = false
+        trackpadText = null
         trackpadActive = false
         inputLogic.setTrackpadDragging(false)
         inputLogic.restartSuggestionsOnWordTouchedByCursor(settings.current)
@@ -399,8 +415,17 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         if (trackpadArrows) return false
         val start = connection.expectedSelectionStart
         if (start < 0) return false
-        val before = connection.getTextBeforeCursor(4000, 0)?.toString() ?: return false
-        val after = connection.getTextAfterCursor(4000, 0)?.toString() ?: return false
+        val snapshot = trackpadText
+        val index = start - trackpadBase
+        val before: String
+        val after: String
+        if (snapshot != null && index in 0..snapshot.length) {
+            before = snapshot.substring(0, index)
+            after = snapshot.substring(index)
+        } else {
+            before = connection.getTextBeforeCursor(4000, 0)?.toString() ?: return false
+            after = connection.getTextAfterCursor(4000, 0)?.toString() ?: return false
+        }
         if (!before.contains('\n') && !after.contains('\n')) return false
         val doc = TrackpadDocument(before, after)
         doc.move(0, lines)
@@ -429,6 +454,15 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             return connection.moveCursorTo(collapse)
         }
         val iterator = CompatBreakIterator.graphemeInstance
+        val snapshot = trackpadText
+        val index = start - trackpadBase
+        if (snapshot != null && index in 0..snapshot.length) {
+            val target = if (delta < 0) index + stepsToCharCount(snapshot.substring(0, index), delta, iterator)
+                else index + stepsToCharCount(snapshot.substring(index), delta, iterator)
+            val clamped = target.coerceIn(0, snapshot.length)
+            if (clamped == index) return true
+            return connection.moveCursorTo(trackpadBase + clamped)
+        }
         if (delta < 0) {
             val before = connection.getTextBeforeCursor(abs(delta) * 4 + 8, 0)?.toString() ?: return false
             if (before.isEmpty()) return true
@@ -691,6 +725,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     companion object {
+        /** Characters read on each side of the caret when a trackpad drag starts. */
+        private const val TRACKPAD_WINDOW = 4000
         private enum class MetaPressState {
             UNSET, // default state, not active
             SET, // enabled without onPressKey (e.g. in popup)

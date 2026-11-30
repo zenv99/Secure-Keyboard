@@ -143,6 +143,18 @@ class ShadowInputMethodService {
         /** SearchView / Compose sometimes refuse cursor reads and never call onUpdateSelection. */
         var cursorReadsReturnNull = false
         var extractedTextIncludesContents = false
+        /** A busy app: setSelection is applied later, by [applyOneSelection]. Reads see the old caret meanwhile. */
+        var selectionLags = false
+        val pendingSelections = kotlin.collections.ArrayDeque<Pair<Int, Int>>()
+
+        /** Applies the oldest queued setSelection. @return old and new caret, or null if none was queued. */
+        fun applyOneSelection(): IntArray? {
+            val (start, end) = pendingSelections.removeFirstOrNull() ?: return null
+            val old = intArrayOf(selectionStart, selectionEnd, start, end)
+            selectionStart = start
+            selectionEnd = end
+            return old
+        }
 
         // convenience for access
         val textBeforeCursor get() = text.substring(0, selectionStart)
@@ -170,6 +182,8 @@ class ShadowInputMethodService {
             enterPresses = 0
             cursorReadsReturnNull = false
             extractedTextIncludesContents = false
+            selectionLags = false
+            pendingSelections.clear()
         }
     }
 
@@ -263,6 +277,10 @@ class ShadowInputMethodService {
             return false
         }
         override fun setSelection(p0: Int, p1: Int): Boolean {
+            if (selectionLags) {
+                pendingSelections.addLast(p0 to p1)
+                return true
+            }
             selectionStart = p0
             selectionEnd = p1
             // todo: call InputMethodService.onUpdateSelection(int, int, int, int, int, int), but only after batch edit is done!
