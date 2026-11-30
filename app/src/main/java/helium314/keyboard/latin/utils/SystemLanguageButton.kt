@@ -19,6 +19,9 @@ object SystemLanguageButton {
     private const val PLACEHOLDER_SUBTYPE_ID = 0x7000000f
     @Volatile private var lastSent: List<Int>? = null
 
+    /** Whether Android was told about this language, so it can be made Android's current one. */
+    fun isRegistered(subtype: InputMethodSubtype): Boolean = lastSent?.contains(subtype.hashCode()) == true
+
     fun sync(context: Context, imm: InputMethodManager) {
         // setExplicitlyEnabledInputMethodSubtypes is API 34. Older Android keeps its current behaviour.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return

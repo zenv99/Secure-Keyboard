@@ -75,6 +75,7 @@ import helium314.keyboard.latin.utils.StatsUtils;
 import helium314.keyboard.latin.utils.StatsUtilsManager;
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils;
 import helium314.keyboard.latin.utils.SubtypeSettings;
+import helium314.keyboard.latin.utils.SystemLanguageButton;
 import helium314.keyboard.latin.utils.SubtypeState;
 import helium314.keyboard.latin.utils.ToolbarMode;
 import helium314.keyboard.settings.SettingsActivity2;
@@ -790,7 +791,8 @@ public class LatinIME extends InputMethodService implements
      * ours, so its switch button marks the right language and a restart does not switch back.
      */
     private void tellSystemTheCurrentLanguage(final InputMethodSubtype subtype) {
-        if (subtype == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return;
+        if (subtype == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                || !SystemLanguageButton.INSTANCE.isRegistered(subtype)) return;
         try {
             final android.view.inputmethod.InputMethodInfo imi = mRichImm.getInputMethodInfoOfThisIme();
             if (imi != null) switchInputMethod(imi.getId(), subtype);
