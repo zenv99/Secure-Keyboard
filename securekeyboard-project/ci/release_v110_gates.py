@@ -1497,9 +1497,15 @@ def zen_typos_sentences_slang(failures: list[str]) -> None:
     for typed, expected in typos.items():
         launch("plain", "")
         focus_field()
+        sh("logcat -c")
         type_word(typed, cancel_cap=True)
         got = exact(read_text())
         print(f"TYPO {typed} -> {got!r}")
+        if folded(got) != folded(expected):
+            # Why: the commit line names the typed word, the commit and the suggestions.
+            for line in sh("logcat -d -s SecureKeyboard.Autocorrect:I").splitlines():
+                if "typed=" in line:
+                    print(f"TYPO_WHY {typed}: {line.strip()[:300]}")
         if typed in ("tge", "kke", "thoijg", "fomoeow", "remmebr", "trwfidic", "tyies", "tinuggf", "veeore", "kke", "fycjed", "om", "uo", "oiix", "iamgoing"):
             native = sh("logcat -d -s DictionaryFacilitatorImpl:I")
             rows = [line for line in native.splitlines() if "FALLBACK " in line or "NATIVE " in line]
@@ -1941,9 +1947,15 @@ def main() -> int:
     for typed, expected in typos.items():
         launch("plain", "")
         focus_field()
+        sh("logcat -c")
         type_word(typed, cancel_cap=True)
         got = exact(read_text())
         print(f"TYPO {typed} -> {got!r}")
+        if folded(got) != folded(expected):
+            # Why: the commit line names the typed word, the commit and the suggestions.
+            for line in sh("logcat -d -s SecureKeyboard.Autocorrect:I").splitlines():
+                if "typed=" in line:
+                    print(f"TYPO_WHY {typed}: {line.strip()[:300]}")
         record_match(failures, typed, got, expected)
     if calibrated:
         launch("plain", "")
