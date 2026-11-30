@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.smoke
 
+import android.content.ComponentName
+import android.content.Intent
 import android.os.SystemClock
 import android.view.MotionEvent
-import android.webkit.ValueCallback
-import android.webkit.WebView
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.LatinIME
@@ -14,22 +15,30 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Real finger drags on the space bar, injected as touch events, in a Messages-style compose box
- * and in a WebView textarea. Each stroke starts at the left of the space bar and runs to the
+ * and in a web textarea in its own process, as in a browser. Each stroke starts at the left of the space bar and runs to the
  * right edge of the screen (or back), and the caret is logged after every move.
  */
 class SpaceDragTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device: UiDevice = UiDevice.getInstance(instrumentation)
 
+    private var webOpen = false
+
     @After fun close() {
         device.pressBack()
         KeyboardTestActivity.instance?.finish()
+        if (webOpen) {
+            val context = instrumentation.targetContext
+            context.startActivity(Intent().apply {
+                component = ComponentName(context.packageName, WebFieldActivity::class.java.name)
+                putExtra(WebFieldActivity.EXTRA_FINISH, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            })
+            Thread.sleep(500)
+        }
     }
 
     @Test fun messageBoxDragsRightFromStartToEndAndBack() {
@@ -69,20 +78,10 @@ class SpaceDragTest {
     }
 
     @Test fun webTextareaDragsRightFromStartToEndAndBack() {
-        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WEB_PAGE, waitForKey = false)
-        val activity = KeyboardTestActivity.instance!!
-        val web = activity.web ?: throw AssertionError("webview missing")
-        val loaded = System.currentTimeMillis() + 15000
-        while (!activity.webLoaded && System.currentTimeMillis() < loaded) Thread.sleep(100)
-        js(web, "var b=document.getElementById('box'); b.value=${jsString(LONG)}; b.focus(); b.setSelectionRange(0,0); 1")
-        instrumentation.runOnMainSync { web.requestFocus() }
-        Thread.sleep(1500)
-        js(web, "var b=document.getElementById('box'); b.focus(); b.setSelectionRange(0,0); 1")
-        Thread.sleep(800)
-        val caret = { js(web, "document.getElementById('box').selectionStart")?.trim('"')?.toIntOrNull() ?: -1 }
-        val right = strokes("WEB_RIGHT", +1, LONG.length, caret)
+        openWeb(LONG, 0)
+        val right = strokes("WEB_RIGHT", +1, LONG.length) { webState()?.caret ?: -1 }
         assertEquals("web right drag stopped at ${right.last()} of ${LONG.length}: $right", LONG.length, right.last())
-        val left = strokes("WEB_LEFT", -1, 0, caret)
+        val left = strokes("WEB_LEFT", -1, 0) { webState()?.caret ?: -1 }
         assertEquals("web left drag stopped at ${left.last()}: $left", 0, left.last())
     }
 
@@ -114,25 +113,66 @@ class SpaceDragTest {
     }
 
     @Test fun webTextareaKeepsTheKeyboardPastBothEnds() {
-        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WEB_PAGE, waitForKey = false)
-        val activity = KeyboardTestActivity.instance!!
-        val web = activity.web ?: throw AssertionError("webview missing")
-        val loaded = System.currentTimeMillis() + 15000
-        while (!activity.webLoaded && System.currentTimeMillis() < loaded) Thread.sleep(100)
-        instrumentation.runOnMainSync { web.requestFocus() }
-        js(web, "var b=document.getElementById('box'); b.value='short line'; b.focus(); b.setSelectionRange(5,5); 1")
-        Thread.sleep(1500)
+        openWeb("short line", 5)
         val ime = LatinIME.instanceForTest!!
         val (spaceLeft, spaceRight, y) = spaceBar()
         val width = device.displayWidth
         repeat(3) { sweep(spaceLeft + 20, y, width - 4 - spaceLeft - 20, -30) }
+        assertWebShown("WEB_EDGES right", ime, 10)
         repeat(3) { sweep(spaceRight - 20, y, 4 - spaceRight + 20, 30) }
+        assertWebShown("WEB_EDGES left", ime, 0)
         sweep(spaceLeft + (spaceRight - spaceLeft) / 2, y, 0, 200)
+        assertWebShown("WEB_EDGES down", ime, null)
+        sweep(spaceLeft + (spaceRight - spaceLeft) / 2, y, 0, -360)
+        assertWebShown("WEB_EDGES up", ime, null)
+    }
+
+    private data class WebState(val caret: Int, val active: String, val length: Int, val focused: Boolean)
+
+    /** The web page runs in its own process, like a browser; its state line is read through the screen. */
+    private fun webState(): WebState? {
+        val line = device.findObject(By.textStartsWith("web caret="))?.text ?: return null
+        val parts = line.removePrefix("web ").split(' ').associate { it.substringBefore('=') to it.substringAfter('=') }
+        return WebState(parts["caret"]?.toIntOrNull() ?: -1, parts["active"] ?: "", parts["length"]?.toIntOrNull() ?: -1,
+            parts["focused"] == "true")
+    }
+
+    private fun openWeb(text: String, caret: Int) {
+        val context = instrumentation.targetContext
+        KeyboardTestActivity.instance?.finish()
+        device.executeShellCommand("ime enable ${context.packageName}/helium314.keyboard.latin.LatinIME")
+        device.executeShellCommand("ime set ${context.packageName}/helium314.keyboard.latin.LatinIME")
+        context.startActivity(Intent().apply {
+            component = ComponentName(context.packageName, WebFieldActivity::class.java.name)
+            putExtra(WebFieldActivity.EXTRA_TEXT, text)
+            putExtra(WebFieldActivity.EXTRA_CARET, caret)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        })
+        webOpen = true
+        val end = System.currentTimeMillis() + 45_000
+        while (System.currentTimeMillis() < end) {
+            val s = webState()
+            if (s != null && s.active == "box" && s.length == text.length && s.caret == caret &&
+                device.findObject(By.res(context.packageName, "sk_voice_key")) != null) {
+                Thread.sleep(500)
+                println("WEB_OPEN $s")
+                return
+            }
+            if (s != null && s.active != "box") device.findObject(By.desc("smoke-web"))?.click()
+            Thread.sleep(300)
+        }
+        throw AssertionError("web page or keyboard did not open: ${webState()}")
+    }
+
+    private fun assertWebShown(what: String, ime: LatinIME, caret: Int?) {
+        Thread.sleep(300)
         var shown = false
-        instrumentation.runOnMainSync { shown = ime.isInputViewShown && web.hasFocus() }
-        val active = js(web, "document.activeElement && document.activeElement.id")
-        println("WEB_EDGES shown=$shown active=$active caret=${js(web, "document.getElementById('box').selectionStart")}")
-        assertTrue("keyboard closed or focus left the textarea (active=$active)", shown && active?.contains("box") == true)
+        instrumentation.runOnMainSync { shown = ime.isInputViewShown }
+        val s = webState()
+        println("$what shown=$shown state=$s hides=${LatinIME.hideRequestsForTest}/${LatinIME.hideWindowsForTest}")
+        assertTrue("$what: keyboard closed or focus left the textarea (shown=$shown state=$s)",
+            shown && s != null && s.active == "box" && s.focused)
+        if (caret != null) assertEquals("$what: caret", caret, s!!.caret)
     }
 
     /** One stroke from (x, y) by (dx, dy) in small steps. */
@@ -231,21 +271,6 @@ class SpaceDragTest {
         instrumentation.runOnMainSync { value = KeyboardTestActivity.instance!!.field.text.toString() }
         return value
     }
-
-    private fun js(web: WebView, script: String): String? {
-        val latch = CountDownLatch(1)
-        val result = AtomicReference<String>()
-        instrumentation.runOnMainSync {
-            web.evaluateJavascript(script, ValueCallback { value ->
-                result.set(value)
-                latch.countDown()
-            })
-        }
-        latch.await(3, TimeUnit.SECONDS)
-        return result.get()
-    }
-
-    private fun jsString(s: String) = "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
     companion object {
         private const val STEP_PX = 12

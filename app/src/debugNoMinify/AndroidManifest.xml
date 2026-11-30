@@ -4,5 +4,9 @@
         <activity android:name="helium314.keyboard.smoke.KeyboardTestActivity"
             android:exported="true"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+        <activity android:name="helium314.keyboard.smoke.WebFieldActivity"
+            android:exported="true"
+            android:process=":web"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
     </application>
 </manifest>
