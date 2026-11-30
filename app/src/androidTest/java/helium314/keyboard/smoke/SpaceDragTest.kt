@@ -86,6 +86,80 @@ class SpaceDragTest {
         assertEquals("web left drag stopped at ${left.last()}: $left", 0, left.last())
     }
 
+    @Test fun xComposerKeepsTheKeyboardThroughLongDragsAndVerticalDrift() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_X)
+        val ime = LatinIME.instanceForTest!!
+        val text = "Long drags past both ends must never close the keyboard"
+        instrumentation.runOnMainSync {
+            val field = KeyboardTestActivity.instance!!.field
+            field.setText(text)
+            field.setSelection(text.length / 2)
+        }
+        Thread.sleep(400)
+        val (spaceLeft, spaceRight, y) = spaceBar()
+        val width = device.displayWidth
+        // Up and down past the only line, then far right and far left past both ends, twice.
+        for (round in 1..2) {
+            sweep(spaceLeft + (spaceRight - spaceLeft) / 2, y, 0, -360)
+            assertShown("X up round $round", ime)
+            sweep(spaceLeft + (spaceRight - spaceLeft) / 2, y, 0, 200)
+            assertShown("X down round $round", ime)
+            repeat(3) { sweep(spaceLeft + 20, y, width - 4 - spaceLeft - 20, -30) }
+            assertShown("X right round $round", ime)
+            assertEquals(text.length, fieldCaret())
+            repeat(3) { sweep(spaceRight - 20, y, 4 - spaceRight + 20, 30) }
+            assertShown("X left round $round", ime)
+            assertEquals(0, fieldCaret())
+        }
+    }
+
+    @Test fun webTextareaKeepsTheKeyboardPastBothEnds() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WEB_PAGE, waitForKey = false)
+        val activity = KeyboardTestActivity.instance!!
+        val web = activity.web ?: throw AssertionError("webview missing")
+        val loaded = System.currentTimeMillis() + 15000
+        while (!activity.webLoaded && System.currentTimeMillis() < loaded) Thread.sleep(100)
+        instrumentation.runOnMainSync { web.requestFocus() }
+        js(web, "var b=document.getElementById('box'); b.value='short line'; b.focus(); b.setSelectionRange(5,5); 1")
+        Thread.sleep(1500)
+        val ime = LatinIME.instanceForTest!!
+        val (spaceLeft, spaceRight, y) = spaceBar()
+        val width = device.displayWidth
+        repeat(3) { sweep(spaceLeft + 20, y, width - 4 - spaceLeft - 20, -30) }
+        repeat(3) { sweep(spaceRight - 20, y, 4 - spaceRight + 20, 30) }
+        sweep(spaceLeft + (spaceRight - spaceLeft) / 2, y, 0, 200)
+        var shown = false
+        instrumentation.runOnMainSync { shown = ime.isInputViewShown && web.hasFocus() }
+        val active = js(web, "document.activeElement && document.activeElement.id")
+        println("WEB_EDGES shown=$shown active=$active caret=${js(web, "document.getElementById('box').selectionStart")}")
+        assertTrue("keyboard closed or focus left the textarea (active=$active)", shown && active?.contains("box") == true)
+    }
+
+    /** One stroke from (x, y) by (dx, dy) in small steps. */
+    private fun sweep(x0: Int, y0: Int, dx: Int, dy: Int) {
+        val steps = maxOf(1, maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) / STEP_PX)
+        val downAt = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, downAt, x0, y0)
+        Thread.sleep(16)
+        for (i in 1..steps) {
+            touch(MotionEvent.ACTION_MOVE, downAt, x0 + dx * i / steps, y0 + dy * i / steps)
+            Thread.sleep(16)
+        }
+        touch(MotionEvent.ACTION_UP, downAt, x0 + dx, y0 + dy)
+        Thread.sleep(400)
+    }
+
+    private fun assertShown(what: String, ime: LatinIME) {
+        var shown = false
+        var focused = false
+        instrumentation.runOnMainSync {
+            shown = ime.isInputViewShown
+            focused = KeyboardTestActivity.instance?.field?.hasFocus() == true
+        }
+        println("X_DRAG $what shown=$shown focused=$focused caret=${fieldCaret()} hides=${LatinIME.hideRequestsForTest}/${LatinIME.hideWindowsForTest}")
+        assertTrue("$what: keyboard closed (shown=$shown focused=$focused)", shown && focused)
+    }
+
     /** Up to [MAX_STROKES] strokes in [direction]; returns the caret after every move. */
     private fun strokes(tag: String, direction: Int, goal: Int, caret: () -> Int): List<Int> {
         val trace = java.util.Collections.synchronizedList(mutableListOf<String>())

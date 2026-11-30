@@ -416,9 +416,13 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         // is the move every editor already clamps at the top and bottom.
         if (steps.lines != 0) {
             if (!moveLinesByText(steps.lines)) {
-                val vertical = if (steps.lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
-                repeat(abs(steps.lines)) { tapKey(vertical) }
-                useTrackpadArrows()
+                // No text that way means no line that way. An arrow there leaves the field: Compose
+                // apps (X, Messages) move focus to the next view and the keyboard closes.
+                if (arrowRoom(steps.lines > 0, 1) > 0) {
+                    val vertical = if (steps.lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+                    repeat(abs(steps.lines)) { tapKey(vertical) }
+                    useTrackpadArrows()
+                }
             }
         }
         if (steps.graphemes != 0) moveGraphemes(steps.graphemes)
@@ -452,7 +456,8 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         if (trackpadArrows || !moveGraphemesBySelection(delta)) {
             useTrackpadArrows()
             val horizontal = if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-            repeat(abs(delta)) { tapKey(horizontal) }
+            // Never an arrow past the end of the text: the app would move focus out of the field.
+            repeat(arrowRoom(delta > 0, abs(delta))) { tapKey(horizontal) }
         }
     }
 
@@ -533,10 +538,30 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         inputLogic.setTrackpadOwnsCaret(false)
     }
 
+    /**
+     * How many of [wanted] arrow presses still land inside the text, read from the editor.
+     * An app that returns no text at all gets every press, as before.
+     */
+    private fun arrowRoom(forward: Boolean, wanted: Int): Int {
+        val window = wanted * 4 + 8
+        val text = (if (forward) connection.getTextAfterCursor(window, 0)
+            else connection.readEditorTextBeforeCursor(window))?.toString() ?: return wanted
+        if (text.isEmpty()) return 0
+        return minOf(wanted, countGraphemes(text, CompatBreakIterator.graphemeInstance))
+    }
+
+    /**
+     * Arrow keys typed by the keyboard, marked as soft-keyboard keys that keep touch mode, like
+     * every other key the keyboard sends. Without these flags an app treats them as a hardware
+     * d-pad: it leaves touch mode and, at the edge of the text, moves focus away and hides us.
+     */
     private fun tapKey(keyCode: Int) {
         val now = android.os.SystemClock.uptimeMillis()
-        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            connection.sendKeyEvent(KeyEvent(now, now, action, keyCode, 0, 0,
+                android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags))
+        }
     }
 
     override fun onTouchpadMove(stepsX: Int, stepsY: Int): Boolean {
