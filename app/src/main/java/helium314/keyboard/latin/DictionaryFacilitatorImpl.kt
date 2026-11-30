@@ -597,7 +597,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                     }
                 }
             }
-        } else if (nativeSuggestionCount > 0 && !composedData.mIsBatchMode && typedForFuzzy.length >= 4
+        } else if (TypingAddons.on(TypingAddons.slipRules)
+            && nativeSuggestionCount > 0 && !composedData.mIsBatchMode && typedForFuzzy.length >= 4
             && (TypingAddons.on(TypingAddons.proximityFallback) || TypingAddons.proximityFallbackUnchanged)
             && !isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())
             && !mustKeepTypedWord(typedForFuzzy)
@@ -620,7 +621,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
 
         // Which letters can still continue the typed word, for the space bar's moving edge.
-        if (!composedData.mIsBatchMode && typedForFuzzy.length in 1..16) {
+        if (TypingAddons.on(TypingAddons.spaceEdge) && !composedData.mIsBatchMode && typedForFuzzy.length in 1..16) {
             val main = dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN)
             val next = if (main == null) null else try {
                 helium314.keyboard.latin.glide.GlideTyping.nextLetters(
@@ -847,7 +848,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     override fun spaceForLetterCorrection(previous: String, fragment: String): String? {
-        if (!TypingAddons.on(TypingAddons.spaceSlip)) return null
+        if (!TypingAddons.on(TypingAddons.spaceSlip) || !TypingAddons.on(TypingAddons.spaceForLetter)) return null
         val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
         val keyboard = try {
             helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
