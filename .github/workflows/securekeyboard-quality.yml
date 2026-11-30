@@ -764,9 +764,14 @@ jobs:
 
   dictate-arm64:
     if: github.event_name == 'workflow_dispatch'
-    # Hold Send with the shipped arm64-only APK. Hosted arm64 runners have no KVM and no Linux
-    # arm64 emulator package, so the job runs the x86_64 Android 34 image, whose arm64 translation
-    # runs the arm64 speech library. The script fails unless the keyboard runs as arm64-v8a.
+    # Two parts, both required:
+    # 1. The shipped arm64 APK's speech library is checked statically: AArch64, with the
+    #    dot-product kernels phones run. The emulator's arm64 translator cannot execute those
+    #    (SIGILL), so the shipped library is not run here.
+    # 2. A CI-only arm64 APK, built the same way but with a plain armv8-a speech library
+    #    (SK_ARM64_BASELINE=1, never shipped), holds Send on the x86_64 Android 34 image under
+    #    arm64 translation. Hosted arm64 runners have no KVM. The script fails unless the
+    #    keyboard runs as arm64-v8a.
     needs: [android-build-and-privacy]
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -788,7 +793,16 @@ jobs:
           sdk_status=${PIPESTATUS[1]}
           set -e
           if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
-          "${SDKMANAGER}" --install 'platforms;android-34' 'build-tools;37.0.0'
+          "${SDKMANAGER}" --install 'platforms;android-34' 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
+      - name: Cache on-device voice model
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/asr
+          key: asr-model-${{ hashFiles('securekeyboard-project/asr/MODEL_SHA256', 'securekeyboard-project/ci/fetch_model.sh') }}
+      - name: Fetch and verify on-device voice model
+        env:
+          ALLOW_UNPINNED: '0'
+        run: bash securekeyboard-project/ci/fetch_model.sh
       - name: Download the signed release APK
         uses: actions/download-artifact@v4
         with:
@@ -799,7 +813,28 @@ jobs:
           set -euo pipefail
           apk="$(find release-apks -name '*.apk' | head -1)"
           test -n "$apk"
-          cp "$apk" release-apks/sk-dictate.apk
+          cp "$apk" release-apks/sk-shipped.apk
+      - name: Check the shipped arm64 speech library (static)
+        run: python3 securekeyboard-project/ci/arm64_lib_check.py release-apks/sk-shipped.apk shipped
+      - name: Build the CI-only arm64 test APK with a plain armv8-a speech library
+        env:
+          SK_KEYSTORE_B64: ${{ secrets.SK_KEYSTORE_B64 }}
+          SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          PW="$(printf '%s' "${SK_KEYSTORE_PASSWORD:-}" | tr -d '[:space:]')"
+          printf '%s' "$SK_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/sk.jks"
+          keytool -list -keystore "$RUNNER_TEMP/sk.jks" -storepass "$PW" -alias securekeyboard >/dev/null
+          export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
+          export SK_KEYSTORE_PASSWORD="$PW"
+          export SK_VERSION_CODE=$((4300 + GITHUB_RUN_NUMBER))
+          if [ "$SK_VERSION_CODE" -le 4715 ]; then export SK_VERSION_CODE=4716; fi
+          export SK_VERSION_NAME="arm64-baseline-test"
+          export SK_ARM64_BASELINE=1
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          cp app/build/outputs/apk/release/*.apk release-apks/sk-dictate.apk
+          python3 securekeyboard-project/ci/arm64_lib_check.py release-apks/sk-dictate.apk baseline
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -816,7 +851,7 @@ jobs:
           key: avd-34-google-apis-x86_64-image-v2
       - name: Install the emulator system image
         run: bash securekeyboard-project/ci/install_emulator_image.sh
-      - name: Hold to dictate with the arm64 APK
+      - name: Hold to dictate with the CI-only arm64 test APK (plain armv8-a library, under translation)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

@@ -14,8 +14,13 @@ endif()
 set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 
 # arm64 phones get the Cortex-A75 kernels. x86_64 (the emulator test APK) must not.
+option(SK_ARM64_BASELINE "CI test APK only: plain armv8-a for the emulator's arm64 translator" OFF)
 if(ANDROID_ABI STREQUAL "arm64-v8a")
-    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+    if(SK_ARM64_BASELINE)
+        set(GGML_CPU_ARM_ARCH "armv8-a" CACHE STRING "" FORCE)
+    else()
+        set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+    endif()
 endif()
 
 # Hardening for the JNI library and the bundled whisper.cpp objects.
