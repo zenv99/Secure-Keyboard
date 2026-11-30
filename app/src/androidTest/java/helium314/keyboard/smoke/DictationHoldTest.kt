@@ -116,7 +116,11 @@ class DictationHoldTest {
     private fun waitForVoiceKey(description: String) = device.wait(
         Until.findObject(By.res(instrumentation.targetContext.packageName, "sk_voice_key").desc(description)),
         20000,
-    ) ?: fail("voice key '$description' not shown")
+    ) ?: fail(
+        "voice key '$description' not shown; it shows '" +
+            device.findObject(By.res(instrumentation.targetContext.packageName, "sk_voice_key"))?.contentDescription +
+            "'; log: " + device.executeShellCommand("logcat -d -s SecureKeyboard.Send:I SecureKeyboard.Dictate:I").lines().takeLast(30).joinToString(" | ")
+    )
 
     private fun actions(): List<Int> {
         val copy = mutableListOf<Int>()
