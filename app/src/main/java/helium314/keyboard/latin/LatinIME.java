@@ -754,10 +754,11 @@ public class LatinIME extends InputMethodService implements
             return;
         }
         InputMethodSubtype oldSubtype = mRichImm.getCurrentSubtype().getRawSubtype();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !isInputViewShown()
-                && !subtype.equals(oldSubtype)) {
-            // Android 14+ re-sends its stored language when it binds the keyboard. Only a pick made
-            // while the keyboard shows (its switch button) changes ours; otherwise Android follows us.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !mSwitchingFromKeyboard && !subtype.equals(oldSubtype)
+                && (!isInputViewShown() || !SystemLanguageButton.INSTANCE.isRegistered(subtype))) {
+            // Android 14+ re-sends its stored language when it binds the keyboard, and can pick a
+            // default of its own. Only a pick of one of our languages made while the keyboard shows
+            // (its switch button) changes ours; otherwise Android follows us.
             tellSystemTheCurrentLanguage(oldSubtype);
             return;
         }
@@ -781,8 +782,16 @@ public class LatinIME extends InputMethodService implements
     }
 
     /** alias to onCurrentInputMethodSubtypeChanged with a better name, as it's also used for internal switching */
+    /** True while the keyboard itself switches language, so the Android-side checks do not apply. */
+    private boolean mSwitchingFromKeyboard;
+
     public void switchToSubtype(InputMethodSubtype subtype) {
-        onCurrentInputMethodSubtypeChanged(subtype);
+        mSwitchingFromKeyboard = true;
+        try {
+            onCurrentInputMethodSubtypeChanged(subtype);
+        } finally {
+            mSwitchingFromKeyboard = false;
+        }
         tellSystemTheCurrentLanguage(subtype);
     }
 

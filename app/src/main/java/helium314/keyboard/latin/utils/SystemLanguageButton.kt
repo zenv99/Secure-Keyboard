@@ -33,10 +33,9 @@ object SystemLanguageButton {
             if (enabled.isEmpty()) return
             val ids = enabled.map { it.hashCode() }
             if (ids == lastSent) return
-            val declared = (0 until imi.subtypeCount).map { imi.getSubtypeAt(it).hashCode() }.toSet()
-            val missing = enabled.filter { it.hashCode() !in declared }
+            // This call replaces Android's whole list for the keyboard, so it always gets every language.
             @Suppress("DEPRECATION")
-            if (missing.isNotEmpty()) imm.setAdditionalInputMethodSubtypes(imi.id, missing.toTypedArray<InputMethodSubtype>())
+            imm.setAdditionalInputMethodSubtypes(imi.id, enabled.toTypedArray<InputMethodSubtype>())
             imm.setExplicitlyEnabledInputMethodSubtypes(imi.id, ids.toIntArray())
             lastSent = ids
         } catch (e: Exception) {
