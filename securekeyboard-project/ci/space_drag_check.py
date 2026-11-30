@@ -31,6 +31,9 @@ def rects() -> dict[int, tuple[int, int, int, int]]:
     found: dict[int, tuple[int, int, int, int]] = {}
     for m in re.finditer(r"key code=(-?\d+) x=(-?\d+) y=(-?\d+) w=(\d+) h=(\d+)", report):
         code, x, y, w, h = (int(m.group(i)) for i in range(1, 6))
+        # A fresh field starts shifted, so letters are reported as capitals.
+        if 65 <= code <= 90:
+            code += 32
         found.setdefault(code, (x, y, w, h))
     return found
 
@@ -59,7 +62,7 @@ def hit_grid(failures: list[str]) -> None:
     sx, sy, sw, sh_ = space
     letters = {code: r for code, r in keys.items() if 97 <= code <= 122 and r[1] < sy}
     if not letters:
-        failures.append("no letter keys above the space bar in the layout report")
+        failures.append(f"no letter keys above the space bar in the layout report: codes={sorted(keys)}")
         return
     # The letter row nearest the space bar (z x c v b n m on QWERTY).
     lowest = max(r[1] for r in letters.values())
