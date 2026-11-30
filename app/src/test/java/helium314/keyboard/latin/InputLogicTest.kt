@@ -1302,6 +1302,52 @@ class InputLogicTest {
         assertEquals(0, seen.last())
     }
 
+    /**
+     * The app reports an old caret after each step (a late, out-of-order update). The drag sets the
+     * caret from where it started plus the total travel, the same way in both directions.
+     */
+    private fun dragWithStaleReports(direction: Int, from: Int): List<Int> {
+        setText("the quick brown fox jumps over the lazy dog")
+        setCursorPosition(from)
+        trackpadOn()
+        val seen = mutableListOf<Int>()
+        val apply = trackpadListener.javaClass.getDeclaredMethod("applyTrackpadSteps",
+            helium314.keyboard.keyboard.TrackpadSteps::class.java).apply { isAccessible = true }
+        var previous = from
+        repeat(8) {
+            apply.invoke(trackpadListener, helium314.keyboard.keyboard.TrackpadSteps(direction * 3, 0, 0f))
+            // the editor answers with the caret from the step before
+            latinIME.onUpdateSelection(selectionStart, selectionEnd, previous, previous, composingStart, composingEnd)
+            handleMessages()
+            previous = selectionStart
+            seen += selectionStart
+        }
+        trackpadOff()
+        seen += selectionStart
+        return seen
+    }
+
+    @Test fun staleCaretReportsDoNotPullARightDragBack() {
+        val seen = dragWithStaleReports(+1, 4)
+        assertEquals((1..8).map { 4 + 3 * it } + (4 + 24), seen)
+    }
+
+    @Test fun staleCaretReportsDoNotPullALeftDragBack() {
+        val seen = dragWithStaleReports(-1, 40)
+        assertEquals((1..8).map { 40 - 3 * it } + (40 - 24), seen)
+    }
+
+    @Test fun aDragThatHitsTheEndComesBackAtOnce() {
+        setText("one two three")
+        setCursorPosition(10)
+        trackpadOn()
+        trackpadStep(20)
+        assertEquals(13, selectionStart)
+        trackpadStep(-2)
+        assertEquals(11, selectionStart, "travel past the end is not stored up")
+        trackpadOff()
+    }
+
     @Test fun trackpadMovesLeftThenRight() {
         setText("hello world")
         trackpadOn()

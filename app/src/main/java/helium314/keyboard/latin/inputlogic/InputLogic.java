@@ -435,7 +435,10 @@ public final class InputLogic {
         // The space-bar trackpad is moving the caret. Any move during the drag is ours, in either
         // direction: follow it, but don't reset input or reopen a word until the finger lifts.
         if (mTrackpadDragging) {
-            mConnection.noteTrackpadCaret(newSelStart, newSelEnd);
+            // With a text snapshot the drag sets every caret itself; a late update from the app
+            // would pull the cached caret back and make the next step jump. Arrow-key drags have
+            // no other source for the caret, so they follow the app.
+            if (!mTrackpadOwnsCaret) mConnection.noteTrackpadCaret(newSelStart, newSelEnd);
             return false;
         }
 
@@ -515,6 +518,12 @@ public final class InputLogic {
     }
 
     private boolean mTrackpadDragging;
+    private boolean mTrackpadOwnsCaret;
+
+    /** True while a trackpad drag sets the caret from its own text snapshot. */
+    public void setTrackpadOwnsCaret(final boolean owns) {
+        mTrackpadOwnsCaret = owns;
+    }
 
     /** True from the moment the space bar becomes a trackpad until the finger lifts. */
     public void setTrackpadDragging(final boolean dragging) {

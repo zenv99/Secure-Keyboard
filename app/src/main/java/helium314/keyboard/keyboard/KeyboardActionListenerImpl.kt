@@ -316,6 +316,13 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     // busy app's old caret, so a right drag ran past the end of the text and then jumped back.
     private var trackpadText: String? = null
     private var trackpadBase = 0 // field offset of trackpadText[0]
+    // Absolute drag: the caret is always the drag-start index plus the total grapheme steps,
+    // clamped to the snapshot. Selection updates from the app never feed back into it.
+    private var trackpadOrigin = 0 // index in trackpadText where the drag (or last line move) started
+    private var trackpadSteps = 0 // total horizontal grapheme steps since trackpadOrigin
+    private var trackpadIndex = 0 // index in trackpadText the caret was last set to
+    private var trackpadStepsBefore = 0 // graphemes left of trackpadOrigin
+    private var trackpadStepsAfter = 0 // graphemes right of trackpadOrigin
     private val trackpadFrame = Choreographer.FrameCallback {
         trackpadFramePosted = false
         holdTrackpadHighlight()
@@ -353,8 +360,10 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             if (textBefore != null && textAfter != null && caret >= textBefore.length) {
                 trackpadText = textBefore + textAfter
                 trackpadBase = caret - textBefore.length
+                setTrackpadOrigin(textBefore.length)
             }
         }
+        inputLogic.setTrackpadOwnsCaret(trackpadText != null)
         trackpadActive = true
         inputLogic.setTrackpadDragging(true)
         trackpadMotion.reset()
@@ -382,6 +391,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         trackpadArrows = false
         trackpadText = null
         trackpadActive = false
+        inputLogic.setTrackpadOwnsCaret(false)
         inputLogic.setTrackpadDragging(false)
         inputLogic.restartSuggestionsOnWordTouchedByCursor(settings.current)
     }
@@ -404,7 +414,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             if (!moveLinesByText(steps.lines)) {
                 val vertical = if (steps.lines < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
                 repeat(abs(steps.lines)) { tapKey(vertical) }
-                trackpadArrows = true
+                useTrackpadArrows()
             }
         }
         if (steps.graphemes != 0) moveGraphemes(steps.graphemes)
@@ -416,16 +426,18 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         val start = connection.expectedSelectionStart
         if (start < 0) return false
         val snapshot = trackpadText
-        val index = start - trackpadBase
-        val before: String
-        val after: String
-        if (snapshot != null && index in 0..snapshot.length) {
-            before = snapshot.substring(0, index)
-            after = snapshot.substring(index)
-        } else {
-            before = connection.getTextBeforeCursor(4000, 0)?.toString() ?: return false
-            after = connection.getTextAfterCursor(4000, 0)?.toString() ?: return false
+        if (snapshot != null) {
+            val before = snapshot.substring(0, trackpadIndex)
+            val after = snapshot.substring(trackpadIndex)
+            if (!before.contains('\n') && !after.contains('\n')) return false
+            val doc = TrackpadDocument(before, after)
+            doc.move(0, lines)
+            val index = doc.charOffset().coerceIn(0, snapshot.length)
+            setTrackpadOrigin(index)
+            return connection.moveCursorTo(trackpadBase + index)
         }
+        val before = connection.getTextBeforeCursor(4000, 0)?.toString() ?: return false
+        val after = connection.getTextAfterCursor(4000, 0)?.toString() ?: return false
         if (!before.contains('\n') && !after.contains('\n')) return false
         val doc = TrackpadDocument(before, after)
         doc.move(0, lines)
@@ -434,7 +446,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     private fun moveGraphemes(delta: Int) {
         if (trackpadArrows || !moveGraphemesBySelection(delta)) {
-            trackpadArrows = true
+            useTrackpadArrows()
             val horizontal = if (delta < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
             repeat(abs(delta)) { tapKey(horizontal) }
         }
@@ -446,6 +458,20 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
      * @return false when arrow keys should be used instead.
      */
     private fun moveGraphemesBySelection(delta: Int): Boolean {
+        val snapshot = trackpadText
+        if (snapshot != null) {
+            // Same rule both ways: origin plus total travel, never the app's last reported caret.
+            trackpadSteps = (trackpadSteps + delta).coerceIn(-trackpadStepsBefore, trackpadStepsAfter)
+            val iterator = CompatBreakIterator.graphemeInstance
+            val target = (trackpadOrigin + when {
+                trackpadSteps < 0 -> stepsToCharCount(snapshot.substring(0, trackpadOrigin), trackpadSteps, iterator)
+                trackpadSteps > 0 -> stepsToCharCount(snapshot.substring(trackpadOrigin), trackpadSteps, iterator)
+                else -> 0
+            }).coerceIn(0, snapshot.length)
+            if (target == trackpadIndex) return true
+            trackpadIndex = target
+            return connection.moveCursorTo(trackpadBase + target)
+        }
         val start = connection.expectedSelectionStart
         val end = connection.expectedSelectionEnd
         if (start < 0 || end < 0) return false
@@ -454,15 +480,6 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
             return connection.moveCursorTo(collapse)
         }
         val iterator = CompatBreakIterator.graphemeInstance
-        val snapshot = trackpadText
-        val index = start - trackpadBase
-        if (snapshot != null && index in 0..snapshot.length) {
-            val target = if (delta < 0) index + stepsToCharCount(snapshot.substring(0, index), delta, iterator)
-                else index + stepsToCharCount(snapshot.substring(index), delta, iterator)
-            val clamped = target.coerceIn(0, snapshot.length)
-            if (clamped == index) return true
-            return connection.moveCursorTo(trackpadBase + clamped)
-        }
         if (delta < 0) {
             val before = connection.getTextBeforeCursor(abs(delta) * 4 + 8, 0)?.toString() ?: return false
             if (before.isEmpty()) return true
@@ -479,6 +496,37 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         val clamped = clampedSelection(start, move, 0, after.length)
         if (clamped == start) return true
         return connection.moveCursorTo(clamped)
+    }
+
+    private fun setTrackpadOrigin(index: Int) {
+        val snapshot = trackpadText ?: return
+        val iterator = CompatBreakIterator.graphemeInstance
+        trackpadOrigin = index
+        trackpadIndex = index
+        trackpadSteps = 0
+        trackpadStepsBefore = countGraphemes(snapshot.substring(0, index), iterator)
+        trackpadStepsAfter = countGraphemes(snapshot.substring(index), iterator)
+    }
+
+    private fun countGraphemes(text: String, iterator: CompatBreakIterator): Int {
+        if (text.isEmpty()) return 0
+        iterator.text = text
+        var count = 0
+        var pos = iterator.first()
+        while (pos < text.length) {
+            val next = iterator.following(pos)
+            if (next <= pos) break
+            count++
+            pos = next
+        }
+        return count
+    }
+
+    /** Arrow keys from here on: the app's selection updates are the only caret we know. */
+    private fun useTrackpadArrows() {
+        trackpadArrows = true
+        trackpadText = null
+        inputLogic.setTrackpadOwnsCaret(false)
     }
 
     private fun tapKey(keyCode: Int) {
