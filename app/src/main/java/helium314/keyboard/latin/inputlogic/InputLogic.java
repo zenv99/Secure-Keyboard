@@ -365,6 +365,21 @@ public final class InputLogic {
             AcceptedTypedWords.forget(mLatinIME.getFilesDir(), typedBeforePick);
             mAwaitingReplacement = null;
         }
+        // Moved back onto a word and picked a fix: the same slip is corrected that way next time.
+        // For a word that was autocorrected, the slip is what was typed; picking that back keeps it.
+        if (mWordComposer.isResumed() && typedBeforePick != null && typedBeforePick.length() > 1
+                && !settingsValues.mIncognitoModeEnabled && !LatinIME.sGate2) {
+            final String typedOriginally = helium314.keyboard.latin.autocorrect.RecentCorrections.typedFor(typedBeforePick);
+            if (typedOriginally != null && sameLetters(typedOriginally, suggestion)) {
+                AcceptedTypedWords.remember(mLatinIME.getFilesDir(), typedOriginally);
+            } else {
+                final String slip = typedOriginally != null ? typedOriginally : typedBeforePick;
+                if (!sameLetters(slip, suggestion) && !mDictionaryFacilitator.isValidSpellingWord(slip)) {
+                    helium314.keyboard.latin.autocorrect.CorrectionChoices.noteFix(mLatinIME.getFilesDir(), slip, suggestion);
+                    AcceptedTypedWords.forget(mLatinIME.getFilesDir(), slip);
+                }
+            }
+        }
         // A next-word prediction is inserted with a real trailing space. A correction
         // picked while composing keeps the existing phantom-space behavior.
         final boolean nextWord = !mWordComposer.isComposingWord()
@@ -2024,8 +2039,12 @@ public final class InputLogic {
             // If there weren't any suggestion spans on this word, suggestions#size() will be 1
             // if shouldIncludeResumedWordInSuggestions is true, 0 otherwise. In this case, we
             // have no useful suggestions, so we will try to compute some for it instead.
-            mInputLogicHandler.getSuggestedWords(() -> getSuggestedWords(InputStyle.TYPING, word.getText(),
-                SuggestedWords.NOT_A_SEQUENCE_NUMBER, this::doShowSuggestionsAndClearAutoCorrectionIndicator));
+            final Runnable lookup = () -> getSuggestedWords(InputStyle.TYPING, word.getText(),
+                SuggestedWords.NOT_A_SEQUENCE_NUMBER,
+                found -> doShowSuggestionsAndClearAutoCorrectionIndicator(withFixesForResumedWord(typedWordString, found)));
+            // Robolectric's test handler never runs the suggestion thread (see performUpdateSuggestionStripSync).
+            if ("robolectric".equals(android.os.Build.FINGERPRINT)) lookup.run();
+            else mInputLogicHandler.getSuggestedWords(lookup);
         } else {
             // We found suggestion spans in the word. We'll create the SuggestedWords out of
             // them, and make willAutoCorrect false. We make typedWordValid false, because the
@@ -2035,8 +2054,51 @@ public final class InputLogic {
                     null /* rawSuggestions */, typedWordInfo, false /* typedWordValid */,
                     false /* willAutoCorrect */, false /* isObsoleteSuggestions */,
                     InputStyle.RECORRECTION, SuggestedWords.NOT_A_SEQUENCE_NUMBER);
-            doShowSuggestionsAndClearAutoCorrectionIndicator(suggestedWords);
+            doShowSuggestionsAndClearAutoCorrectionIndicator(withFixesForResumedWord(typedWordString, suggestedWords));
         }
+    }
+
+    /**
+     * The cursor moved back onto [word] (space-bar drag or a tap). The strip leads with the fixes:
+     * the word picked for this typo before, the keyboard's own guess for a non-word ("ocet" → "over"),
+     * and for a word that was autocorrected, what was typed. Tapping one replaces the whole word.
+     */
+    private SuggestedWords withFixesForResumedWord(final String word, final SuggestedWords found) {
+        final java.util.LinkedHashSet<String> fixes = new java.util.LinkedHashSet<>();
+        try {
+            final String typedBefore = helium314.keyboard.latin.autocorrect.RecentCorrections.typedFor(word);
+            final String choice = helium314.keyboard.latin.autocorrect.CorrectionChoices.choice(word);
+            if (choice != null) fixes.add(capsMatchingTypedWord(word, choice));
+            if (!mDictionaryFacilitator.isValidSpellingWord(word)) {
+                final String guess = mDictionaryFacilitator.recorrectionGuess(word);
+                if (guess != null && !guess.equals(word)) fixes.add(capsMatchingTypedWord(word, guess));
+            }
+            if (typedBefore != null) fixes.add(typedBefore);
+        } catch (final Throwable ignored) {
+            // A missing dictionary only means no extra fixes.
+        }
+        fixes.remove(word);
+        if (fixes.isEmpty()) return found;
+        final ArrayList<SuggestedWordInfo> list = new ArrayList<>();
+        final SuggestedWordInfo typedInfo = new SuggestedWordInfo(word, "", SuggestedWords.MAX_SUGGESTIONS + 1,
+                SuggestedWordInfo.KIND_TYPED, Dictionary.DICTIONARY_USER_TYPED,
+                SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+        list.add(typedInfo);
+        int score = SuggestedWords.MAX_SUGGESTIONS;
+        for (final String fix : fixes) {
+            list.add(new SuggestedWordInfo(fix, "", score--, SuggestedWordInfo.KIND_RESUMED, Dictionary.DICTIONARY_RESUMED,
+                    SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null));
+        }
+        if (found != null) {
+            for (int i = 0; i < found.size(); i++) {
+                final SuggestedWordInfo info = found.getInfo(i);
+                final String w = info.getWord();
+                if (w.equals(word) || fixes.contains(w)) continue;
+                list.add(info);
+            }
+        }
+        return new SuggestedWords(list, null, typedInfo, false, false, false,
+                InputStyle.RECORRECTION, SuggestedWords.NOT_A_SEQUENCE_NUMBER);
     }
 
     private void doShowSuggestionsAndClearAutoCorrectionIndicator(final SuggestedWords suggestedWords) {
@@ -2744,11 +2806,14 @@ public final class InputLogic {
         String stringToCommit = (autoCorrectionOrNull != null) ? autoCorrectionOrNull.getWord() : typedWord;
         if (helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.caps)) stringToCommit = capsMatchingTypedWord(typedWord, stringToCommit);
         boolean learnedChoice = false;
-        if (helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.correctionChoices)
+        final String learnedFix = typedWord == null ? null
+                : helium314.keyboard.latin.autocorrect.CorrectionChoices.fixChoice(typedWord);
+        if ((helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.correctionChoices) || learnedFix != null)
                 && typedWord != null && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
                 && !settingsValues.mIncognitoModeEnabled
                 && !LatinIME.sGate2) {
-            final String learned = helium314.keyboard.latin.autocorrect.CorrectionChoices.choice(typedWord);
+            final String learned = learnedFix != null ? learnedFix
+                    : helium314.keyboard.latin.autocorrect.CorrectionChoices.choice(typedWord);
             if (learned != null) {
                 learnedChoice = true;
                 stringToCommit = capsMatchingTypedWord(typedWord, learned);
@@ -3021,6 +3086,9 @@ public final class InputLogic {
         }
         boolean isBatchMode = mWordComposer.isBatchMode();
         commitChosenWord(settingsValues, stringToCommit, autoCorrectionOrNull, LastComposedWord.COMMIT_TYPE_DECIDED_WORD, separator);
+        if (!typedWord.equals(stringToCommit) && !settingsValues.mIncognitoModeEnabled) {
+            helium314.keyboard.latin.autocorrect.RecentCorrections.note(stringToCommit, typedWord);
+        }
         if (!typedWord.equals(stringToCommit)) {
             // This will make the correction flash for a short while as a visual clue
             // to the user that auto-correction happened. It has no other effect; in particular

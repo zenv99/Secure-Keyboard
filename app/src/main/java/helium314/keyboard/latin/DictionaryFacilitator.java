@@ -157,6 +157,11 @@ public interface DictionaryFacilitator {
     }
 
     /** Fat-finger or run-on fix for [typed], or null when the word should be left as typed. */
+    /** The keyboard's own fix for a non-word the cursor moved back onto. */
+    default String recorrectionGuess(String word) {
+        return autocorrectTypedWord(word);
+    }
+
     default String autocorrectTypedWord(String typed) {
         return null;
     }

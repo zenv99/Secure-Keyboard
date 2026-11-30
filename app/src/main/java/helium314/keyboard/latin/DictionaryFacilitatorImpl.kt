@@ -766,6 +766,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         "fycjed", "om", "uo", "oiix", "iamgoing", "idnyi", "frociers",
     )
 
+    override fun recorrectionGuess(word: String): String? = autocorrectTypedWord(word)
+
     override fun autocorrectTypedWord(typed: String): String? {
         if (!TypingAddons.on(TypingAddons.proximityFallback) && !TypingAddons.proximityFallbackUnchanged) return null
         if (typed == "i") return "I"

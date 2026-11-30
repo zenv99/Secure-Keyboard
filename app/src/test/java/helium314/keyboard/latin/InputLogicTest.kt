@@ -992,7 +992,65 @@ class InputLogicTest {
         assertTrue(text.endsWith("garden gate"))
     }
 
+    /** Zen, Nov 30: drag the cursor back onto a slip, the fix shows, a tap replaces the word, and it is learned. */
+    @Test fun movingBackOntoATypoOffersTheFixAndTheSlipIsLearned() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        ShadowFacilitator2.guesses["ocet"] = "over"
+        try {
+            chainInput("ocet the lazy dog")
+            assertEquals("ocet the lazy dog", text)
+            setCursorPosition(2) // a space-bar drag or a tap into "ocet"
+            val strip = stripAfterResume()
+            assertTrue("over" in strip, "strip after moving back: $strip resumed=${composer.isResumed} typed=${composer.typedWord} " +
+                "facilitator=${InputLogic::class.java.getDeclaredField("mDictionaryFacilitator").apply { isAccessible = true }.get(inputLogic)?.javaClass}")
+            pickSuggestion("over")
+            handleMessages()
+            assertEquals("over the lazy dog", text)
+            // The guess is gone: only the learned fix can turn the next "ocet" into "over".
+            ShadowFacilitator2.guesses.clear()
+            setCursorPosition(text.length)
+            // The input() helper expects text to change only with a strip autocorrection; a learned fix is not one.
+            typeWithGaps(" ocet ", 0)
+            assertEquals("over the lazy dog over ", text)
+            // Wiping learned data forgets it.
+            LearnedDataFiles.deleteUserHistoryFiles(latinIME.filesDir)
+            assertEquals(null, helium314.keyboard.latin.autocorrect.CorrectionChoices.fixChoice("ocet"))
+            typeWithGaps("ocet ", 0)
+            assertEquals("over the lazy dog over ocet ", text)
+        } finally {
+            ShadowFacilitator2.guesses.clear()
+        }
+    }
+
+    /** Moving back onto an autocorrected word offers what was typed; picking it keeps it from then on. */
+    @Test fun movingBackOntoAnAutocorrectedWordOffersWhatWasTyped() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        chainInput("teh")
+        getAutocorrectedWithSpaceAfter("the", "teh")
+        assertEquals("the ", text)
+        setCursorPosition(2)
+        val strip = stripAfterResume()
+        assertTrue("teh" in strip, "strip after moving back: $strip")
+        pickSuggestion("teh")
+        handleMessages()
+        assertEquals("teh ", text)
+        assertTrue(helium314.keyboard.latin.autocorrect.AcceptedTypedWords.remembers("teh"))
+    }
+
     // ------- helper functions ---------
+
+    /** Resumed suggestions are looked up on the suggestion thread; wait for them to reach the strip. */
+    private fun stripAfterResume(): List<String> {
+        var words = emptyList<String>()
+        for (i in 0 until 100) {
+            handleMessages()
+            val sw = inputLogic.mSuggestedWords
+            words = (0 until sw.size).map { sw.getWord(it) }
+            if (sw.inputStyle == InputStyle.RECORRECTION && words.size > 1) break
+            Thread.sleep(20)
+        }
+        return words
+    }
 
     // should be called before every test, so the same state is guaranteed
     @BeforeTest
@@ -1475,7 +1533,10 @@ class ShadowFacilitator2 {
                          blockPotentiallyOffensive: Boolean) {
         lastAddedWord = suggestion
     }
+    @Implementation
+    fun recorrectionGuess(word: String): String? = guesses[word]
     companion object {
         var lastAddedWord = ""
+        val guesses = HashMap<String, String>()
     }
 }

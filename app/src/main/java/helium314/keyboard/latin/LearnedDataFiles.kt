@@ -48,6 +48,11 @@ object LearnedDataFiles {
             if (file.isFile && file.delete()) removed++
         }
         helium314.keyboard.latin.autocorrect.LearnedWords.forgetIfLoadedFrom(dir)
+        // Fixes picked from the strip (also after moving back onto a word) are learned data too.
+        val choices = File(dir, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME)
+        if (choices.isFile && choices.delete()) removed++
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.reload(dir)
+        helium314.keyboard.latin.autocorrect.RecentCorrections.clear()
         // Words learned from dictation go with everything else learned.
         if (File(dir, app.securekeyboard.asr.DictationVocabulary.FILE_NAME).isFile) removed++
         app.securekeyboard.asr.DictationVocabulary.wipe(dir)
