@@ -753,6 +753,13 @@ public class LatinIME extends InputMethodService implements
             return;
         }
         InputMethodSubtype oldSubtype = mRichImm.getCurrentSubtype().getRawSubtype();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !isInputViewShown()
+                && !subtype.equals(oldSubtype)) {
+            // Android 14+ re-sends its stored language when it binds the keyboard. Only a pick made
+            // while the keyboard shows (its switch button) changes ours; otherwise Android follows us.
+            tellSystemTheCurrentLanguage(oldSubtype);
+            return;
+        }
         if (subtype.equals(oldSubtype)) {
             // onStartInput may be called more than once, resulting in duplicate subtype switches
             return;
@@ -811,6 +818,11 @@ public class LatinIME extends InputMethodService implements
     }
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            final InputMethodSubtype ours = mRichImm.getCurrentSubtype().getRawSubtype();
+            final InputMethodSubtype system = mRichImm.getInputMethodManager().getCurrentInputMethodSubtype();
+            if (system == null || system.hashCode() != ours.hashCode()) tellSystemTheCurrentLanguage(ours);
+        }
         super.onStartInputView(editorInfo, restarting);
 
         setGestureDataGatheringMode(editorInfo, restarting);
