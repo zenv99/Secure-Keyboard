@@ -39,6 +39,11 @@ class WebFieldActivity : Activity() {
                     requestFocus()
                     evaluateJavascript("var b=document.getElementById('box'); b.value=${JSONObject.quote(text)}; " +
                         "b.focus(); b.setSelectionRange($caret,$caret); report();", null)
+                    // Like a tap in a browser: ask for the keyboard once the textarea has focus.
+                    postDelayed({
+                        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                            .showSoftInput(this@apply, 0)
+                    }, 400)
                 }
             }
             loadDataWithBaseURL(null, PAGE, "text/html", "utf-8", null)

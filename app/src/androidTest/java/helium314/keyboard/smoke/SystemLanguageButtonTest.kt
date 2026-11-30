@@ -48,6 +48,9 @@ class SystemLanguageButtonTest {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_MESSAGE)
         val prefs = context.prefs()
         val first = SubtypeSettings.getSelectedSubtype(prefs)
+        // A fresh install runs on the system-language default with no list of its own; make it a real one.
+        val addedFirst = SubtypeSettings.getEnabledSubtypes(false).isEmpty()
+        if (addedFirst) instrumentation.runOnMainSync { SubtypeSettings.addEnabledSubtype(prefs, first) }
         val other = SubtypeSettings.getAllAvailableSubtypes().first { it.locale().language == "de" }
         val before = SubtypeSettings.getEnabledSubtypes(true).size
         println("LANG_BUTTON one: ours=${SubtypeSettings.getEnabledSubtypes(true).map { it.locale() }} system=${systemList()}")
@@ -75,5 +78,6 @@ class SystemLanguageButtonTest {
             instrumentation.runOnMainSync { SubtypeSettings.removeEnabledSubtype(context, other) }
         }
         waitFor("one language again: Android lists ${systemList()}") { systemList().size == before }
+        if (addedFirst) instrumentation.runOnMainSync { SubtypeSettings.removeEnabledSubtype(context, first) }
     }
 }

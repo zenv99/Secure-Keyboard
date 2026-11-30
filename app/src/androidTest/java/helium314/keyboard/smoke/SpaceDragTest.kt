@@ -162,10 +162,12 @@ class SpaceDragTest {
             }
             if (s != null && !keyboard) {
                 // A browser raises the keyboard on a tap, not on a script focus: tap the textarea.
-                val web = device.findObject(By.desc("smoke-web"))
-                if (web != null) {
-                    val b = web.visibleBounds
-                    device.click(b.left + 40, b.top + 30)
+                // The textarea sits right under the state line, at the top of the page.
+                val line = device.findObject(By.textStartsWith("web caret="))
+                if (line != null) {
+                    val b = line.visibleBounds
+                    println("WEB_TAP at ${b.left + 60},${b.bottom + 40}")
+                    device.click(b.left + 60, b.bottom + 40)
                     device.wait(androidx.test.uiautomator.Until.findObject(By.res(pkg, "sk_voice_key")), 3000)
                 }
             } else if (s != null && keyboard) {
