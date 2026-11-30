@@ -15,6 +15,12 @@ bash securekeyboard-project/ci/build_tapbench.sh
 set +e
 PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/dictate_check.py hold "$APK"
 rc=$?
+if [ "$rc" -ne 0 ]; then
+  # Why the keyboard stopped: the crash buffer names the signal and the library.
+  echo "CRASH_BUFFER"
+  adb logcat -d -b crash | tail -n 120 || true
+  adb logcat -d | grep -E "Fatal signal|SIGILL|AndroidRuntime|libndk_translation|DEBUG +:" | tail -n 60 || true
+fi
 set -e
 pkg="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
 cpu="$(adb shell dumpsys package "$pkg" | tr -d '\r' | sed -n 's/.*primaryCpuAbi=\([^ ]*\).*/\1/p' | head -1)"
