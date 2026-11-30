@@ -79,6 +79,29 @@ class GlobeKeyTest {
         assertTrue(globe.isLongPressEnabled, "long-press opens the language list")
     }
 
+    @Test fun noBottomRowKeyOverlapsAnotherAndEachAnswersWhereItIsDrawn() {
+        for (globeOn in listOf(false, true)) {
+            latinIME.prefs().edit { putBoolean(Settings.PREF_SHOW_LANGUAGE_SWITCH_KEY, globeOn) }
+            Settings.getInstance().loadSettings(latinIME)
+            val view = showKeyboard()
+            val keyboard = view.keyboard!!
+            val space = keyboard.getKey(Constants.CODE_SPACE)!!
+            val row = keyboard.sortedKeys.filter { it.y == space.y && !it.isSpacer }.sortedBy { it.x }
+            assertEquals(globeOn, row.any { it.code == KeyCode.LANGUAGE_SWITCH }, "globe shown only when on")
+            row.zipWithNext().forEach { (a, b) ->
+                assertTrue(a.x + a.width <= b.x, "globe=$globeOn: ${a.code} ends at ${a.x + a.width}, ${b.code} starts at ${b.x}")
+            }
+            for (key in row) {
+                for (fx in if (key.code == Constants.CODE_PERIOD) listOf(0.55f, 0.8f) else listOf(0.2f, 0.5f, 0.8f)) for (fy in listOf(0.2f, 0.5f, 0.8f)) {
+                    val x = key.x + (key.width * fx).toInt()
+                    val y = key.y + (key.height * fy).toInt()
+                    val hit = view.detectHitKey(x + view.paddingLeft, y + view.paddingTop)
+                    assertEquals(key.code, hit?.code, "globe=$globeOn: tap at ($x,$y) drawn on ${key.code}")
+                }
+            }
+        }
+    }
+
     @Test fun globeIsReadAsSwitchLanguage() {
         val view = showKeyboard()
         val keyboard = view.keyboard!!

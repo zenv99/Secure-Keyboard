@@ -250,7 +250,10 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
     /**
      * Period and check faces are 1.5× the old 35dp oval, and the same width as each other.
      * One standard gap sits between the hit boxes, so a tap on the check is never a period.
-     * The space bar gives up the width and stays the widest key.
+     * Every functional key between the space bar and the check (period, and the globe when it
+     * is shown) gets its own slot, right to left. The space bar gives up the width and ends
+     * where the first of them starts, so no key overlaps it. 1.0.16 seated the globe in the
+     * period's slot and left the period drawn on top of the space bar.
      */
     private fun seatPeriodBesideTheCheck() {
         if (!mParams.mId.element.isAlphabet || mParams.mId.isSplitLayout) return
@@ -259,25 +262,29 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
             it.mCode == Constants.CODE_ENTER || it.mBackgroundType == Key.BACKGROUND_TYPE_ACTION
         }
         if (actionIndex <= 0) return
-        val period = row[actionIndex - 1]
-        if (period.isSpacer || period.mCode == Constants.CODE_SPACE) return
-        if (period.mBackgroundType != Key.BACKGROUND_TYPE_FUNCTIONAL) return
-        val spaceIndex = row.indexOfLast { it.mCode == Constants.CODE_SPACE && it.xPos < period.xPos }
-        if (spaceIndex < 0) return
+        val spaceIndex = row.subList(0, actionIndex).indexOfLast { it.mCode == Constants.CODE_SPACE }
+        if (spaceIndex < 0 || spaceIndex >= actionIndex - 1) return
+        val between = row.subList(spaceIndex + 1, actionIndex)
+        if (between.any { it.isSpacer || it.mBackgroundType != Key.BACKGROUND_TYPE_FUNCTIONAL }) return
         val action = row[actionIndex]
         val space = row[spaceIndex]
         val gap = mParams.mHorizontalGap.toFloat()
-        val face = android.util.TypedValue.applyDimension(
-            android.util.TypedValue.COMPLEX_UNIT_DIP, 52.5f, mResources.displayMetrics)
+        fun dp(value: Float) = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_DIP, value, mResources.displayMetrics)
+        val face = dp(PERIOD_AND_CHECK_FACE_DP)
         if (face <= 0f || gap < 0f) return
-        val slot = face + gap
         val actionRight = action.xPos + action.mAbsoluteWidth
-        action.mAbsoluteWidth = slot
-        action.xPos = actionRight - slot
-        period.mAbsoluteWidth = slot
-        period.xPos = action.xPos - slot
-        if (period.xPos <= space.xPos) return
-        space.mAbsoluteWidth = period.xPos - space.xPos
+        action.mAbsoluteWidth = face + gap
+        action.xPos = actionRight - action.mAbsoluteWidth
+        var left = action.xPos
+        for (key in between.asReversed()) {
+            val slot = (if (key.mCode == KeyCode.LANGUAGE_SWITCH) dp(GLOBE_FACE_DP) else face) + gap
+            key.mAbsoluteWidth = slot
+            key.xPos = left - slot
+            left = key.xPos
+        }
+        if (left <= space.xPos) return
+        space.mAbsoluteWidth = left - space.xPos
     }
 
     private fun addKeysToParams() {
@@ -298,5 +305,7 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
 
     companion object {
         private const val TAG = "Keyboard.Builder"
+        private const val PERIOD_AND_CHECK_FACE_DP = 52.5f
+        private const val GLOBE_FACE_DP = 48f
     }
 }
