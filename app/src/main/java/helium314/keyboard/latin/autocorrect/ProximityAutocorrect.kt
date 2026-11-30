@@ -635,62 +635,6 @@ object ProximityAutocorrect {
     }
 
     /**
-     * Up to two neighbouring-key slips in a word of the same length, found with exact dictionary
-     * lookups only. This is the guess while the word list is still being read after the keyboard
-     * starts (about two seconds on a desktop, longer on a phone): "ocet" → "over" in the first
-     * sentence after an update (Zen, 1.0.17, Nov 30). The full guess replaces it once the list is ready.
-     */
-    @JvmStatic
-    fun neighbourSlips(letters: String, words: WordSource): String? {
-        if (letters.length !in 3..12) return null
-        if (SlangWords.isSlang(letters) || EnglishVariants.isVariant(letters)) return null
-        if (Abbreviations.isAbbreviation(letters) || CommonWords.contains(letters)) return null
-        if (words.exact(letters) != null) return null
-        val near = HashMap<Char, List<Char>>()
-        fun neighbours(c: Char) = near.getOrPut(c) {
-            ('a'..'z').filter { it != c && KeyGeometry.qwertyDistance(c, it) <= KeyGeometry.ADJACENT }
-        }
-        // The first letter stays: this runs before the full guess can weigh a changed first key
-        // ("gede" is not "here").
-        val firstFixed = true
-        val found = HashMap<String, Pair<Int, Int>>() // word -> (edits, probability)
-        fun consider(candidate: String, edits: Int) {
-            val hit = words.exact(candidate) ?: return
-            if (!hit.first.equals(candidate, ignoreCase = true)) return
-            if (hit.second < (if (edits == 1) 120 else slipMinProb(edits))) return
-            val old = found[hit.first]
-            if (old == null || edits < old.first) found[hit.first] = edits to hit.second
-        }
-        val chars = letters.toCharArray()
-        val start = if (firstFixed) 1 else 0
-        for (i in start until chars.size) {
-            if (!chars[i].isLetter()) continue
-            val keep = chars[i]
-            for (a in neighbours(keep)) {
-                chars[i] = a
-                consider(String(chars), 1)
-                for (j in i + 1 until chars.size) {
-                    if (!chars[j].isLetter()) continue
-                    val keepJ = chars[j]
-                    for (b in neighbours(keepJ)) {
-                        chars[j] = b
-                        consider(String(chars), 2)
-                    }
-                    chars[j] = keepJ
-                }
-            }
-            chars[i] = keep
-        }
-        if (found.isEmpty()) return null
-        val ranked = found.entries.sortedWith(compareBy<Map.Entry<String, Pair<Int, Int>>> { it.value.first }.thenByDescending { it.value.second })
-        val best = ranked[0]
-        val rival = ranked.getOrNull(1)
-        // Same number of slips needs a clear lead; one slip fewer wins only if it is not much rarer.
-        if (rival != null && rival.value.first == best.value.first && rival.value.second + PROB_MARGIN > best.value.second) return null
-        return best.key
-    }
-
-    /**
      * True when [candidate] can come from [typed] by fat-finger slips only: the first
      * letter stays (a word of up to four letters may start one key over), changed letters are neighbouring keys, and a typed letter that is
      * dropped is a double tap or sits next to the key before or after it. A word of

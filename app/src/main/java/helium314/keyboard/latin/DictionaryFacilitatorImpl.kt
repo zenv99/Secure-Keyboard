@@ -793,17 +793,6 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         } else null
         if (helium314.keyboard.latin.LatinIME.sFastProbe) return quick
         val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return quick
-        // The full guess needs the word list, which is read in the background after the keyboard
-        // starts. Until then, two neighbouring slips are still found by exact lookups.
-        val listReady = !helium314.keyboard.latin.glide.GlideTyping.vocabState(main).let { it == "loading" || it == "missing" }
-        val early = if (listReady || letters.length < 3) null
-            else helium314.keyboard.latin.autocorrect.ProximityAutocorrect.neighbourSlips(
-                letters,
-                helium314.keyboard.latin.autocorrect.ProximityAutocorrect.ExactWords { probe ->
-                    if (!main.isValidWord(probe)) null
-                    else main.getFrequency(probe).let { if (it < 0) null else probe to it }
-                },
-            )?.takeIf { helium314.keyboard.latin.autocorrect.ProximityAutocorrect.isFatFingerFix(typed, it) }
         val keyboard = try {
             helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
         } catch (_: Exception) {
@@ -826,11 +815,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                     "result=${fixed ?: "-"} ${helium314.keyboard.latin.autocorrect.ProximityAutocorrect.lastDebug}",
             )
         }
-        if (fixed != null) return fixed
-        // "ocet": "over" (two slips, common) beats the one-edit "oct" here too.
-        if (early != null && quick != null && !early.equals(quick, ignoreCase = true)
-            && main.getFrequency(early) < main.getFrequency(quick)) return quick
-        return early ?: quick
+        return fixed ?: quick
     }
 
     override fun spaceSlipCorrection(previous: String, fragment: String): String? {
