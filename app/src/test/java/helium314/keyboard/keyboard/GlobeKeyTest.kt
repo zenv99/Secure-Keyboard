@@ -77,13 +77,29 @@ class GlobeKeyTest {
         assertTrue(globe.y >= action.y + action.height, "globe is under the check")
         assertEquals(action.x, globe.x, "globe lines up with the check")
         assertEquals(action.width, globe.width, "globe is as wide as the check")
-        assertTrue(keyboard.sortedKeys.none { it !== globe && !it.isSpacer && it.y + it.height > globe.y }, "nothing below the globe")
-        val density = latinIME.resources.displayMetrics.density
-        val widthDp = (globe.width + globe.horizontalGap) / density
-        val heightDp = (globe.height + globe.verticalGap) / density
-        assertTrue(widthDp >= 48f, "globe target is ${widthDp}dp wide")
-        assertTrue(heightDp >= 48f, "globe target is ${heightDp}dp tall")
+        assertTrue(keyboard.sortedKeys.none { it !== globe && !it.isSpacer && it.y >= globe.y + globe.height }, "nothing below the globe")
+        assertTrue(keyboard.sortedKeys.none { it !== globe && !it.isSpacer && it.x < globe.x + globe.width && globe.x < it.x + it.width &&
+            it.y < globe.y + globe.height && globe.y < it.y + it.height }, "nothing overlaps the globe")
+        assertTrue(globe.y + globe.height <= space.y + space.height + space.verticalGap, "globe stays inside the space row's height")
+        assertTrue(action.height > globe.height, "the check keeps the bigger part of the slot")
         assertTrue(globe.isLongPressEnabled, "long-press opens the language list")
+    }
+
+    /** 1.0.17 added a 48dp strip under the space row: every row moved up and taps landed a row low. */
+    @Test fun theGlobeDoesNotMoveAnyRow() {
+        enableEnglishAndGerman()
+        fun rows(): Pair<Int, List<Pair<Int, Int>>> {
+            val kb = showKeyboard().keyboard!!
+            return kb.mOccupiedHeight to kb.sortedKeys.filter { !it.isSpacer && it.code != KeyCode.LANGUAGE_SWITCH && it.code != Constants.CODE_ENTER }
+                .map { it.code to it.y }
+        }
+        setGlobe(false)
+        val off = rows()
+        setGlobe(true)
+        assertNotNull(showKeyboard().keyboard!!.getKey(KeyCode.LANGUAGE_SWITCH))
+        val on = rows()
+        assertEquals(off.first, on.first, "keyboard height")
+        assertEquals(off.second, on.second, "every key's row")
     }
 
     private fun bottomRowWidthsDp(): List<Pair<Int, Float>> {

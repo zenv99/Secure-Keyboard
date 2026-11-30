@@ -285,9 +285,10 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         android.util.TypedValue.COMPLEX_UNIT_DIP, value, mResources.displayMetrics)
 
     /**
-     * The globe sits in the bottom-right corner, under the check, in a short strip of its own.
+     * The globe sits in the bottom-right corner, under the check, inside the check's own slot.
      * It is taken out of the bottom row first, so the space bar, period and check keep their
-     * places and widths. Its touch target is at least 48dp each way.
+     * places and widths, and the keyboard keeps its 4848 height: every row stays where the thumb
+     * learned it (a strip below the bottom row lifted all rows by 48dp and cost accuracy in 1.0.17).
      */
     private fun takeGlobeOutOfTheBottomRow(): KeyParams? {
         // Letters and symbols both carry the strip, so the keyboard keeps its height when switching.
@@ -315,17 +316,17 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
         val action = row.lastOrNull {
             it.mCode == Constants.CODE_ENTER || it.mBackgroundType == Key.BACKGROUND_TYPE_ACTION
         } ?: return
-        val strip = dp(GLOBE_TARGET_DP).coerceAtLeast(mParams.mVerticalGap + 1f)
+        // The check keeps the top part of its slot, the globe takes the bottom part. Nothing is added
+        // to the keyboard's height, so no row moves.
+        val slot = action.mAbsoluteHeight
+        val globeHeight = slot * GLOBE_SHARE
+        action.mAbsoluteHeight = slot - globeHeight
         globe.xPos = action.xPos
         globe.mAbsoluteWidth = action.mAbsoluteWidth
         globe.yPos = action.yPos + action.mAbsoluteHeight
-        globe.mAbsoluteHeight = strip
-        // A taller keyboard keeps every other key's gaps: the relative gap is scaled back.
-        val oldHeight = mParams.mOccupiedHeight.toFloat()
-        val newHeight = mParams.mOccupiedHeight + Math.round(strip)
-        if (oldHeight > 0f) mParams.mRelativeVerticalGap = mParams.mRelativeVerticalGap * oldHeight / newHeight
-        mParams.mOccupiedHeight = newHeight
-        keysInRows.add(arrayListOf(globe))
+        globe.mAbsoluteHeight = globeHeight
+        // Before the check, so the check stays the row's right edge key.
+        row.add(row.indexOf(action), globe)
     }
 
     private fun addKeysToParams() {
@@ -349,6 +350,7 @@ open class KeyboardBuilder<KP : KeyboardParams>(protected val mContext: Context,
     companion object {
         private const val TAG = "Keyboard.Builder"
         private const val PERIOD_AND_CHECK_FACE_DP = 52.5f
-        private const val GLOBE_TARGET_DP = 48f
+        /** Share of the check slot's height that the globe takes. */
+        private const val GLOBE_SHARE = 0.4f
     }
 }
