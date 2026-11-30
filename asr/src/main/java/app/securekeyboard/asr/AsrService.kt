@@ -104,7 +104,12 @@ class AsrService : Service() {
         }
         recorder = created
         // Load the model while the user is still speaking, to hide start-up latency.
-        worker.execute { try { ensureWhisper() } catch (_: AsrException) { /* reported when transcribing */ } }
+        // A test clip (CI dictation gates) decodes with no personal words, so gate results stay comparable.
+        val testClip = created.usesTestClip
+        worker.execute {
+            vocabulary = if (testClip) emptyList() else loadVocabulary()
+            try { ensureWhisper() } catch (_: AsrException) { /* reported when transcribing */ }
+        }
         created.start()
     }
 
@@ -116,6 +121,7 @@ class AsrService : Service() {
         @Volatile private var cancelled = false
         // Worker thread only. Previous windows of this hold, used as a short prompt. Never logged.
         private var sessionText = ""
+        val usesTestClip: Boolean get() = injected != null
 
         init {
             val fromFile = injectedClip()
@@ -446,13 +452,26 @@ class AsrService : Service() {
             val padded = pad + lead + body + pad
             body.fill(0f)
             val retry = DictationPipeline.clean(
-                engine.transcribe(padded, LANGUAGE, threads(), prompt), seconds,
+                engine.transcribe(padded, LANGUAGE, threads(), withVocabulary(prompt)), seconds,
             )
             padded.fill(0f)
             if (DictationPipeline.wordCount(retry) > DictationPipeline.wordCount(text)) text = retry
         }
         return text
     }
+
+    /** Worker thread only. The user's own dictation words for this hold. Never logged. */
+    private var vocabulary: List<String> = emptyList()
+
+    /** Read fresh each hold: the keyboard process writes the list. A missing file is an empty list. */
+    private fun loadVocabulary(): List<String> = try {
+        DictationVocabulary.reload(filesDir)
+        DictationVocabulary.promptWords(filesDir)
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun withVocabulary(carry: String): String = DictationPipeline.biasPrompt(vocabulary, carry)
 
     private fun transcribeRanges(
         engine: WhisperBridge, pcm: ShortArray, ranges: List<IntRange>, prompt: String,
@@ -463,7 +482,7 @@ class AsrService : Service() {
         if (ranges.isEmpty()) return ""
         for (window in DictationPipeline.whisperWindows(pcm, split = false)) {
             val carry = DictationPipeline.carryPrompt(if (committed.isBlank()) prompt else committed)
-            val raw = engine.transcribe(window.samples, LANGUAGE, threads(), carry)
+            val raw = engine.transcribe(window.samples, LANGUAGE, threads(), withVocabulary(carry))
             var text = DictationPipeline.clean(raw, window.seconds)
             window.samples.fill(0f)
             if (DictationPipeline.isJunkHallucination(text)) text = ""

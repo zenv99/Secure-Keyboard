@@ -985,6 +985,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     private void cleanupInternalStateForFinishInput() {
+        confirmDictatedWords();
         // Remove pending messages related to update suggestions
         mHandler.cancelUpdateSuggestionStrip();
         // Should do the following in onFinishInputInternal but until JB MR2 it's not called :(
@@ -1482,6 +1483,7 @@ public class LatinIME extends InputMethodService implements
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
         if (ei == null || ic == null) return;
         mInputLogic.commitComposingForAction();
+        confirmDictatedWords();
         final boolean noEnter = (ei.imeOptions & android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
         final boolean multiline = (ei.inputType & android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         final String pkg = android.os.Build.VERSION.SDK_INT >= 23 ? String.valueOf(ei.packageName) : "";
@@ -2101,8 +2103,52 @@ public class LatinIME extends InputMethodService implements
         mPushToTalkGesture = false; // also covers a slide off the key, which produces no key event
     }
 
+    private helium314.keyboard.voice.DictationWordLearner mDictationWordLearner;
+
+    private helium314.keyboard.voice.DictationWordLearner dictationWordLearner() {
+        if (mDictationWordLearner == null)
+            mDictationWordLearner = new helium314.keyboard.voice.DictationWordLearner(getFilesDir());
+        return mDictationWordLearner;
+    }
+
+    /** Dictation words are learned only where typing is: not in incognito, password or no-learning fields. */
+    private boolean dictationLearningAllowed() {
+        final SettingsValues sv = mSettings.getCurrent();
+        if (sv == null || sv.mIncognitoModeEnabled || !sv.mUsePersonalizedDicts) return false;
+        return !sv.mInputAttributes.mIsPasswordField && !sv.mInputAttributes.mNoLearning;
+    }
+
+    /**
+     * Learn the words of the last dictated phrase if it is still in the field (not undone or
+     * deleted). Called before the next dictation, before a send, and when the field closes.
+     */
+    public void confirmDictatedWords() {
+        final helium314.keyboard.voice.DictationWordLearner learner = mDictationWordLearner;
+        if (learner == null || !learner.getHasPending()) return;
+        if (!dictationLearningAllowed()) {
+            learner.drop();
+            return;
+        }
+        final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+        try {
+            learner.confirm(ic == null ? null : ic.getTextBeforeCursor(4000, 0));
+        } catch (RuntimeException e) {
+            learner.drop();
+        }
+    }
+
+    private void noteDictatedForLearning(@NonNull final String inserted) {
+        if (!dictationLearningAllowed()) return;
+        final java.io.File dir = getFilesDir();
+        final DictionaryFacilitator facilitator = mDictionaryFacilitator;
+        dictationWordLearner().onCommitted(inserted, word ->
+                facilitator != null && facilitator.isValidSpellingWord(word)
+                        && !app.securekeyboard.asr.DictationVocabulary.INSTANCE.contains(dir, word));
+    }
+
     /** Inserts text recognised on device by the push-to-talk service. */
     public void onDictatedText(@NonNull final String text) {
+        confirmDictatedWords();
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
         String toInsert = helium314.keyboard.voice.SpokenPunctuation.INSTANCE.apply(text.trim());
         if (toInsert.isEmpty()) return;
@@ -2149,6 +2195,7 @@ public class LatinIME extends InputMethodService implements
         mInputLogic.commitComposingKeepingText();
         if (!toInsert.trim().isEmpty()) {
             mInputLogic.mConnection.noteOwnInsert();
+            noteDictatedForLearning(toInsert);
             mDictatedThisHold = true;
             mHoldText = (mHoldText + " " + toInsert.trim()).trim();
             if (mHoldText.length() > 600) mHoldText = mHoldText.substring(mHoldText.length() - 600);

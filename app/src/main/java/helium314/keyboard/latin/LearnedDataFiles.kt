@@ -16,6 +16,7 @@ object LearnedDataFiles {
         if (name == AcceptedTypedWords.FILE_NAME) return true
         if (name == "learned_words.txt" || name == "learned_bigrams.txt") return true
         if (name == "correction_choices.txt") return true
+        if (name == app.securekeyboard.asr.DictationVocabulary.FILE_NAME) return true
         if (name == "text_replacements.txt" || name == "text_replacements.txt.bak") return true
         if (name.endsWith("user.dict")) return true
         if (name.startsWith("UserBinaryDictionary")) return true
@@ -47,6 +48,9 @@ object LearnedDataFiles {
             if (file.isFile && file.delete()) removed++
         }
         helium314.keyboard.latin.autocorrect.LearnedWords.forgetIfLoadedFrom(dir)
+        // Words learned from dictation go with everything else learned.
+        if (File(dir, app.securekeyboard.asr.DictationVocabulary.FILE_NAME).isFile) removed++
+        app.securekeyboard.asr.DictationVocabulary.wipe(dir)
         return removed
     }
 }

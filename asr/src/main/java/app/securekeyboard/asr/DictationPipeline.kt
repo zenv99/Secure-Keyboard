@@ -121,6 +121,9 @@ object DictationPipeline {
     /** Last few words only. A long prompt makes the next window repeat itself. */
     fun carryPrompt(committed: String): String = wordsOf(committed).takeLast(8).joinToString(" ")
 
+    /** The user's own words (see [DictationVocabulary]) ahead of the carry words, as whisper's initial prompt. */
+    fun biasPrompt(vocabulary: List<String>, carry: String): String = DictationVocabulary.biasPrompt(vocabulary, carry)
+
     /**
      * Append [next] after [previous], dropping a repeated word run from the one-second overlap.
      */

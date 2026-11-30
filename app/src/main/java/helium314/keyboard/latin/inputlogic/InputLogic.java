@@ -1014,6 +1014,7 @@ public final class InputLogic {
             // Commit first. A composing span makes performEditorAction a no-op in chat apps,
             // and the span is written back after the app clears the field.
             commitComposingForAction();
+            if (action != EnterKeyAction.NEWLINE) mLatinIME.confirmDictatedWords();
             if (action == EnterKeyAction.NEWLINE) {
                 handleNonSpecialCharacterEvent(event, inputTransaction, handler);
             } else {
