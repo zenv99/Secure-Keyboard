@@ -37,7 +37,9 @@ data class KeyboardId(
     val isSplitLayout: Boolean,
     val oneHandedModeEnabled: Boolean,
     val internalAction: KeyboardLayoutSet.InternalAction?,
-    val emojiSearchAvailable: Boolean
+    val emojiSearchAvailable: Boolean,
+    /** Enter shows a return arrow and adds a new line; the field's action is on its long press. */
+    val enterInsertsNewline: Boolean = false,
 ) {
     lateinit var editorInfo: EditorInfo // we don't want it in the data class constructor
 
@@ -62,6 +64,7 @@ data class KeyboardId(
         params.settingsValues?.mOneHandedModeEnabled ?: false,
         params.internalAction,
         params.emojiSearchAvailable,
+        params.settingsValues?.mEnterInsertsNewline ?: false,
     ) {
         editorInfo = params.editorInfo
     }
@@ -75,6 +78,17 @@ data class KeyboardId(
         return (imeOptions and EditorInfo.IME_FLAG_NAVIGATE_PREVIOUS) != 0
             || imeAction == EditorInfo.IME_ACTION_PREVIOUS
     }
+
+    /** The field declared an action (Send, Go, Search, Next, Done, Previous or its own label). */
+    val hasFieldAction get() = when (imeAction) {
+        EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_SEND,
+        EditorInfo.IME_ACTION_NEXT, EditorInfo.IME_ACTION_DONE, EditorInfo.IME_ACTION_PREVIOUS,
+        InputTypeUtils.IME_ACTION_CUSTOM_LABEL -> true
+        else -> false
+    }
+
+    /** The Enter key shows the return arrow: always in new-line mode, else when the field has no action. */
+    val enterShowsReturn get() = enterInsertsNewline || !hasFieldAction
 
     val isPasswordInput get() = InputTypeUtils.isAnyPasswordInputType(inputType)
 

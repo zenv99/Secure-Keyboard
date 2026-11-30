@@ -971,6 +971,19 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         };
     }
 
+    /**
+     * How far a finger must slide on the space bar before it is a slide and not a tap: three
+     * cursor steps (30 dp) or three quarters of a key, whichever is more. Shorter drift is a tap.
+     */
+    static int spaceSlideDistance(final int pointerStep, final int keyWidth) {
+        return Math.max(pointerStep * 3, keyWidth * 3 / 4);
+    }
+
+    private boolean isSpaceSlide(final int dX, final int dY) {
+        final int distance = spaceSlideDistance(sPointerStep, mKeyboard == null ? 0 : mKeyboard.mMostCommonKeyWidth);
+        return (long) dX * dX + (long) dY * dY >= (long) distance * distance;
+    }
+
     /** Arm the fluid trackpad at the current finger position. A following move does not jump. */
     private void enterTrackpad(final int x, final int y) {
         sTimerProxy.cancelKeyTimersOf(this);
@@ -996,6 +1009,12 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
 
             if (mTouchpadHandler.isInTouchpadMode()) {
                 mTouchpadHandler.onPointerMove(x, y);
+                return;
+            }
+            // A thumb tap drifts on the way to the next letter or up toward the rows. Until the
+            // finger has really slid, it is still a tap and types a space on release; the trackpad
+            // (or any space swipe) starts only after a hold or a slide past this distance.
+            if (!mInHorizontalSwipe && !mInVerticalSwipe && !isSpaceSlide(dX, dY)) {
                 return;
             }
 

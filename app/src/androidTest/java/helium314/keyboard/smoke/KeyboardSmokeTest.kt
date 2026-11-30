@@ -110,21 +110,39 @@ class KeyboardSmokeTest {
         assertTrue("enter inserted '$value'", value.contains("\n"))
     }
 
-    @Test fun checkKeySendsInASendFieldAndDoesNotInsertAPeriod() {
+    @Test fun enterInASendFieldIsANewLineAndAHoldSends() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_X_DM)
         waitForVoiceKey("Voice input")
         tapActionKey()
-        val actions = KeyboardTestActivity.instance!!.editorActions.toList()
-        assertTrue("send action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
-        assertTrue("period key must not be what the check tap did: '${text()}'", !text().endsWith("."))
+        assertTrue("enter did not add a new line: '${text()}'", text().contains("\n"))
+        assertTrue("period key must not be what the enter tap did: '${text()}'", !text().endsWith("."))
+        assertTrue("a tap ran the action: ${actions()}", actions().isEmpty())
+        holdActionKey()
+        assertTrue("send action not fired by the hold: ${actions()}", actions().contains(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
     }
 
-    @Test fun checkKeyFiresDone() {
+    @Test fun enterInADoneFieldIsANewLineAndAHoldFiresDone() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_DONE)
         waitForVoiceKey("Voice input")
         tapActionKey()
-        val actions = KeyboardTestActivity.instance!!.editorActions.toList()
-        assertTrue("done action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_DONE))
+        assertTrue("enter did not add a new line: '${text()}'", text().contains("\n"))
+        assertTrue("a tap ran the action: ${actions()}", actions().isEmpty())
+        holdActionKey()
+        assertTrue("done action not fired by the hold: ${actions()}", actions().contains(android.view.inputmethod.EditorInfo.IME_ACTION_DONE))
+    }
+
+    private fun actions() = KeyboardTestActivity.instance!!.editorActions.toList()
+
+    /** Hold Enter until its long-press key (the field's action) shows, then let go on it. */
+    private fun holdActionKey() {
+        val key = actionKeyNode()
+        val wrapper = device.findObject(By.res(instrumentation.targetContext.packageName, "keyboard_view_wrapper"))
+            ?: fail("keyboard view not found")
+        val b = key.visibleBounds
+        val x = b.centerX()
+        val y = wrapper.visibleBounds.top + b.centerY()
+        device.executeShellCommand("input swipe $x $y $x $y 1200")
+        Thread.sleep(600)
     }
 
     @Test fun periodKeyInsertsADot() {
@@ -164,7 +182,9 @@ class KeyboardSmokeTest {
      * multiline field, "Done", "Send", "Go"... elsewhere. The mic/send key (sk_voice_key)
      * can also read "Send", so it is skipped.
      */
-    private fun tapActionKey() {
+    private fun tapActionKey() = tapNode(actionKeyNode())
+
+    private fun actionKeyNode(): UiObject2 {
         val voiceKey = "${instrumentation.targetContext.packageName}:id/sk_voice_key"
         val names = listOf("Return", "Done", "Send", "Go", "Next", "Search", "Previous")
         val end = System.currentTimeMillis() + 60000
@@ -172,7 +192,7 @@ class KeyboardSmokeTest {
             val key = names.asSequence()
                 .flatMap { device.findObjects(By.desc(it)).asSequence() }
                 .firstOrNull { it.resourceName != voiceKey }
-            if (key != null) return tapNode(key)
+            if (key != null) return key
             Thread.sleep(300)
         }
         fail("check key not found (looked for $names)")
@@ -248,13 +268,16 @@ class KeyboardSmokeTest {
         assertTrue("garbled typing: '$typed'", typed.equals("hello", ignoreCase = true))
     }
 
-    @Test fun whatsAppCheckSendsAndTheFieldStaysEmpty() {
+    @Test fun whatsAppEnterHoldSendsAndTheFieldStaysEmpty() {
         SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_WHATSAPP)
         waitForVoiceKey("Voice input")
         for (ch in "hello") tapKey(ch.toString())
         tapCheckKey()
+        assertTrue("enter tap did not add a new line: '${text()}'", text().endsWith("\n"))
+        assertTrue("enter tap sent: ${actions()}", actions().isEmpty())
+        holdActionKey()
         val actions = KeyboardTestActivity.instance!!.editorActions.toList()
-        assertTrue("send action not fired: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
+        assertTrue("send action not fired by the hold: $actions", actions.contains(android.view.inputmethod.EditorInfo.IME_ACTION_SEND))
         Thread.sleep(700)
         assertTrue("text stayed after send: '${text()}'", text().isEmpty())
     }
@@ -288,7 +311,11 @@ class KeyboardSmokeTest {
         device.executeShellCommand("input motionevent UP $x $y")
         Thread.sleep(300)
         val after = text().length
-        assertTrue("hold deleted only ${before - after} of $before", before - after >= 20)
+        if (before - after < 20) {
+            val repeats = device.executeShellCommand("logcat -d -s SecureKeyboard.Repeat:I PointerTracker:D")
+                .lines().takeLast(20).joinToString(" | ")
+            fail("hold deleted only ${before - after} of $before at ($x,$y) delete=$b wrapper=${wrapper.visibleBounds}; repeats: $repeats")
+        }
         assertTrue("selection opened (${selectionLength()})", selectionLength() == 0)
         val log = device.executeShellCommand("logcat -d -s SecureKeyboard.Repeat:I")
         val gaps = Regex("dt=(\\d+)").findAll(log).map { it.groupValues[1].toInt() }.toList()
@@ -322,7 +349,8 @@ class KeyboardSmokeTest {
     }
 
     private fun checkKey(): UiObject2 {
-        val nodes = device.findObjects(By.desc("Send"))
+        // Enter reads "Return" in every box (its long press is the box's Send).
+        val nodes = device.findObjects(By.desc("Return"))
         return nodes
             .filter { it.resourceName?.endsWith("sk_voice_key") != true }
             .maxByOrNull { it.visibleBounds.bottom }

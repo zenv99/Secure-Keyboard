@@ -5,6 +5,7 @@
  */
 package helium314.keyboard.keyboard
 
+import java.util.Locale
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
@@ -747,6 +748,10 @@ class KeyboardSwitcher private constructor() {
             val languageOnSpacebarFormatType = LanguageOnSpacebarUtils.getLanguageOnSpacebarFormatType(newKeyboard.mId.subtype)
             val hasMultipleEnabledIMEsOrSubtypes = richImm.hasMultipleEnabledIMEsOrSubtypes(true)
             inputView.keyboardView.startDisplayLanguageOnSpacebar(subtypeChanged, languageOnSpacebarFormatType, hasMultipleEnabledIMEsOrSubtypes)
+            if (oldKeyboard != null && subtypeChanged) {
+                val subtype = newKeyboard.mId.subtype
+                inputView.keyboardView.flashLanguageOnSpacebar(subtype.middleDisplayName, subtype.locale.language.uppercase(Locale.ROOT))
+            }
 
             if (currentSettingsValues.needsToLookupSuggestions()
                 && (currentSettingsValues.mInlineEmojiSearch || currentSettingsValues.mSuggestEmojis)

@@ -151,8 +151,21 @@ sealed interface KeyData : AbstractKeyData {
             return Settings.getInstance().getInLocale(id, locale)
         }
 
-        private fun getActionKeyPopupKeys(params: KeyboardParams): SimplePopups? =
-            getActionKeyPopupKeyString(params.mId)?.let { createActionPopupKeys(it, params) }
+        private fun getActionKeyPopupKeys(params: KeyboardParams): SimplePopups? {
+            // New-line mode: the long press is the field's own action, alone, so holding and
+            // letting go runs it.
+            if (params.mId.enterInsertsNewline && params.mId.hasFieldAction && params.mId.internalAction == null)
+            {
+                val face = fieldActionPopupKey(params)
+                return SimplePopups(if (face.startsWith("!icon/")) listOf(face) else listOf(Key.POPUP_KEYS_HAS_LABELS, face))
+            }
+            return getActionKeyPopupKeyString(params.mId)?.let { createActionPopupKeys(it, params) }
+        }
+
+        private fun fieldActionPopupKey(params: KeyboardParams): String {
+            val face = KeyLabel.actionLabelOrIcon(params)
+            return "$face|${KeyboardCodesSet.PREFIX_CODE}key_field_action"
+        }
 
         private fun getActionKeyPopupKeyString(keyboardId: KeyboardId): String? {
             val action = keyboardId.imeAction

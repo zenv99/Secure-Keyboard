@@ -134,7 +134,8 @@ public class KeyDetector {
         final Key spaceUnderFinger = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
         if (spaceUnderFinger != null && spaceUnderFinger.isOnKey(getLayoutX(x), getLayoutY(y))
                 && spaceUnderFinger.squaredDistanceToEdge(getLayoutX(x), getLayoutY(y)) == 0) {
-            return spaceUnderFinger;
+            // Mid-word, the top edge of the space bar under a likely next letter is that letter.
+            return SpaceBoundary.adjust(mKeyboard, spaceUnderFinger, getLayoutX(x), getLayoutY(y));
         }
 
         int minDistance = Integer.MAX_VALUE;
@@ -171,6 +172,10 @@ public class KeyDetector {
         // Likely next letters claim the gap. A tap still inside its own key is left alone.
         if (primaryKey != null) {
             primaryKey = NextKeyBias.prefer(mKeyboard, primaryKey, touchX, touchY);
+        }
+        // After a complete word, the bottom edge of c, v, b, n or m is the space bar.
+        if (primaryKey != null) {
+            primaryKey = SpaceBoundary.adjust(mKeyboard, primaryKey, getLayoutX(x), getLayoutY(y));
         }
         return primaryKey;
     }

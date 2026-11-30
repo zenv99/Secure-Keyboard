@@ -61,6 +61,8 @@ import helium314.keyboard.latin.utils.Log;
 import helium314.keyboard.latin.utils.TypefaceUtils;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.WeakHashMap;
@@ -75,6 +77,11 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
 
     /* Space key and its icon and background. */
     private Key mSpaceKey;
+    @Nullable private String mFlashedLanguage;
+    @NonNull private String mFlashedLanguageShort = "";
+    private final Runnable mEndLanguageFlash = this::endLanguageFlash;
+    // a plain handler: View.postDelayed only runs once the view is attached
+    private final android.os.Handler mLanguageFlashHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     // Stuff to draw language name on spacebar.
     private final int mLanguageOnSpacebarFinalAlpha;
     private final ObjectAnimator mLanguageOnSpacebarFadeoutAnimator;
@@ -274,6 +281,31 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             case DrawingProxy.FADE_OUT -> cancelAndStartAnimators(
                     mAltCodeKeyWhileTypingFadeinAnimator, mAltCodeKeyWhileTypingFadeoutAnimator);
         }
+    }
+
+    /**
+     * After a language switch the space bar shows the new language for a moment, then goes
+     * back to its usual label.
+     */
+    public void flashLanguageOnSpacebar(@NonNull final String name, @NonNull final String shortName) {
+        mLanguageFlashHandler.removeCallbacks(mEndLanguageFlash);
+        mFlashedLanguage = name.isEmpty() ? null : name;
+        mFlashedLanguageShort = shortName;
+        invalidateKey(mSpaceKey);
+        if (mFlashedLanguage != null) mLanguageFlashHandler.postDelayed(mEndLanguageFlash, SpaceBarLabel.LANGUAGE_FLASH_MS);
+    }
+
+    /** The language name the space bar shows right now after a switch, or null. */
+    @Nullable
+    public String flashedLanguage() {
+        return mFlashedLanguage;
+    }
+
+    private void endLanguageFlash() {
+        mLanguageFlashHandler.removeCallbacks(mEndLanguageFlash);
+        if (mFlashedLanguage == null) return;
+        mFlashedLanguage = null;
+        invalidateKey(mSpaceKey);
     }
 
     public void setLanguageOnSpacebarAnimAlpha(final int alpha) {
@@ -481,6 +513,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mDrawingPreviewPlacerView.removeAllViews();
+        endLanguageFlash();
     }
 
     // Implements {@link DrawingProxy@showPopupKeysKeyboard(Key,PointerTracker)}.
@@ -720,7 +753,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         final int code = key.getCode();
         if (code == Constants.CODE_SPACE) {
             // If input language are explicitly selected.
-            if (mLanguageOnSpacebarFormatType != LanguageOnSpacebarUtils.FORMAT_TYPE_NONE) {
+            if (mLanguageOnSpacebarFormatType != LanguageOnSpacebarUtils.FORMAT_TYPE_NONE || mFlashedLanguage != null) {
                 drawLanguageOnSpacebar(key, canvas, paint);
             }
             // Whether space key needs to show the "..." popup hint for special purposes
@@ -820,12 +853,22 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         paint.setTextScaleX(1.0f);
         // The label used to be the subtype name from layoutLanguageOnSpacebar. Scaling that
         // name onto the narrower space bar painted one gray glyph. Draw "space", or nothing.
-        final String spaceText = SpaceBarLabel.visibleText(Settings.getValues().mSpaceBarText);
-        paint.setTypeface(KeyboardTypeface.resolve(spaceText, Typeface.DEFAULT));
-        if (!fitsTextIntoWidth(width, spaceText, paint) || paint.getTextScaleX() < 0.99f) {
+        // Right after a language switch the new language shows instead, shortened if it is too long.
+        final String usual = SpaceBarLabel.visibleText(Settings.getValues().mSpaceBarText);
+        final boolean flashing = mFlashedLanguage != null;
+        final String spaceText = SpaceBarLabel.pick(
+                flashing ? Arrays.asList(mFlashedLanguage, mFlashedLanguageShort, usual) : Collections.singletonList(usual),
+                text -> {
+                    paint.setTypeface(KeyboardTypeface.resolve(text, Typeface.DEFAULT));
+                    final boolean fits = fitsTextIntoWidth(width, text, paint) && paint.getTextScaleX() >= 0.99f;
+                    paint.setTextScaleX(1.0f);
+                    return fits;
+                });
+        if (spaceText == null) {
             paint.setTextScaleX(1.0f);
             return;
         }
+        paint.setTypeface(KeyboardTypeface.resolve(spaceText, Typeface.DEFAULT));
         final float descent = paint.descent();
         final float textHeight = -paint.ascent() + descent;
         final float baseline = height / 2f + textHeight / 2;
@@ -836,7 +879,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             paint.clearShadowLayer();
         }
         paint.setColor(mLanguageOnSpacebarTextColor);
-        paint.setAlpha(mLanguageOnSpacebarAnimAlpha);
+        paint.setAlpha(flashing ? mLanguageOnSpacebarFinalAlpha : mLanguageOnSpacebarAnimAlpha);
         canvas.drawText(spaceText, width / 2f, baseline - descent, paint);
         paint.clearShadowLayer();
         paint.setTextScaleX(1.0f);

@@ -143,6 +143,18 @@ class ShadowInputMethodService {
         /** SearchView / Compose sometimes refuse cursor reads and never call onUpdateSelection. */
         var cursorReadsReturnNull = false
         var extractedTextIncludesContents = false
+        /** A busy app: setSelection is applied later, by [applyOneSelection]. Reads see the old caret meanwhile. */
+        var selectionLags = false
+        val pendingSelections = kotlin.collections.ArrayDeque<Pair<Int, Int>>()
+
+        /** Applies the oldest queued setSelection. @return old and new caret, or null if none was queued. */
+        fun applyOneSelection(): IntArray? {
+            val (start, end) = pendingSelections.removeFirstOrNull() ?: return null
+            val old = intArrayOf(selectionStart, selectionEnd, start, end)
+            selectionStart = start
+            selectionEnd = end
+            return old
+        }
 
         // convenience for access
         val textBeforeCursor get() = text.substring(0, selectionStart)
@@ -170,6 +182,8 @@ class ShadowInputMethodService {
             enterPresses = 0
             cursorReadsReturnNull = false
             extractedTextIncludesContents = false
+            selectionLags = false
+            pendingSelections.clear()
         }
     }
 
@@ -263,6 +277,10 @@ class ShadowInputMethodService {
             return false
         }
         override fun setSelection(p0: Int, p1: Int): Boolean {
+            if (selectionLags) {
+                pendingSelections.addLast(p0 to p1)
+                return true
+            }
             selectionStart = p0
             selectionEnd = p1
             // todo: call InputMethodService.onUpdateSelection(int, int, int, int, int, int), but only after batch edit is done!
@@ -307,6 +325,17 @@ class ShadowInputMethodService {
                     text = text.substring(0, selectionStart) + text.substring(selectionEnd)
                 }
                 selectionEnd = selectionStart
+                return true
+            }
+            // Arrow keys move the caret like a TextView: collapse a selection, stop at either end.
+            if (p0.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || p0.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                val left = p0.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                val target = if (selectionStart != selectionEnd) {
+                    if (left) selectionStart else selectionEnd
+                } else if (left) (selectionStart - 1).coerceAtLeast(0)
+                else (selectionStart + 1).coerceAtMost(text.length)
+                selectionStart = target
+                selectionEnd = target
                 return true
             }
             val textToAdd = when (p0.keyCode) {

@@ -779,7 +779,11 @@ class InputLogicTest {
         lastAddedWord = ""
         functionalKeyPress(KeyCode.DELETE)
         assertEquals("hullo", text)
-        // The kept spelling goes to user history.
+        // Nothing is learned until the restored spelling is kept: typing on past it keeps it,
+        // and the kept spelling goes to user history.
+        assertEquals("", lastAddedWord)
+        chainInput(" ")
+        assertEquals("hullo ", text)
         assertEquals("hullo", lastAddedWord)
         // Later, in a fresh field, the same correction is offered and not made.
         setText("")
@@ -988,7 +992,65 @@ class InputLogicTest {
         assertTrue(text.endsWith("garden gate"))
     }
 
+    /** Zen, Nov 30: drag the cursor back onto a slip, the fix shows, a tap replaces the word, and it is learned. */
+    @Test fun movingBackOntoATypoOffersTheFixAndTheSlipIsLearned() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        ShadowFacilitator2.guesses["ocet"] = "over"
+        try {
+            chainInput("ocet the lazy dog")
+            assertEquals("ocet the lazy dog", text)
+            setCursorPosition(2) // a space-bar drag or a tap into "ocet"
+            val strip = stripAfterResume()
+            assertTrue("over" in strip, "strip after moving back: $strip resumed=${composer.isResumed} typed=${composer.typedWord} " +
+                "facilitator=${InputLogic::class.java.getDeclaredField("mDictionaryFacilitator").apply { isAccessible = true }.get(inputLogic)?.javaClass}")
+            pickSuggestion("over")
+            handleMessages()
+            assertEquals("over the lazy dog", text)
+            // The guess is gone: only the learned fix can turn the next "ocet" into "over".
+            ShadowFacilitator2.guesses.clear()
+            setCursorPosition(text.length)
+            // The input() helper expects text to change only with a strip autocorrection; a learned fix is not one.
+            typeWithGaps(" ocet ", 0)
+            assertEquals("over the lazy dog over ", text)
+            // Wiping learned data forgets it.
+            LearnedDataFiles.deleteUserHistoryFiles(latinIME.filesDir)
+            assertEquals(null, helium314.keyboard.latin.autocorrect.CorrectionChoices.fixChoice("ocet"))
+            typeWithGaps("ocet ", 0)
+            assertEquals("over the lazy dog over ocet ", text)
+        } finally {
+            ShadowFacilitator2.guesses.clear()
+        }
+    }
+
+    /** Moving back onto an autocorrected word offers what was typed; picking it keeps it from then on. */
+    @Test fun movingBackOntoAnAutocorrectedWordOffersWhatWasTyped() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        chainInput("teh")
+        getAutocorrectedWithSpaceAfter("the", "teh")
+        assertEquals("the ", text)
+        setCursorPosition(2)
+        val strip = stripAfterResume()
+        assertTrue("teh" in strip, "strip after moving back: $strip")
+        pickSuggestion("teh")
+        handleMessages()
+        assertEquals("teh ", text)
+        assertTrue(helium314.keyboard.latin.autocorrect.AcceptedTypedWords.remembers("teh"))
+    }
+
     // ------- helper functions ---------
+
+    /** Resumed suggestions are looked up on the suggestion thread; wait for them to reach the strip. */
+    private fun stripAfterResume(): List<String> {
+        var words = emptyList<String>()
+        for (i in 0 until 100) {
+            handleMessages()
+            val sw = inputLogic.mSuggestedWords
+            words = (0 until sw.size).map { sw.getWord(it) }
+            if (sw.inputStyle == InputStyle.RECORRECTION && words.size > 1) break
+            Thread.sleep(20)
+        }
+        return words
+    }
 
     // should be called before every test, so the same state is guaranteed
     @BeforeTest
@@ -999,7 +1061,7 @@ class InputLogicTest {
         lastAddedWord = ""
 
         // reset settings and words a previous undo asked us to leave alone
-        latinIME.prefs().edit { clear() }
+        latinIME.prefs().edit(commit = true) { clear() } // commit: apply() goes through QueuedWork, whose Handler an earlier test class built without ShadowHandler
         val files = latinIME.filesDir
         java.io.File(files, helium314.keyboard.latin.autocorrect.AcceptedTypedWords.FILE_NAME).delete()
         java.io.File(files, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME).delete()
@@ -1218,6 +1280,205 @@ class InputLogicTest {
         assertEquals(0, delayedMessages.size)
     }
 
+    // Space-bar trackpad. The editor reports each caret move back, as a real field does.
+    private val trackpadListener get() = latinIME.mKeyboardActionListener
+    private fun trackpadOn() {
+        trackpadListener.onCustomRequest(helium314.keyboard.keyboard.KeyboardActionListener.CustomAction.TOUCHPAD_ON)
+        handleMessages()
+    }
+    private fun trackpadOff() {
+        trackpadListener.onCustomRequest(helium314.keyboard.keyboard.KeyboardActionListener.CustomAction.TOUCHPAD_OFF)
+        handleMessages()
+    }
+    private val trackpadArrows get() = trackpadListener.javaClass.getDeclaredField("trackpadArrows")
+        .apply { isAccessible = true }.get(trackpadListener) as Boolean
+    private fun trackpadStep(graphemes: Int) {
+        val apply = trackpadListener.javaClass.getDeclaredMethod("applyTrackpadSteps",
+            helium314.keyboard.keyboard.TrackpadSteps::class.java).apply { isAccessible = true }
+        val oldStart = selectionStart
+        val oldEnd = selectionEnd
+        apply.invoke(trackpadListener, helium314.keyboard.keyboard.TrackpadSteps(graphemes, 0, 0f))
+        if (oldStart != selectionStart || oldEnd != selectionEnd)
+            latinIME.onUpdateSelection(oldStart, oldEnd, selectionStart, selectionEnd, composingStart, composingEnd)
+        handleMessages()
+    }
+
+    /**
+     * A steady drag on a busy app: each setSelection lands two frames late, and its
+     * onUpdateSelection arrives then. The caret must move one way only and end where the finger stops.
+     */
+    private fun steadyDragOnABusyApp(direction: Int, from: Int = if (direction > 0) 4 else 40): List<Int> {
+        setText("the quick brown fox jumps over the lazy dog")
+        setCursorPosition(from)
+        trackpadOn()
+        ShadowInputMethodService.selectionLags = true
+        val seen = mutableListOf<Int>()
+        fun deliverOne() {
+            val moved = ShadowInputMethodService.applyOneSelection() ?: return
+            latinIME.onUpdateSelection(moved[0], moved[1], moved[2], moved[3], composingStart, composingEnd)
+            handleMessages()
+        }
+        val apply = trackpadListener.javaClass.getDeclaredMethod("applyTrackpadSteps",
+            helium314.keyboard.keyboard.TrackpadSteps::class.java).apply { isAccessible = true }
+        repeat(12) { frame ->
+            apply.invoke(trackpadListener, helium314.keyboard.keyboard.TrackpadSteps(direction * 2, 0, 0f))
+            if (frame % 2 == 1) deliverOne() // the app keeps up with every other frame only
+            seen += connection.expectedSelectionStart
+        }
+        while (ShadowInputMethodService.pendingSelections.isNotEmpty()) { deliverOne(); seen += connection.expectedSelectionStart }
+        ShadowInputMethodService.selectionLags = false
+        trackpadOff()
+        seen += selectionStart
+        return seen
+    }
+
+    @Test fun aSteadyRightDragMovesOnlyRightAndLandsWhereTheFingerStops() {
+        val seen = steadyDragOnABusyApp(+1)
+        assertEquals(seen.sorted(), seen, "snapped back: $seen")
+        assertEquals(4 + 24, seen.last(), "landed at: $seen")
+        assertEquals(4 + 24, connection.expectedSelectionStart)
+    }
+
+    @Test fun aSteadyLeftDragMovesOnlyLeftAndLandsWhereTheFingerStops() {
+        val seen = steadyDragOnABusyApp(-1)
+        assertEquals(seen.sortedDescending(), seen, "snapped back: $seen")
+        assertEquals(40 - 24, seen.last(), "landed at: $seen")
+        assertEquals(40 - 24, connection.expectedSelectionStart)
+    }
+
+    @Test fun aRightDragPastTheEndStopsAtTheEndOnABusyApp() {
+        val seen = steadyDragOnABusyApp(+1, from = 30)
+        assertEquals(seen.sorted(), seen, "snapped back: $seen")
+        assertTrue(seen.all { it <= 43 }, "went past the end: $seen")
+        assertEquals(43, seen.last())
+    }
+
+    @Test fun aLeftDragPastTheStartStopsAtTheStartOnABusyApp() {
+        val seen = steadyDragOnABusyApp(-1, from = 13)
+        assertEquals(seen.sortedDescending(), seen, "snapped back: $seen")
+        assertTrue(seen.all { it >= 0 }, "went past the start: $seen")
+        assertEquals(0, seen.last())
+    }
+
+    /**
+     * The app reports an old caret after each step (a late, out-of-order update). The drag sets the
+     * caret from where it started plus the total travel, the same way in both directions.
+     */
+    private fun dragWithStaleReports(direction: Int, from: Int): List<Int> {
+        setText("the quick brown fox jumps over the lazy dog")
+        setCursorPosition(from)
+        trackpadOn()
+        val seen = mutableListOf<Int>()
+        val apply = trackpadListener.javaClass.getDeclaredMethod("applyTrackpadSteps",
+            helium314.keyboard.keyboard.TrackpadSteps::class.java).apply { isAccessible = true }
+        var previous = from
+        repeat(8) {
+            apply.invoke(trackpadListener, helium314.keyboard.keyboard.TrackpadSteps(direction * 3, 0, 0f))
+            // the editor answers with the caret from the step before
+            latinIME.onUpdateSelection(selectionStart, selectionEnd, previous, previous, composingStart, composingEnd)
+            handleMessages()
+            previous = selectionStart
+            seen += selectionStart
+        }
+        trackpadOff()
+        seen += selectionStart
+        return seen
+    }
+
+    @Test fun staleCaretReportsDoNotPullARightDragBack() {
+        val seen = dragWithStaleReports(+1, 4)
+        assertEquals((1..8).map { 4 + 3 * it } + (4 + 24), seen)
+    }
+
+    @Test fun staleCaretReportsDoNotPullALeftDragBack() {
+        val seen = dragWithStaleReports(-1, 40)
+        assertEquals((1..8).map { 40 - 3 * it } + (40 - 24), seen)
+    }
+
+    @Test fun aDragThatHitsTheEndComesBackAtOnce() {
+        setText("one two three")
+        setCursorPosition(10)
+        trackpadOn()
+        trackpadStep(20)
+        assertEquals(13, selectionStart)
+        trackpadStep(-2)
+        assertEquals(11, selectionStart, "travel past the end is not stored up")
+        trackpadOff()
+    }
+
+    @Test fun trackpadMovesLeftThenRight() {
+        setText("hello world")
+        trackpadOn()
+        assertEquals(false, trackpadArrows, "a normal field uses setSelection, not arrow keys")
+        trackpadStep(-3)
+        assertEquals(8, selectionStart)
+        trackpadStep(-2)
+        assertEquals(6, selectionStart)
+        trackpadStep(2)
+        assertEquals(8, selectionStart)
+        trackpadStep(1)
+        trackpadStep(1)
+        assertEquals(10, selectionStart)
+        assertEquals(10, connection.expectedSelectionStart)
+        trackpadOff()
+        assertEquals(10, selectionStart)
+        assertEquals("hello world", text)
+    }
+
+    @Test fun trackpadMovesRightFromTheMiddle() {
+        setText("one two three")
+        setCursorPosition(2)
+        trackpadOn()
+        trackpadStep(4)
+        assertEquals(6, selectionStart)
+        trackpadStep(8)
+        assertEquals(13, selectionStart, "stops at the end of the text")
+        trackpadStep(-1)
+        assertEquals(12, selectionStart)
+        trackpadOff()
+    }
+
+    @Test fun trackpadDragDoesNotReopenTheWordUnderTheCaret() {
+        setText("hello world")
+        trackpadOn()
+        trackpadStep(-4)
+        trackpadStep(2)
+        trackpadStep(-1)
+        trackpadStep(1)
+        assertEquals(-1, composingStart, "no composing region while the finger is down")
+        assertEquals(9, selectionStart)
+        trackpadOff()
+    }
+
+    @Test fun trackpadArrowFallbackMovesBothWays() {
+        currentInputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+        setText("hello world")
+        trackpadOn()
+        assertEquals(true, trackpadArrows)
+        trackpadStep(-3)
+        assertEquals(8, selectionStart)
+        trackpadStep(2)
+        assertEquals(10, selectionStart)
+        assertEquals(10, connection.expectedSelectionStart)
+        trackpadStep(-1)
+        assertEquals(9, selectionStart)
+        assertEquals(-1, composingStart)
+        trackpadOff()
+        currentInputType = InputType.TYPE_CLASS_TEXT
+    }
+
+    @Test fun trackpadKeepsGraphemesWhole() {
+        setText("a\uD83D\uDE00b")
+        trackpadOn()
+        trackpadStep(-1)
+        assertEquals(3, selectionStart)
+        trackpadStep(-1)
+        assertEquals(1, selectionStart, "the emoji is one step")
+        trackpadStep(1)
+        assertEquals(3, selectionStart)
+        trackpadOff()
+    }
+
 }
 
 private var currentScript = ScriptUtils.SCRIPT_LATIN
@@ -1272,7 +1533,10 @@ class ShadowFacilitator2 {
                          blockPotentiallyOffensive: Boolean) {
         lastAddedWord = suggestion
     }
+    @Implementation
+    fun recorrectionGuess(word: String): String? = guesses[word]
     companion object {
         var lastAddedWord = ""
+        val guesses = HashMap<String, String>()
     }
 }

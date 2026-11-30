@@ -177,6 +177,12 @@ object KeyLabel {
         params.mId.internalAction?.let { return it.label }
         if (params.mId.isMultiLine && params.mId.element == KeyboardElement.ALPHABET_MANUAL_SHIFTED)
             return "!icon/enter_key"
+        if (params.mId.enterInsertsNewline) return "!icon/enter_key"
+        return actionLabelOrIcon(params)
+    }
+
+    /** The icon (or label) of the field's own action: Go, Search, Send, Next, Done, Previous or its label. */
+    fun actionLabelOrIcon(params: KeyboardParams): String {
         val iconName = when (params.mId.imeAction) {
             EditorInfo.IME_ACTION_GO               -> KeyboardIconsSet.NAME_GO_KEY
             EditorInfo.IME_ACTION_SEARCH           -> KeyboardIconsSet.NAME_SEARCH_KEY

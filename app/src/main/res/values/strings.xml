@@ -76,6 +76,11 @@
     <string name="language_switch_key_switch_both">Switch both</string>
     <!-- Option to show language switch key -->
     <string name="show_language_switch_key">Language switch key</string>
+    <!-- Preferences item: the Enter key always adds a new line -->
+    <string name="enter_inserts_newline">Enter key adds a new line</string>
+    <string name="enter_inserts_newline_summary">Hold Enter to send, search, go or move to the next field</string>
+    <!-- Shown when Enter is tapped in a one-line box where a new line cannot go. %s is Send, Go, Search, Next or Done -->
+    <string name="enter_hold_for_action">Hold Enter for %s</string>
     <!-- Option for setting whether language switch key should switch internal layouts only, or also to other keyboards -->
     <string name="language_switch_key_behavior">Language switch key behavior</string>
     <!-- Option to show shortcut key to emoji palettes -->
@@ -730,6 +735,10 @@ New dictionary:
     <string name="delete">Delete</string>
     <!-- Text for application version -->
     <string name="version_text">Version %s</string>
+    <!-- Settings row under the version. Opens the releases page in the browser; the keyboard itself does no network. -->
+    <string name="check_for_updates">Check for updates</string>
+    <string name="check_for_updates_summary">Opens the releases page in your browser</string>
+    <string name="check_for_updates_no_browser">No browser found to open the releases page</string>
     <!-- User dictionary settings. Label to put before the shortcut field (once a shortcut is registered, the user can type the shortcut and get the word it points to in the suggestions). -->
     <string name="user_dict_settings_add_shortcut_option_name">Shortcut:</string>
     <!-- User dictionary settings. Label to put before the weight field -->
@@ -1091,4 +1100,47 @@ YOUR CONTROLS
 • Text correction > Wipe everything learned deletes all of it.
 • Text correction > Personalized suggestions turns learning off.</string>
     <string name="voice_finishing" translatable="false">Finishing dictation</string>
+    <!-- Voice dictation languages -->
+    <string name="voice_languages_title">Voice dictation languages</string>
+    <string name="voice_languages_summary">Choose the dictation language and add voice packs</string>
+    <string name="voice_languages_intro">English voice is built in and free. For other languages, add the free voice pack once. It stays on your phone.</string>
+    <string name="voice_language_choice_title">Dictate in</string>
+    <string name="voice_language_keyboard">Same as the keyboard (follows the globe key)</string>
+    <string name="voice_language_english">English (built in)</string>
+    <string name="voice_language_auto">Detect the language automatically</string>
+    <string name="voice_pack_add">Add a voice language</string>
+    <string name="voice_packs_installed_title">Voice packs on this phone</string>
+    <string name="voice_packs_none">None yet.</string>
+    <string name="voice_pack_multilingual">Multilingual voice pack (Indonesian, Spanish, French and about 96 more)</string>
+    <string name="voice_pack_size_mb">about %1$d MB</string>
+    <string name="voice_pack_remove">Remove</string>
+    <string name="voice_pack_remove_confirm">Remove this voice pack? You can add it again any time. English stays.</string>
+    <string name="voice_pack_removed">The voice pack was removed.</string>
+    <string name="voice_pack_locked_note">Dictating in a downloaded language is part of the unlock. English stays free.</string>
+    <string name="voice_pack_get_title">Get a voice pack</string>
+    <string name="voice_pack_explainer">Your keyboard can\'t reach the internet, which keeps your typing private. We\'ll open your browser to download the voice pack, then you bring it back here.</string>
+    <string name="voice_pack_option_browser">I\'ll download it in my browser (most private)</string>
+    <string name="voice_pack_option_browser_hint">Your browser saves the file in Downloads. Then come back and tap \"I\'ve downloaded it\".</string>
+    <string name="voice_pack_copy_link">Copy link</string>
+    <string name="voice_pack_link_copied">Link copied</string>
+    <string name="voice_pack_downloaded">I\'ve downloaded it</string>
+    <string name="voice_pack_back">Back</string>
+    <string name="voice_pack_no_picker">No file picker found on this phone.</string>
+    <string name="voice_pack_checking">Checking the voice pack…</string>
+    <string name="voice_pack_ready">Your multilingual voice is ready. You can delete the downloaded copy now.</string>
+    <string name="voice_pack_rejected">This file isn\'t a Secure Keyboard voice pack, or it changed during the download. Nothing was installed. Please download it again in your browser.</string>
+    <string name="voice_pack_low_storage">Your phone needs %1$s free to add this voice pack. Free up some space and try again.</string>
+    <string name="voice_pack_failed">The voice pack couldn\'t be copied. Please try again.</string>
+    <string name="voice_pack_delete_download">Delete the downloaded copy</string>
+    <string name="voice_pack_download_deleted">The downloaded copy was deleted.</string>
+    <string name="voice_pack_download_not_deleted">The downloaded copy couldn\'t be deleted here. You can delete it in your Downloads.</string>
+    <!-- Unlock for dictation in downloaded languages -->
+    <string name="unlock_title" translatable="false">Support Secure Keyboard 💙</string>
+    <string name="unlock_body" translatable="false">English dictation is free. A one-time $2.99 unlocks dictation in the languages you download, and helps one independent developer keep your typing private: no internet access, no tracking and no ads, ever.</string>
+    <string name="unlock_buy" translatable="false">Unlock for $2.99</string>
+    <string name="unlock_have_key" translatable="false">I have a key</string>
+    <string name="unlock_paste_label" translatable="false">Paste your unlock key here:</string>
+    <string name="unlock_button" translatable="false">Unlock</string>
+    <string name="unlock_done" translatable="false">Dictation in your downloaded languages is unlocked. Thank you!</string>
+    <string name="unlock_bad_key" translatable="false">That key is not valid. Paste the whole key, starting with SK1-.</string>
 </resources>

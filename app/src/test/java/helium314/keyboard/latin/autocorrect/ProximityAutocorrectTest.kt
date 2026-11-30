@@ -24,6 +24,50 @@ class ProximityAutocorrectTest {
         assertEquals("correct", got, ProximityAutocorrect.lastDebug + " edits=" + ProximityAutocorrect.editCount("xoredrt", "correct"))
     }
 
+    @Test fun theSpaceBarCanStandForTheLetterAboveIt() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("over", 171), w("o", 60), w("know", 190), w("k", 50), w("the", 250), w("way", 200),
+            w("me", 220), w("men", 160), w("mean", 170),
+        ))
+        assertEquals("over", ProximityAutocorrect.spaceForLetter("o", "er", words))
+        assertEquals("know", ProximityAutocorrect.spaceForLetter("k", "ow", words))
+        // The fragment is a word: nothing is joined.
+        assertEquals(null, ProximityAutocorrect.spaceForLetter("the", "way", words))
+        // "a" and "i" are words on their own.
+        assertEquals(null, ProximityAutocorrect.spaceForLetter("a", "er", words))
+        // No common word comes out.
+        assertEquals(null, ProximityAutocorrect.spaceForLetter("me", "xq", words))
+    }
+
+    /** Zen, Nov 30: 1.0.17 typed worse than 1.0.16. The 1.0.17 rules C1, C2 and C3 ship off. */
+    @Test fun spaceEdgeSpaceForLetterAndSlipRulesShipOff() {
+        helium314.keyboard.latin.TypingAddons.setDefaults()
+        kotlin.test.assertFalse(helium314.keyboard.latin.TypingAddons.spaceEdge)
+        kotlin.test.assertFalse(helium314.keyboard.latin.TypingAddons.spaceForLetter)
+        kotlin.test.assertFalse(helium314.keyboard.latin.TypingAddons.slipRules)
+    }
+
+    /** C3, off by default since 1.0.19: checked with the rules turned on. */
+    @Test fun neighbourSlipsCountAsHalfAnEdit() {
+        helium314.keyboard.latin.TypingAddons.slipRules = true
+        try {
+            val words = ProximityAutocorrect.ListWords(listOf(
+                w("over", 171), w("oct", 132), w("once", 151), w("ice", 137), w("let", 138),
+                w("afternoon", 150), w("after", 200), w("word", 180), w("was", 230),
+            ))
+            // Two neighbouring slips to a common word beat dropping a typed letter for a rarer one.
+            assertEquals("over", ProximityAutocorrect.correct("ocet", words), ProximityAutocorrect.lastDebug)
+            // Five neighbouring slips on a nine-letter word.
+            assertEquals("afternoon", ProximityAutocorrect.correct("afyedbikn", words), ProximityAutocorrect.lastDebug)
+            // A missed letter is still put back.
+            assertEquals("word", ProximityAutocorrect.correct("wrd", words), ProximityAutocorrect.lastDebug)
+            assertEquals(2, ProximityAutocorrect.editHalves("ocet", "over"))
+            assertEquals(2, ProximityAutocorrect.editHalves("ocet", "oct"))
+        } finally {
+            helium314.keyboard.latin.TypingAddons.slipRules = false
+        }
+    }
+
     @Test fun fastPhoneTypos() {
         val words = ProximityAutocorrect.ListWords(VOCAB + listOf(
             w("the", 220), w("up", 180), w("pick", 160), w("groceries", 140),
@@ -783,5 +827,20 @@ class ProximityAutocorrectTest {
             doctor teacher driver farmer baker artist writer singer dancer player coach judge
             happy little brown fox jumps over lazy dog while people watch from the garden gate
         """.trimIndent().split(Regex("\\s+")).map { it.lowercase() }.filter { it.length >= 3 }.distinct()
+    }
+
+    /** Zen, 1.0.17, Nov 30: "ocet" stayed in the first sentence after the update, while the word list was still read. */
+    @Test fun twoNeighbourSlipsWithoutTheWordList() {
+        val words = ProximityAutocorrect.ListWords(listOf(
+            w("over", 171), w("oct", 99), w("ice", 137), w("let", 138), w("once", 151), w("here", 160),
+            w("the", 250), w("loop", 123), w("thing", 170),
+        ))
+        assertEquals("over", ProximityAutocorrect.neighbourSlips("ocet", words))
+        // A word of its own, slang, a first-letter change or a far key is left alone.
+        assertNull(ProximityAutocorrect.neighbourSlips("over", words))
+        assertNull(ProximityAutocorrect.neighbourSlips("lowkey", words))
+        assertNull(ProximityAutocorrect.neighbourSlips("gede", words))
+        assertNull(ProximityAutocorrect.neighbourSlips("lolpm", words))
+        assertNull(ProximityAutocorrect.neighbourSlips("ozer", ProximityAutocorrect.ListWords(listOf(w("over", 171)))))
     }
 }

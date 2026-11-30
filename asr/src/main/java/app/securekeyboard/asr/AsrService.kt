@@ -37,6 +37,10 @@ class AsrService : Service() {
     private var pendingStart = false // MSG_START received, microphone not open yet (main thread only)
     private var pendingClient: Messenger? = null
     private var whisper: WhisperBridge? = null // worker thread only
+    private var whisperPath = "" // model file the loaded whisper came from (worker thread only)
+    private var startLanguage = LANGUAGE // language of the newest MSG_START (main thread only)
+    // Language of the current hold: "en" uses the built-in model, anything else (or "auto") a voice pack.
+    @Volatile private var sessionLanguage = LANGUAGE
     // Worker thread. Reset when a hold starts. Timings only, never audio or text.
     private var loadMs = 0L
     private var holdDecodeMs = 0L
@@ -47,7 +51,10 @@ class AsrService : Service() {
 
     private val incoming = Handler(Looper.getMainLooper()) { message ->
         when (message.what) {
-            MSG_START -> { pendingStart = true; startToken++; handleStart(message.replyTo, startToken); true }
+            MSG_START -> {
+                startLanguage = DictationLanguages.sanitize(message.data?.getString(KEY_LANGUAGE))
+                pendingStart = true; startToken++; handleStart(message.replyTo, startToken); true
+            }
             MSG_STOP -> {
                 stopAt = System.currentTimeMillis()
                 // Released before the microphone was even opened (fast tap / retry window): cancel that start, otherwise
@@ -104,7 +111,15 @@ class AsrService : Service() {
         }
         recorder = created
         // Load the model while the user is still speaking, to hide start-up latency.
-        worker.execute { try { ensureWhisper() } catch (_: AsrException) { /* reported when transcribing */ } }
+        // A test clip (CI dictation gates) decodes with no personal words, so gate results stay comparable.
+        val testClip = created.usesTestClip
+        val language = startLanguage
+        worker.execute {
+            sessionLanguage = language
+            // The personal word list is English only.
+            vocabulary = if (testClip || language != LANGUAGE) emptyList() else loadVocabulary()
+            try { ensureWhisper() } catch (_: AsrException) { /* reported when transcribing */ }
+        }
         created.start()
     }
 
@@ -116,6 +131,7 @@ class AsrService : Service() {
         @Volatile private var cancelled = false
         // Worker thread only. Previous windows of this hold, used as a short prompt. Never logged.
         private var sessionText = ""
+        val usesTestClip: Boolean get() = injected != null
 
         init {
             val fromFile = injectedClip()
@@ -387,13 +403,17 @@ class AsrService : Service() {
 
     // worker thread only
     private fun ensureWhisper(): WhisperBridge {
-        whisper?.let { return it }
         val started = System.currentTimeMillis()
+        // English: the model built into the APK. Other languages: the imported voice pack.
+        val file = if (sessionLanguage == LANGUAGE) ModelStore(this).ensure()
+            else VoicePacks.modelFor(this, sessionLanguage) ?: throw AsrException(ERR_NO_MODEL)
+        whisper?.let { if (whisperPath == file.path) return it }
+        closeWhisper()
         if (!WhisperBridge.available) throw AsrException(ERR_NATIVE)
-        val file = ModelStore(this).ensure()
         val engine = WhisperBridge()
         if (!engine.load(file.path)) throw AsrException(ERR_MODEL_LOAD)
         whisper = engine
+        whisperPath = file.path
         loadMs = System.currentTimeMillis() - started
         return engine
     }
@@ -403,7 +423,7 @@ class AsrService : Service() {
         try {
             val engine = ensureWhisper()
             val tone = FloatArray(SAMPLE_RATE / 2) { i -> kotlin.math.sin(i * 0.2).toFloat() * 0.05f }
-            engine.transcribe(tone, LANGUAGE, threads(), "")
+            engine.transcribe(tone, sessionLanguage, threads(), "")
         } catch (_: AsrException) {
         } catch (_: Exception) {
         }
@@ -446,13 +466,26 @@ class AsrService : Service() {
             val padded = pad + lead + body + pad
             body.fill(0f)
             val retry = DictationPipeline.clean(
-                engine.transcribe(padded, LANGUAGE, threads(), prompt), seconds,
+                engine.transcribe(padded, sessionLanguage, threads(), withVocabulary(prompt)), seconds,
             )
             padded.fill(0f)
             if (DictationPipeline.wordCount(retry) > DictationPipeline.wordCount(text)) text = retry
         }
         return text
     }
+
+    /** Worker thread only. The user's own dictation words for this hold. Never logged. */
+    private var vocabulary: List<String> = emptyList()
+
+    /** Read fresh each hold: the keyboard process writes the list. A missing file is an empty list. */
+    private fun loadVocabulary(): List<String> = try {
+        DictationVocabulary.reload(filesDir)
+        DictationVocabulary.promptWords(filesDir)
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun withVocabulary(carry: String): String = DictationPipeline.biasPrompt(vocabulary, carry)
 
     private fun transcribeRanges(
         engine: WhisperBridge, pcm: ShortArray, ranges: List<IntRange>, prompt: String,
@@ -463,7 +496,7 @@ class AsrService : Service() {
         if (ranges.isEmpty()) return ""
         for (window in DictationPipeline.whisperWindows(pcm, split = false)) {
             val carry = DictationPipeline.carryPrompt(if (committed.isBlank()) prompt else committed)
-            val raw = engine.transcribe(window.samples, LANGUAGE, threads(), carry)
+            val raw = engine.transcribe(window.samples, sessionLanguage, threads(), withVocabulary(carry))
             var text = DictationPipeline.clean(raw, window.seconds)
             window.samples.fill(0f)
             if (DictationPipeline.isJunkHallucination(text)) text = ""
@@ -479,6 +512,7 @@ class AsrService : Service() {
     private fun closeWhisper() {
         whisper?.close()
         whisper = null
+        whisperPath = ""
     }
 
     // whisper.cpp's stream example uses min(4, cores). Capping here keeps a short decode on the
@@ -519,6 +553,7 @@ class AsrService : Service() {
         const val KEY_CODE = "code"
         const val KEY_LAST = "last"
         const val KEY_META = "meta" // timings and counts only, never text
+        const val KEY_LANGUAGE = "language" // MSG_START: whisper language code, "auto", or absent for English
 
         const val ERR_NO_PERMISSION = 1
         const val ERR_NO_MODEL = 2
