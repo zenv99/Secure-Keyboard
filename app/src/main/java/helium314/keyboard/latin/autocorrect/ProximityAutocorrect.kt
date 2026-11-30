@@ -214,6 +214,8 @@ object ProximityAutocorrect {
         /** One touch point per typed letter, in the same units as [centreOf]. Null when the press position is unknown. */
         touches: Array<FloatArray?>? = null,
         centreOf: ((Char) -> FloatArray?)? = null,
+        /** False for the halves of a split and other partial pieces: the slip rules are for whole words only. */
+        slips: Boolean = true,
     ): String? {
         if (kept || SlangWords.isSlang(typed) || AutocorrectPolicy.isLiteralToken(typed) || isMixedCase(typed)) return null
         if (EnglishVariants.isVariant(typed)) return null
@@ -299,14 +301,14 @@ object ProximityAutocorrect {
             // One edit past the budget is allowed for a same-length word reached only through
             // neighbouring keys ("afyedbikn" is five neighbour slips from "afternoon").
             // It still ranks after every word inside the budget.
-            if (edits > budget && !(edits == budget + 1 && halves == edits && typedLetters.length >= 7
+            if (edits > budget && !(slips && edits == budget + 1 && halves == edits && typedLetters.length >= 7
                     && candidateLetters.length == typedLetters.length)) continue
             if (raw > HEAVY_RAW && probability < HEAVY_MIN_PROBABILITY && edits > 1) continue
             val rankEdits = edits.coerceAtMost(30)
             if (traced.size < 5) traced.add("$candidateLetters:e$edits:h$halves:p$probability:r${"%.2f".format(raw)}")
             // Two neighbouring slips are as likely as one dropped or added letter.
             // "ocet": "over" (two slips, common) beats "oct" (one dropped letter, rarer).
-            if (edits >= 2 && halves == edits && edits - 1 <= budget && probability >= slipMinProb(edits)
+            if (slips && edits >= 2 && halves == edits && edits - 1 <= budget && probability >= slipMinProb(edits)
                 && (slipWord == null || edits < slipEdits || (edits == slipEdits && probability > slipProb))) {
                 slipWord = candidate
                 slipEdits = edits
@@ -811,7 +813,7 @@ object ProximityAutocorrect {
             } else if (leftKnown) {
                 continue
             } else {
-                val fixed = correct(glued, words, distance) ?: continue
+                val fixed = correct(glued, words, distance, slips = false) ?: continue
                 val fixedLetters = AutocorrectPolicy.lettersOf(fixed)
                 raw = alignmentCost(glued, fixedLetters, distance, 1.25f)
                 if (raw > 1.20f) continue
@@ -1037,7 +1039,7 @@ object ProximityAutocorrect {
                 leftProb = leftExact.second
                 raw = 0f
             } else {
-                val fixed = correct(left, words, distance) ?: continue
+                val fixed = correct(left, words, distance, slips = false) ?: continue
                 val fixedLetters = AutocorrectPolicy.lettersOf(fixed)
                 raw = alignmentCost(left, fixedLetters, distance, 2.6f)
                 if (raw > 2.4f || kotlin.math.abs(left.length - fixedLetters.length) > 1) continue
@@ -1116,7 +1118,7 @@ object ProximityAutocorrect {
         if (slice == "a") return "a"
         val exact = words.exact(slice)
         if (exact != null && exact.second >= 40 && AutocorrectPolicy.lettersOf(exact.first) == slice) return exact.first
-        val fixed = correct(slice, words, distance) ?: return null
+        val fixed = correct(slice, words, distance, slips = false) ?: return null
         val letters = AutocorrectPolicy.lettersOf(fixed)
         if (kotlin.math.abs(slice.length - letters.length) > 1) return null
         val raw = alignmentCost(slice, letters, distance, 2.6f)
