@@ -854,6 +854,17 @@ public final class InputLogic {
             case KeyCode.ACTION_NEXT:
                 performEditorAction(EditorInfo.IME_ACTION_NEXT);
                 break;
+            case KeyCode.FIELD_ACTION: {
+                // Long press on Enter: the action the field declared (Send, Go, Search, Next, Done).
+                final EditorInfo info = getCurrentInputEditorInfo();
+                if (info == null) break;
+                final int fieldAction = EnterKeyAction.actionId(info.imeOptions, info.actionId, info.actionLabel != null);
+                if (fieldAction == EnterKeyAction.NEWLINE) break;
+                commitComposingForAction();
+                mLatinIME.confirmDictatedWords();
+                mConnection.performEditorAction(fieldAction);
+                break;
+            }
             case KeyCode.ACTION_PREVIOUS:
                 performEditorAction(EditorInfo.IME_ACTION_PREVIOUS);
                 break;
@@ -1028,7 +1039,13 @@ public final class InputLogic {
             final EditorInfo editorInfo = getCurrentInputEditorInfo();
             final int action = editorInfo == null
                     ? EnterKeyAction.NEWLINE
-                    : EnterKeyAction.actionId(editorInfo.imeOptions, editorInfo.actionId, editorInfo.actionLabel != null);
+                    : EnterKeyAction.tapAction(inputTransaction.getSettingsValues().mEnterInsertsNewline,
+                            editorInfo.inputType, editorInfo.imeOptions, editorInfo.actionId, editorInfo.actionLabel != null);
+            if (action == EnterKeyAction.HINT) {
+                mLatinIME.showEnterHoldHint(EnterKeyAction.actionId(editorInfo.imeOptions, editorInfo.actionId,
+                        editorInfo.actionLabel != null));
+                return;
+            }
             // Commit first. A composing span makes performEditorAction a no-op in chat apps,
             // and the span is written back after the app clears the field.
             commitComposingForAction();

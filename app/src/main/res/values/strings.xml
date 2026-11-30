@@ -76,6 +76,11 @@
     <string name="language_switch_key_switch_both">Switch both</string>
     <!-- Option to show language switch key -->
     <string name="show_language_switch_key">Language switch key</string>
+    <!-- Preferences item: the Enter key always adds a new line -->
+    <string name="enter_inserts_newline">Enter key adds a new line</string>
+    <string name="enter_inserts_newline_summary">Hold Enter to send, search, go or move to the next field</string>
+    <!-- Shown when Enter is tapped in a one-line box where a new line cannot go. %s is Send, Go, Search, Next or Done -->
+    <string name="enter_hold_for_action">Hold Enter for %s</string>
     <!-- Option for setting whether language switch key should switch internal layouts only, or also to other keyboards -->
     <string name="language_switch_key_behavior">Language switch key behavior</string>
     <!-- Option to show shortcut key to emoji palettes -->

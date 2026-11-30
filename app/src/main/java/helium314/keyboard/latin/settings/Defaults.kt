@@ -78,6 +78,8 @@ object Defaults {
     const val PREF_KEY_USE_DOUBLE_SPACE_PERIOD = true
     const val PREF_BLOCK_POTENTIALLY_OFFENSIVE = false
     const val PREF_SHOW_LANGUAGE_SWITCH_KEY = true
+    /** The Enter key always adds a new line; the field's own action (Send, Go...) is on a long press. */
+    const val PREF_ENTER_INSERTS_NEWLINE = true
     const val PREF_LANGUAGE_SWITCH_KEY = "internal"
     const val PREF_SHOW_EMOJI_KEY = false
     const val PREF_SHOW_DPAD_KEY = true

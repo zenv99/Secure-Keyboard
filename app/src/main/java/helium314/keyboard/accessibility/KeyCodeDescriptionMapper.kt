@@ -74,6 +74,10 @@ internal class KeyCodeDescriptionMapper private constructor() {
             // regular enter cases, taking care of all modes.
             return getDescriptionForActionKey(context, keyboard, key)
         }
+        if (code == KeyCode.FIELD_ACTION) {
+            // Long press on Enter: name the field's action.
+            return getDescriptionForFieldAction(context, keyboard, key)
+        }
         if (code == KeyCode.MULTIPLE_CODE_POINTS) {
             return key.outputText ?: context.getString(R.string.spoken_description_unknown)
         }
@@ -172,6 +176,14 @@ internal class KeyCodeDescriptionMapper private constructor() {
          */
         private fun getDescriptionForActionKey(context: Context, keyboard: Keyboard?, key: Key): String {
             // Always use the label, if available.
+            if (!TextUtils.isEmpty(key.label)) {
+                return key.label!!.trim { it <= ' ' }
+            }
+            if (keyboard?.mId?.enterInsertsNewline == true) return context.getString(R.string.spoken_description_return)
+            return getDescriptionForFieldAction(context, keyboard, key)
+        }
+
+        fun getDescriptionForFieldAction(context: Context, keyboard: Keyboard?, key: Key): String {
             if (!TextUtils.isEmpty(key.label)) {
                 return key.label!!.trim { it <= ' ' }
             }

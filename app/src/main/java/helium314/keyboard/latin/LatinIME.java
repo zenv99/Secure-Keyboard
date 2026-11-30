@@ -2124,6 +2124,35 @@ public class LatinIME extends InputMethodService implements
      * Learn the words of the last dictated phrase if it is still in the field (not undone or
      * deleted). Called before the next dictation, before a send, and when the field closes.
      */
+    /** Set by tests: the last "Hold Enter for ..." hint. */
+    public static String enterHintForTest;
+
+    /**
+     * Enter was tapped in a one-line box (URL bar, search box, form field) where a new line
+     * cannot go. Say how to run the box's action instead of doing nothing.
+     */
+    public void showEnterHoldHint(final int action) {
+        final int res;
+        switch (action) {
+            case EditorInfo.IME_ACTION_GO: res = R.string.label_go_key; break;
+            case EditorInfo.IME_ACTION_SEARCH: res = R.string.label_search_key; break;
+            case EditorInfo.IME_ACTION_SEND: res = R.string.label_send_key; break;
+            case EditorInfo.IME_ACTION_NEXT: res = R.string.label_next_key; break;
+            case EditorInfo.IME_ACTION_DONE: res = R.string.label_done_key; break;
+            case EditorInfo.IME_ACTION_PREVIOUS: res = R.string.label_previous_key; break;
+            default: res = 0;
+        }
+        final EditorInfo info = getCurrentInputEditorInfo();
+        final String name = res != 0 ? getString(res)
+                : info != null && info.actionLabel != null ? info.actionLabel.toString() : getString(R.string.label_done_key);
+        final String hint = getString(R.string.enter_hold_for_action, name);
+        enterHintForTest = hint;
+        android.util.Log.i("SecureKeyboard.Enter", "hint " + hint);
+        android.widget.Toast.makeText(this, hint, android.widget.Toast.LENGTH_SHORT).show();
+        final MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (view != null) view.announceForAccessibility(hint);
+    }
+
     public void confirmDictatedWords() {
         final helium314.keyboard.voice.DictationWordLearner learner = mDictationWordLearner;
         if (learner == null || !learner.getHasPending()) return;
