@@ -52,7 +52,11 @@ class WebFieldActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_FINISH, false)) finish()
+        if (intent.getBooleanExtra(EXTRA_FINISH, false)) { finish(); return }
+        val text = intent.getStringExtra(EXTRA_TEXT) ?: return
+        val caret = intent.getIntExtra(EXTRA_CARET, 0)
+        web.evaluateJavascript("var b=document.getElementById('box'); b.value=${JSONObject.quote(text)}; " +
+            "b.focus(); b.setSelectionRange($caret,$caret); report();", null)
     }
 
     inner class Bridge {

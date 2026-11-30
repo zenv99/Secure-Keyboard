@@ -49,12 +49,15 @@ class SystemLanguageButtonTest {
         val prefs = context.prefs()
         val first = SubtypeSettings.getSelectedSubtype(prefs)
         val other = SubtypeSettings.getAllAvailableSubtypes().first { it.locale().language == "de" }
-        val before = SubtypeSettings.getEnabledSubtypes().size
-        println("LANG_BUTTON one: ours=${SubtypeSettings.getEnabledSubtypes().map { it.locale() }} system=${systemList()}")
-        if (before == 1) waitFor("one language: Android lists ${systemList()}") { systemList().size == 1 }
+        val before = SubtypeSettings.getEnabledSubtypes(true).size
+        println("LANG_BUTTON one: ours=${SubtypeSettings.getEnabledSubtypes(true).map { it.locale() }} system=${systemList()}")
+        waitFor("Android lists ${systemList()}, we have $before") { systemList().size == before }
         try {
             instrumentation.runOnMainSync { SubtypeSettings.addEnabledSubtype(prefs, other) }
-            waitFor("two languages: Android lists ${systemList()}") { systemList().size == before + 1 && "de" in systemList().map { it.substringBefore('-') } }
+            waitFor("two languages: Android lists ${systemList()}") {
+                systemList().size == before + 1 && "de" in systemList().map { it.substringBefore('-') } &&
+                    first.locale().toLanguageTag() in systemList()
+            }
             println("LANG_BUTTON two: system=${systemList()}")
 
             val ime = LatinIME.instanceForTest!!
@@ -67,7 +70,7 @@ class SystemLanguageButtonTest {
             println("LANG_BUTTON dumpsys: " + device.executeShellCommand("dumpsys input_method").lines()
                 .filter { "witcher" in it || "mCurrentSubtype" in it }.joinToString(" | ") { it.trim() })
             instrumentation.runOnMainSync { ime.switchToSubtype(first) }
-            waitFor("back to the first language") { imm.currentInputMethodSubtype?.hashCode() == first.hashCode() }
+            waitFor("back to the first language: Android has ${imm.currentInputMethodSubtype?.locale()}, list ${systemList()}") { imm.currentInputMethodSubtype?.hashCode() == first.hashCode() }
         } finally {
             instrumentation.runOnMainSync { SubtypeSettings.removeEnabledSubtype(context, other) }
         }

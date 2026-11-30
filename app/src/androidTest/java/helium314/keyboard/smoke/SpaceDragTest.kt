@@ -142,26 +142,40 @@ class SpaceDragTest {
         KeyboardTestActivity.instance?.finish()
         device.executeShellCommand("ime enable ${context.packageName}/helium314.keyboard.latin.LatinIME")
         device.executeShellCommand("ime set ${context.packageName}/helium314.keyboard.latin.LatinIME")
-        context.startActivity(Intent().apply {
+        fun send(flags: Int) = context.startActivity(Intent().apply {
             component = ComponentName(context.packageName, WebFieldActivity::class.java.name)
             putExtra(WebFieldActivity.EXTRA_TEXT, text)
             putExtra(WebFieldActivity.EXTRA_CARET, caret)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or flags)
         })
+        send(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         webOpen = true
+        val pkg = context.packageName
         val end = System.currentTimeMillis() + 45_000
         while (System.currentTimeMillis() < end) {
             val s = webState()
-            if (s != null && s.active == "box" && s.length == text.length && s.caret == caret &&
-                device.findObject(By.res(context.packageName, "sk_voice_key")) != null) {
+            val keyboard = device.findObject(By.res(pkg, "sk_voice_key")) != null
+            if (s != null && keyboard && s.active == "box" && s.length == text.length && s.caret == caret) {
                 Thread.sleep(500)
                 println("WEB_OPEN $s")
                 return
             }
-            if (s != null && s.active != "box") device.findObject(By.desc("smoke-web"))?.click()
+            if (s != null && !keyboard) {
+                // A browser raises the keyboard on a tap, not on a script focus: tap the textarea.
+                val web = device.findObject(By.desc("smoke-web"))
+                if (web != null) {
+                    val b = web.visibleBounds
+                    device.click(b.left + 40, b.top + 30)
+                    device.wait(androidx.test.uiautomator.Until.findObject(By.res(pkg, "sk_voice_key")), 3000)
+                }
+            } else if (s != null && keyboard) {
+                // The tap moved the caret: put the text and caret back.
+                send(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                Thread.sleep(600)
+            }
             Thread.sleep(300)
         }
-        throw AssertionError("web page or keyboard did not open: ${webState()}")
+        throw AssertionError("web page or keyboard did not open: ${webState()} keyboard=${device.findObject(By.res(pkg, "sk_voice_key")) != null}")
     }
 
     private fun assertWebShown(what: String, ime: LatinIME, caret: Int?) {
