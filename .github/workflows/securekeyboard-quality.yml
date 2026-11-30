@@ -853,6 +853,10 @@ jobs:
         run: bash securekeyboard-project/ci/install_emulator_image.sh
       - name: Hold to dictate with the CI-only arm64 test APK (plain armv8-a library, under translation)
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Under translation the model load and decode take minutes; this job checks that the
+          # arm64 library runs and types text, not its speed (x86 jobs check speed).
+          SK_HOLD_WAIT_S: "900"
         with:
           api-level: 34
           arch: x86_64

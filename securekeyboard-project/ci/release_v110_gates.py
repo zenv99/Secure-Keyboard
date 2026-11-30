@@ -1215,7 +1215,9 @@ def hold_on_send_appends(failures: list[str]) -> None:
     parts = KEYS.big_button().split()
     x, y = int(parts[-2]), int(parts[-1])
     sh(f"input swipe {x} {y} {x} {y} 2000", timeout=20)
-    deadline = time.time() + 90
+    # 90 s everywhere except the CI-only arm64 job, where the speech library runs under
+    # arm64-on-x86 translation and loading the model alone takes minutes. Speed is checked on x86.
+    deadline = time.time() + float(os.environ.get("SK_HOLD_WAIT_S", "90"))
     got = ""
     while time.time() < deadline:
         got = read_text()
