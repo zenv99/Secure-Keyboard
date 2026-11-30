@@ -37,6 +37,9 @@ import kotlin.test.assertTrue
     ShadowInputMethodManager2::class,
     ShadowInputMethodService::class,
     ShadowKeyboardSwitcher::class,
+    // Same shadows as InputLogicTest, which runs next in the same Robolectric sandbox: a Handler
+    // (QueuedWork's) built here without ShadowHandler made every InputLogicTest prefs apply() fail.
+    ShadowHandler::class,
     ShadowFacilitator2::class,
 ])
 class EnterNewlineTest {
