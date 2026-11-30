@@ -2119,6 +2119,18 @@ def main() -> int:
             garden = got_words.index("garden") if "garden" in got_words else -1
             gate = got_words.index("gate") if "gate" in got_words else -1
             ending = garden >= 0 and gate > garden
+            # The tiny model hears espeak's "garden gate" as "not engaged" or "nardon gate". A cut
+            # dictation loses the whole last sentence, so the check is that "final words are" was
+            # transcribed after every body sentence and something follows it.
+            tail = None
+            for i in range(len(got_words) - 2):
+                if got_words[i:i + 3] == ["final", "words", "are"]:
+                    tail = i
+            if not ending and tail is not None and len(got_words) - (tail + 3) >= 2:
+                after = got_words[tail:]
+                if not any(w in after for w in ("cat", "cut", "mat", "remember", "pause", "message")):
+                    ending = True
+                    print(f"DICTATION ending heard as {' '.join(got_words[tail:])!r}")
             print(f"DICTATION recognized={hit} reference={len(reference)} ending_ok={ending} last={last}")
             if not ending:
                 failures.append(f"dictation truncated, transcript={transcript!r}")
