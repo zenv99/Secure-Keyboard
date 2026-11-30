@@ -366,12 +366,8 @@ public class KeyboardView extends View {
             }
         }
 
-        if (mTrackpadHighlight) {
-            paint.setAlpha(255);
-            paint.clearShadowLayer();
-            paint.setColor(0xF2E4E4EA);
-            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
-        }
+        // Trackpad look: keys keep their own faces and the theme background, only the labels go
+        // (onDrawKey skips the key tops). No sheet is painted over the keyboard.
 
         mInvalidatedKeys.clear();
         mInvalidateAllKeys = false;
