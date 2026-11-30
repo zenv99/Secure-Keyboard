@@ -1218,6 +1218,102 @@ class InputLogicTest {
         assertEquals(0, delayedMessages.size)
     }
 
+    // Space-bar trackpad. The editor reports each caret move back, as a real field does.
+    private val trackpadListener get() = latinIME.mKeyboardActionListener
+    private fun trackpadOn() {
+        trackpadListener.onCustomRequest(helium314.keyboard.keyboard.KeyboardActionListener.CustomAction.TOUCHPAD_ON)
+        handleMessages()
+    }
+    private fun trackpadOff() {
+        trackpadListener.onCustomRequest(helium314.keyboard.keyboard.KeyboardActionListener.CustomAction.TOUCHPAD_OFF)
+        handleMessages()
+    }
+    private val trackpadArrows get() = trackpadListener.javaClass.getDeclaredField("trackpadArrows")
+        .apply { isAccessible = true }.get(trackpadListener) as Boolean
+    private fun trackpadStep(graphemes: Int) {
+        val apply = trackpadListener.javaClass.getDeclaredMethod("applyTrackpadSteps",
+            helium314.keyboard.keyboard.TrackpadSteps::class.java).apply { isAccessible = true }
+        val oldStart = selectionStart
+        val oldEnd = selectionEnd
+        apply.invoke(trackpadListener, helium314.keyboard.keyboard.TrackpadSteps(graphemes, 0, 0f))
+        if (oldStart != selectionStart || oldEnd != selectionEnd)
+            latinIME.onUpdateSelection(oldStart, oldEnd, selectionStart, selectionEnd, composingStart, composingEnd)
+        handleMessages()
+    }
+
+    @Test fun trackpadMovesLeftThenRight() {
+        setText("hello world")
+        trackpadOn()
+        assertEquals(false, trackpadArrows, "a normal field uses setSelection, not arrow keys")
+        trackpadStep(-3)
+        assertEquals(8, selectionStart)
+        trackpadStep(-2)
+        assertEquals(6, selectionStart)
+        trackpadStep(2)
+        assertEquals(8, selectionStart)
+        trackpadStep(1)
+        trackpadStep(1)
+        assertEquals(10, selectionStart)
+        assertEquals(10, connection.expectedSelectionStart)
+        trackpadOff()
+        assertEquals(10, selectionStart)
+        assertEquals("hello world", text)
+    }
+
+    @Test fun trackpadMovesRightFromTheMiddle() {
+        setText("one two three")
+        setCursorPosition(2)
+        trackpadOn()
+        trackpadStep(4)
+        assertEquals(6, selectionStart)
+        trackpadStep(8)
+        assertEquals(13, selectionStart, "stops at the end of the text")
+        trackpadStep(-1)
+        assertEquals(12, selectionStart)
+        trackpadOff()
+    }
+
+    @Test fun trackpadDragDoesNotReopenTheWordUnderTheCaret() {
+        setText("hello world")
+        trackpadOn()
+        trackpadStep(-4)
+        trackpadStep(2)
+        trackpadStep(-1)
+        trackpadStep(1)
+        assertEquals(-1, composingStart, "no composing region while the finger is down")
+        assertEquals(9, selectionStart)
+        trackpadOff()
+    }
+
+    @Test fun trackpadArrowFallbackMovesBothWays() {
+        currentInputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+        setText("hello world")
+        trackpadOn()
+        assertEquals(true, trackpadArrows)
+        trackpadStep(-3)
+        assertEquals(8, selectionStart)
+        trackpadStep(2)
+        assertEquals(10, selectionStart)
+        assertEquals(10, connection.expectedSelectionStart)
+        trackpadStep(-1)
+        assertEquals(9, selectionStart)
+        assertEquals(-1, composingStart)
+        trackpadOff()
+        currentInputType = InputType.TYPE_CLASS_TEXT
+    }
+
+    @Test fun trackpadKeepsGraphemesWhole() {
+        setText("a\uD83D\uDE00b")
+        trackpadOn()
+        trackpadStep(-1)
+        assertEquals(3, selectionStart)
+        trackpadStep(-1)
+        assertEquals(1, selectionStart, "the emoji is one step")
+        trackpadStep(1)
+        assertEquals(3, selectionStart)
+        trackpadOff()
+    }
+
 }
 
 private var currentScript = ScriptUtils.SCRIPT_LATIN

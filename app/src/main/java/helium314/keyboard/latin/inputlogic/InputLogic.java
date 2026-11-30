@@ -432,6 +432,12 @@ public final class InputLogic {
             // note that arrow keys are not considered, because for them isBelatedExpectedUpdate returns false
             return expectCursorMove;
         }
+        // The space-bar trackpad is moving the caret. Any move during the drag is ours, in either
+        // direction: follow it, but don't reset input or reopen a word until the finger lifts.
+        if (mTrackpadDragging) {
+            mConnection.noteTrackpadCaret(newSelStart, newSelEnd);
+            return false;
+        }
 
         // The app cleared the field (WhatsApp Send does setText("")). Do not resume
         // suggestions: a delayed setComposingText would put the dictated words back.
@@ -506,6 +512,17 @@ public final class InputLogic {
         // Stop the last recapitalization, if started.
         mRecapitalizeStatus.stop();
         return true;
+    }
+
+    private boolean mTrackpadDragging;
+
+    /** True from the moment the space bar becomes a trackpad until the finger lifts. */
+    public void setTrackpadDragging(final boolean dragging) {
+        mTrackpadDragging = dragging;
+    }
+
+    public boolean isTrackpadDragging() {
+        return mTrackpadDragging;
     }
 
     public boolean moveCursorByAndReturnIfInsideComposingWord(int distance) {

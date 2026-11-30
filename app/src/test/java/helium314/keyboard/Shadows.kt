@@ -309,6 +309,17 @@ class ShadowInputMethodService {
                 selectionEnd = selectionStart
                 return true
             }
+            // Arrow keys move the caret like a TextView: collapse a selection, stop at either end.
+            if (p0.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || p0.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                val left = p0.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                val target = if (selectionStart != selectionEnd) {
+                    if (left) selectionStart else selectionEnd
+                } else if (left) (selectionStart - 1).coerceAtLeast(0)
+                else (selectionStart + 1).coerceAtMost(text.length)
+                selectionStart = target
+                selectionEnd = target
+                return true
+            }
             val textToAdd = when (p0.keyCode) {
                 KeyEvent.KEYCODE_ENTER -> "\n"
                 KeyEvent.KEYCODE_DEL -> null

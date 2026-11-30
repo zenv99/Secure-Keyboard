@@ -326,8 +326,14 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     private fun beginTrackpad() {
+        // finishInput forgets the cached caret, so remember it first and read the field back after.
+        // Without this every drag fell back to arrow keys, and each right step looked like the
+        // app moving the caret, which reset input and reopened the word under it.
+        val selStart = connection.expectedSelectionStart
+        val selEnd = connection.expectedSelectionEnd
         // Leave any half-typed word as the user typed it.
         inputLogic.finishInput()
+        if (selStart >= 0 && selEnd >= 0) connection.resetCachesUponCursorMoveAndReturnSuccess(selStart, selEnd, false)
         val variation = settings.current.mInputAttributes.mInputType and InputType.TYPE_MASK_VARIATION
         val web = variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
@@ -335,6 +341,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         val selectionLost = connection.expectedSelectionStart < 0 || connection.expectedSelectionEnd < 0
         trackpadArrows = web || before == null || selectionLost
         trackpadActive = true
+        inputLogic.setTrackpadDragging(true)
         trackpadMotion.reset()
         trackpadMotion.configure(
             Resources.getSystem().displayMetrics.density,
@@ -359,6 +366,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         }
         trackpadArrows = false
         trackpadActive = false
+        inputLogic.setTrackpadDragging(false)
         inputLogic.restartSuggestionsOnWordTouchedByCursor(settings.current)
     }
 

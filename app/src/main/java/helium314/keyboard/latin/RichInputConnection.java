@@ -1034,10 +1034,38 @@ public final class RichInputConnection implements PrivateCommandPerformer {
      */
     public boolean moveCursorTo(final int offset) {
         if (offset < 0 || !isConnected()) return false;
+        keepCachedTextBeforeCaret(offset);
         mExpectedSelStart = offset;
         mExpectedSelEnd = offset;
         mComposingText.setLength(0);
         return mIC.setSelection(offset, offset);
+    }
+
+    /**
+     * The trackpad moved the caret, by setSelection or by arrow keys. Record where it is now
+     * without reading the editor, and keep only the cached text that is still before it.
+     */
+    public void noteTrackpadCaret(final int start, final int end) {
+        if (start < 0 || end < 0) return;
+        keepCachedTextBeforeCaret(start);
+        mExpectedSelStart = start;
+        mExpectedSelEnd = end;
+        mComposingText.setLength(0);
+    }
+
+    /**
+     * The cache holds the text that ends at the old caret. Moving left, the start of it is still
+     * right; moving right, it is missing the passed text, so drop it and let the next read fetch it.
+     */
+    private void keepCachedTextBeforeCaret(final int newStart) {
+        final int oldStart = mExpectedSelStart;
+        final int cached = mCommittedTextBeforeComposingText.length();
+        if (oldStart < 0 || newStart > oldStart || mComposingText.length() > 0) {
+            mCommittedTextBeforeComposingText.setLength(0);
+            return;
+        }
+        final int drop = oldStart - newStart;
+        mCommittedTextBeforeComposingText.setLength(drop >= cached ? 0 : cached - drop);
     }
 
     public void selectAll() {
