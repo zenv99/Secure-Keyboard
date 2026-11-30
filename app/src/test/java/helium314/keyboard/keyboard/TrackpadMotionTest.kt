@@ -50,6 +50,24 @@ class TrackpadMotionTest {
         assertTrue(gy > 0, "vertical $gy")
     }
 
+    @Test fun sidewaysDragWithAThumbArcMovesNoLine() {
+        for (dy in listOf(-1.5f, 1.5f)) for (dx in listOf(12f, -12f)) {
+            val motion = motion()
+            var gx = 0
+            var gy = 0
+            var t = 0L
+            repeat(90) {
+                motion.offer(dx, dy, t)
+                val steps = motion.consume(t + 16_666_667L)
+                gx += steps.graphemes
+                gy += steps.lines
+                t += 16_666_667L
+            }
+            assertEquals(0, gy, "dx=$dx dy=$dy moved $gy lines")
+            assertTrue(if (dx > 0) gx > 20 else gx < -20, "dx=$dx dy=$dy moved $gx characters")
+        }
+    }
+
     @Test fun oneFrameOfCoalescedSamplesDoesNotDoubleCount() {
         val motion = motion()
         motion.offer(4f, 0f, 0L)

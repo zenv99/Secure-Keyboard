@@ -80,7 +80,9 @@ class TrackpadMotion {
             .coerceIn(1f, ACCEL_CAP)
         val scale = 1.45f - sensitivity * 0.009f
         accX += ux / (CHAR_DP * scale) * accel
-        accY += uy / (LINE_DP * scale) * accel
+        // A sideways drag drifts up or down with the thumb's arc. That drift is not a line move:
+        // on a one-line message it became an arrow key that threw the caret to the start or end.
+        if (abs(uy) >= abs(ux) * SIDEWAYS_RATIO) accY += uy / (LINE_DP * scale) * accel
         if (!pending) firstEventNs = eventNs
         pending = true
     }
@@ -119,6 +121,8 @@ class TrackpadMotion {
         const val ACCEL_START_DP_PER_S = 180f
         const val ACCEL_RANGE_DP_PER_S = 260f
         const val ACCEL_CAP = 2.6f
+        /** Vertical travel counts toward lines only when it is at least this share of the sideways travel. */
+        const val SIDEWAYS_RATIO = 0.5f
         /** A single frame never throws the caret across the field. */
         const val STEP_CAP = 8
     }
