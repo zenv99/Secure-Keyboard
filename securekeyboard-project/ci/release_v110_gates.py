@@ -1365,8 +1365,9 @@ def screen_pixels() -> tuple[int, int, bytes] | None:
 
 
 def patch_has_ink(pixels: bytes, width: int, height: int, x: int, y: int) -> bool:
-    """A drawn letter is a dark mark. The trackpad surface has none."""
-    dark = 0
+    """A drawn letter is a mark that stands out from the key under it, dark on a light
+    theme or light on a dark one. The trackpad surface is one flat colour."""
+    lum = []
     for dy in range(-6, 7):
         yy = y + dy
         if yy < 0 or yy >= height:
@@ -1377,9 +1378,11 @@ def patch_has_ink(pixels: bytes, width: int, height: int, x: int, y: int) -> boo
                 continue
             index = (yy * width + xx) * 4
             red, green, blue = pixels[index], pixels[index + 1], pixels[index + 2]
-            if red < 90 and green < 90 and blue < 90:
-                dark += 1
-    return dark >= 4
+            lum.append((299 * red + 587 * green + 114 * blue) // 1000)
+    if not lum:
+        return False
+    base = sorted(lum)[len(lum) // 2]
+    return sum(1 for value in lum if abs(value - base) > 60) >= 4
 
 
 def trackpad_highlight_holds(failures: list[str]) -> None:
