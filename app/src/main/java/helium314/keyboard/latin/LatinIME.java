@@ -75,7 +75,6 @@ import helium314.keyboard.latin.utils.StatsUtils;
 import helium314.keyboard.latin.utils.StatsUtilsManager;
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils;
 import helium314.keyboard.latin.utils.SubtypeSettings;
-import helium314.keyboard.latin.utils.SystemLanguageButton;
 import helium314.keyboard.latin.utils.SubtypeState;
 import helium314.keyboard.latin.utils.ToolbarMode;
 import helium314.keyboard.settings.SettingsActivity2;
@@ -754,14 +753,6 @@ public class LatinIME extends InputMethodService implements
             return;
         }
         InputMethodSubtype oldSubtype = mRichImm.getCurrentSubtype().getRawSubtype();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !mSwitchingFromKeyboard && !subtype.equals(oldSubtype)
-                && (!isInputViewShown() || !SystemLanguageButton.INSTANCE.isRegistered(subtype))) {
-            // Android 14+ re-sends its stored language when it binds the keyboard, and can pick a
-            // default of its own. Only a pick of one of our languages made while the keyboard shows
-            // (its switch button) changes ours; otherwise Android follows us.
-            tellSystemTheCurrentLanguage(oldSubtype);
-            return;
-        }
         if (subtype.equals(oldSubtype)) {
             // onStartInput may be called more than once, resulting in duplicate subtype switches
             return;
@@ -782,32 +773,8 @@ public class LatinIME extends InputMethodService implements
     }
 
     /** alias to onCurrentInputMethodSubtypeChanged with a better name, as it's also used for internal switching */
-    /** True while the keyboard itself switches language, so the Android-side checks do not apply. */
-    private boolean mSwitchingFromKeyboard;
-
     public void switchToSubtype(InputMethodSubtype subtype) {
-        mSwitchingFromKeyboard = true;
-        try {
-            onCurrentInputMethodSubtypeChanged(subtype);
-        } finally {
-            mSwitchingFromKeyboard = false;
-        }
-        tellSystemTheCurrentLanguage(subtype);
-    }
-
-    /**
-     * Android 14+ knows our languages (see SystemLanguageButton). Keep its current one in step with
-     * ours, so its switch button marks the right language and a restart does not switch back.
-     */
-    private void tellSystemTheCurrentLanguage(final InputMethodSubtype subtype) {
-        if (subtype == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-                || !SystemLanguageButton.INSTANCE.isRegistered(subtype)) return;
-        try {
-            final android.view.inputmethod.InputMethodInfo imi = mRichImm.getInputMethodInfoOfThisIme();
-            if (imi != null) switchInputMethod(imi.getId(), subtype);
-        } catch (Exception e) {
-            Log.w(TAG, "could not tell the system the current language", e);
-        }
+        onCurrentInputMethodSubtypeChanged(subtype);
     }
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
@@ -829,11 +796,6 @@ public class LatinIME extends InputMethodService implements
     }
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            final InputMethodSubtype ours = mRichImm.getCurrentSubtype().getRawSubtype();
-            final InputMethodSubtype system = mRichImm.getInputMethodManager().getCurrentInputMethodSubtype();
-            if (system == null || system.hashCode() != ours.hashCode()) tellSystemTheCurrentLanguage(ours);
-        }
         super.onStartInputView(editorInfo, restarting);
 
         setGestureDataGatheringMode(editorInfo, restarting);

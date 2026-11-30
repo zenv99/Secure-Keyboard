@@ -124,7 +124,6 @@ class RichInputMethodManager private constructor() {
         inputMethodInfoCache.clear()
         currentRichInputMethodSubtype = RichInputMethodSubtype.get(SubtypeSettings.getSelectedSubtype(context.prefs()))
         scope.launch { updateShortcutIme() }
-        scope.launch { helium314.keyboard.latin.utils.SystemLanguageButton.sync(context, imm) }
     }
 
     fun switchToShortcutIme(inputMethodService: InputMethodService) = scope.launch {
