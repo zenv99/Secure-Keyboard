@@ -210,6 +210,7 @@ object SubtypeSettings {
         // LocaleManagerCompat.getSystemLocales(context) sometimes doesn't return all system locales
         reloadSystemLocales(context)
 
+        qwertyForDefaults = QwertyDefault.decide(context.prefs())
         loadResourceSubtypes(context.resources)
         loadAdditionalSubtypes(context.prefs())
         loadEnabledSubtypes(context)
@@ -222,7 +223,8 @@ object SubtypeSettings {
             val subtypesOfLocale = resourceSubtypesByLocale[locale]
             // get best match
                 ?: LocaleUtils.getBestMatch(locale, resourceSubtypesByLocale.keys) {it}?.let { resourceSubtypesByLocale[it] }
-            subtypesOfLocale?.firstOrNull()
+            if (subtypesOfLocale == null) null
+            else QwertyDefault.choose(subtypesOfLocale + sameLanguage(subtypesOfLocale.first().locale()), qwertyForDefaults)
         }
         if (subtypes.isEmpty()) {
             // hardcoded fallback to en-US for weird cases
@@ -232,6 +234,10 @@ object SubtypeSettings {
         }
         return systemSubtypes
     }
+
+    /** Other subtypes of the same language, e.g. the German QWERTY one for de-DE, which only has QWERTZ. */
+    private fun sameLanguage(locale: Locale): List<InputMethodSubtype> =
+        (resourceSubtypesByLocale.values.flatten() + additionalSubtypes).filter { it.locale().language == locale.language }
 
     private fun loadResourceSubtypes(resources: Resources) {
         getResourceSubtypes(resources).forEach {
@@ -306,5 +312,7 @@ object SubtypeSettings {
     private val additionalSubtypes = mutableListOf<InputMethodSubtype>()
     private val systemLocales = mutableListOf<Locale>()
     private val systemSubtypes = mutableListOf<InputMethodSubtype>()
+    /** New installs and a reset start on QWERTY. See [QwertyDefault]. */
+    private var qwertyForDefaults = true
     private val TAG = SubtypeSettings::class.simpleName
 }
