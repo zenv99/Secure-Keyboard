@@ -775,6 +775,21 @@ public class LatinIME extends InputMethodService implements
     /** alias to onCurrentInputMethodSubtypeChanged with a better name, as it's also used for internal switching */
     public void switchToSubtype(InputMethodSubtype subtype) {
         onCurrentInputMethodSubtypeChanged(subtype);
+        tellSystemTheCurrentLanguage(subtype);
+    }
+
+    /**
+     * Android 14+ knows our languages (see SystemLanguageButton). Keep its current one in step with
+     * ours, so its switch button marks the right language and a restart does not switch back.
+     */
+    private void tellSystemTheCurrentLanguage(final InputMethodSubtype subtype) {
+        if (subtype == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return;
+        try {
+            final android.view.inputmethod.InputMethodInfo imi = mRichImm.getInputMethodInfoOfThisIme();
+            if (imi != null) switchInputMethod(imi.getId(), subtype);
+        } catch (Exception e) {
+            Log.w(TAG, "could not tell the system the current language", e);
+        }
     }
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
