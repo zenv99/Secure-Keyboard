@@ -57,8 +57,14 @@ def hit_grid(failures: list[str]) -> None:
         failures.append("no space key in the layout report")
         return
     sx, sy, sw, sh_ = space
-    row_above = [(code, r) for code, r in keys.items()
-                 if 97 <= code <= 122 and r[1] + r[3] <= sy and sy - (r[1] + r[3]) < r[3] // 2]
+    letters = {code: r for code, r in keys.items() if 97 <= code <= 122 and r[1] < sy}
+    if not letters:
+        failures.append("no letter keys above the space bar in the layout report")
+        return
+    # The letter row nearest the space bar (z x c v b n m on QWERTY).
+    lowest = max(r[1] for r in letters.values())
+    row_above = [(code, r) for code, r in letters.items() if abs(r[1] - lowest) < r[3] // 2]
+    print(f"HIT row_above={''.join(chr(code) for code, _ in sorted(row_above, key=lambda item: item[1][0]))}")
     samples: list[tuple[str, int, int, str]] = []
     for code, (x, y, w, h) in sorted(row_above, key=lambda item: item[1][0]):
         ch = chr(code)
