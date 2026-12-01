@@ -213,14 +213,14 @@ class SpaceDragTest {
         // Without the hold first, to show what the app's own blink does to a held drag.
         helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = false
         try {
-            val off = slowDragWithHolds("CARET_EDIT_NOHOLD", region) { fieldCaret() }
+            val off = slowDragWithHolds("CARET_EDIT_NOHOLD", region, diag = { editDiag("CARET_EDIT_NOHOLD", region) }) { fieldCaret() }
             reportOnly("CARET_EDIT_NOHOLD", off)
         } finally {
             helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = true
         }
         instrumentation.runOnMainSync { KeyboardTestActivity.instance!!.field.setSelection(0) }
         Thread.sleep(1200)
-        val result = slowDragWithHolds("CARET_EDIT", region) { fieldCaret() }
+        val result = slowDragWithHolds("CARET_EDIT", region, diag = { editDiag("CARET_EDIT", region) }) { fieldCaret() }
         assertCaretHeld("CARET_EDIT", result)
         val caretSteps = result.carets.map { it.second }.zipWithNext().map { (a, b) -> b - a }.filter { it != 0 }
         println("CARET_EDIT char steps=${caretSteps.size} skips=${caretSteps.count { it > 1 }} backs=${caretSteps.count { it < 0 }} " +
@@ -234,12 +234,14 @@ class SpaceDragTest {
         val region = android.graphics.Rect(0, line.bottom, device.displayWidth, line.bottom + 400)
         helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = false
         try {
-            reportOnly("CARET_WEB_NOHOLD", slowDragWithHolds("CARET_WEB_NOHOLD", region) { -1 })
+            reportOnly("CARET_WEB_NOHOLD", slowDragWithHolds("CARET_WEB_NOHOLD", region, pollMoves = false,
+                diag = { "web $region ${webState()}" }) { webState()?.caret ?: -1 })
         } finally {
             helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = true
         }
         openWeb("The quick brown fox jumps over the lazy dog", 0)
-        val result = slowDragWithHolds("CARET_WEB", region) { -1 }
+        val result = slowDragWithHolds("CARET_WEB", region, pollMoves = false,
+            diag = { "web $region ${webState()}" }) { webState()?.caret ?: -1 }
         assertCaretHeld("CARET_WEB", result)
         // Monospace text: every caret step is one character width.
         val xs = result.frames.filter { it.x >= 0 && it.t in result.engaged..result.up }.map { it.x }
@@ -260,7 +262,11 @@ class SpaceDragTest {
      * A slow drag to the right with the finger held still in between, like a thumb looking for a spot:
      * move 1.6 s, hold 2 s, move 1.6 s, hold 1 s, lift. Screenshots run the whole time.
      */
-    private fun slowDragWithHolds(tag: String, region: android.graphics.Rect, caret: () -> Int): HoldResult {
+    private fun slowDragWithHolds(tag: String, region: android.graphics.Rect, pollMoves: Boolean = true,
+                                  diag: (() -> String)? = null, caret: () -> Int): HoldResult {
+        val trace = java.util.Collections.synchronizedList(mutableListOf<String>())
+        helium314.keyboard.keyboard.KeyboardActionListenerImpl.traceForTest = trace
+        val full = java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap?>(null)
         val frames = java.util.Collections.synchronizedList(mutableListOf<Frame>())
         val strip = java.util.Collections.synchronizedList(mutableListOf<android.graphics.Bitmap>())
         val running = java.util.concurrent.atomic.AtomicBoolean(true)
@@ -270,6 +276,7 @@ class SpaceDragTest {
                 val t = SystemClock.uptimeMillis()
                 val shot = instrumentation.uiAutomation.takeScreenshot() ?: continue
                 frames.add(Frame(t, magentaX(shot, region)))
+                if (holdNow.get() && full.get() == null) full.set(shot.copy(android.graphics.Bitmap.Config.ARGB_8888, false))
                 if (holdNow.get() && strip.size < 16) {
                     val top = region.top.coerceAtLeast(0)
                     val h = minOf(region.height(), 160, shot.height - top)
@@ -292,13 +299,15 @@ class SpaceDragTest {
                 x += 2
                 touch(MotionEvent.ACTION_MOVE, downAt, x, y)
                 Thread.sleep(16)
-                carets.add(SystemClock.uptimeMillis() to caret())
+                if (pollMoves) carets.add(SystemClock.uptimeMillis() to caret())
             }
+            carets.add(SystemClock.uptimeMillis() to caret())
         }
         fun hold(ms: Long, keepStrip: Boolean) {
             val start = SystemClock.uptimeMillis()
             holdNow.set(keepStrip)
-            Thread.sleep(ms)
+            if (keepStrip && diag != null) println("$tag diag ${diag()}")
+            Thread.sleep(ms - (SystemClock.uptimeMillis() - start).coerceIn(0, ms))
             holdNow.set(false)
             holds.add(start..SystemClock.uptimeMillis())
             carets.add(SystemClock.uptimeMillis() to caret())
@@ -314,6 +323,15 @@ class SpaceDragTest {
         val engagedByX = frames.firstOrNull { it.x >= 0 && firstX != null && kotlin.math.abs(it.x - firstX) > 2 }?.t
         val engaged = listOfNotNull(engagedByCaret, engagedByX).minOrNull() ?: downAt
         saveStrip("caret-$tag-hold".lowercase(), strip.toList())
+        full.get()?.let { saveStrip("caret-$tag-full".lowercase(), listOf(it)) }
+        helium314.keyboard.keyboard.KeyboardActionListenerImpl.traceForTest = null
+        val lines = synchronized(trace) { trace.toList() }
+        val stepLines = lines.filter { it.startsWith("steps ") }
+        val sumG = stepLines.sumOf { Regex("g=(-?\\d+)").find(it)?.groupValues?.get(1)?.toInt() ?: 0 }
+        println("$tag trace begin=${lines.firstOrNull { it.startsWith("begin") }} steps=${stepLines.size} sumG=$sumG " +
+            "holds=${lines.count { it.startsWith("hold") }}")
+        lines.take(60).forEach { println("$tag trace $it") }
+        println("$tag path=${carets.map { (t, c) -> "${t - downAt}:$c" }.distinctBy { it.substringAfter(':') }}")
         return HoldResult(frames.toList(), carets, engaged, up, holds)
     }
 
@@ -367,6 +385,40 @@ class SpaceDragTest {
         return xs[xs.size / 2]
     }
 
+    /** Why a message-box caret is or is not found: the field's own state and the pixels where its caret should be. */
+    private fun editDiag(tag: String, region: android.graphics.Rect): String {
+        val sb = StringBuilder()
+        var cx = -1; var cy = -1
+        instrumentation.runOnMainSync {
+            val f = KeyboardTestActivity.instance!!.field
+            val at = IntArray(2); f.getLocationOnScreen(at)
+            val sel = f.selectionStart
+            val layout = f.layout
+            val line = layout?.getLineForOffset(sel) ?: 0
+            val hx = layout?.getPrimaryHorizontal(sel) ?: -1f
+            cx = (at[0] + f.totalPaddingLeft - f.scrollX + hx).toInt()
+            cy = at[1] + f.totalPaddingTop - f.scrollY + ((layout?.getLineTop(line) ?: 0) + (layout?.getLineBottom(line) ?: 0)) / 2
+            sb.append("focused=${f.isFocused} windowFocus=${f.hasWindowFocus()} cursorVisible=${f.isCursorVisible} " +
+                "drawable=${f.textCursorDrawable?.javaClass?.simpleName} w=${f.textCursorDrawable?.intrinsicWidth} sel=$sel " +
+                "field=${at[0]},${at[1]} ${f.width}x${f.height} region=$region caretAt=$cx,$cy")
+        }
+        val shot = instrumentation.uiAutomation.takeScreenshot()
+        if (shot == null) return sb.append(" shot=null").toString()
+        var screenMagenta = 0
+        val row = IntArray(shot.width)
+        for (yy in 0 until shot.height step 2) {
+            shot.getPixels(row, 0, shot.width, 0, yy, shot.width, 1)
+            for (c in row) if ((c shr 16 and 0xff) > 200 && (c and 0xff) > 200 && (c shr 8 and 0xff) < 90) screenMagenta++
+        }
+        sb.append(" shot=${shot.width}x${shot.height} screenMagenta=$screenMagenta")
+        if (cx in 0 until shot.width && cy in 0 until shot.height) {
+            sb.append(" around=")
+            for (dx in -6..6) sb.append(String.format("%06x ", shot.getPixel((cx + dx).coerceIn(0, shot.width - 1), cy) and 0xffffff))
+        }
+        shot.recycle()
+        return sb.toString()
+    }
+
     /** Frames from the held part of the drag, one under the other, pulled by CI with the screenshots. */
     private fun saveStrip(name: String, crops: List<android.graphics.Bitmap>) {
         if (crops.isEmpty()) return
@@ -376,10 +428,14 @@ class SpaceDragTest {
         canvas.drawColor(0xFF000000.toInt())
         var top = 0f
         for (c in crops) { canvas.drawBitmap(c, 0f, top, null); top += c.height + 4 }
-        val fds = instrumentation.uiAutomation.executeShellCommandRw("sh -c 'cat > /data/local/tmp/sk-$name.png'")
-        fds[0].close()
+        // No shell here: executeShellCommandRw splits on spaces, so "sh -c '...'" never ran (EPIPE).
+        val fds = instrumentation.uiAutomation.executeShellCommandRw("dd of=/data/local/tmp/sk-$name.png")
         ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        Thread.sleep(500)
+        ParcelFileDescriptor.AutoCloseInputStream(fds[0]).use { it.readBytes() }
+        Thread.sleep(300)
+        val size = ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand("ls -l /data/local/tmp/sk-$name.png")).use { String(it.readBytes()).trim() }
+        println("STRIP saved $size")
     }
 
     /** One stroke from (x, y) by (dx, dy) in small steps. */
