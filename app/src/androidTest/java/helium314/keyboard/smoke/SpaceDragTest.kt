@@ -198,18 +198,30 @@ class SpaceDragTest {
         var region = android.graphics.Rect()
         instrumentation.runOnMainSync {
             val field = KeyboardTestActivity.instance!!.field
-            // A magenta caret is easy to find in a screenshot.
-            val width = (3 * field.resources.displayMetrics.density).toInt()
-            field.setTextCursorDrawable(android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xFFFF00FF.toInt()); setSize(width, 1)
-            })
             field.setText(text)
             field.setSelection(0)
+        }
+        Thread.sleep(600)
+        var caretColor = 0
+        instrumentation.runOnMainSync {
+            // The field's own caret, in the theme's accent colour. A custom caret drawable is not
+            // used here: Editor keeps the drawable it already loaded, so setTextCursorDrawable on a
+            // focused field changes nothing on screen (the first run found no magenta at all).
+            val field = KeyboardTestActivity.instance!!.field
+            val value = android.util.TypedValue()
+            field.context.theme.resolveAttribute(android.R.attr.colorControlActivated, value, true)
+            caretColor = if (value.resourceId != 0) field.context.getColor(value.resourceId) else value.data
+            // Only the text rows: the underline below them has the same colour.
             val at = IntArray(2)
             field.getLocationOnScreen(at)
-            region = android.graphics.Rect(at[0], at[1], at[0] + field.width, at[1] + field.height)
+            val layout = field.layout
+            val top = at[1] + field.totalPaddingTop - field.scrollY + layout.getLineTop(0)
+            val bottom = at[1] + field.totalPaddingTop - field.scrollY + layout.getLineBottom(layout.lineCount - 1)
+            region = android.graphics.Rect(at[0], top, at[0] + field.width, bottom)
         }
-        Thread.sleep(1200)
+        caretMatch = { c -> near(c, caretColor) }
+        println("CARET_EDIT caretColor=${String.format("%06x", caretColor and 0xffffff)} region=$region")
+        Thread.sleep(600)
         // Without the hold first, to show what the app's own blink does to a held drag.
         helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = false
         try {
@@ -226,6 +238,7 @@ class SpaceDragTest {
         println("CARET_EDIT char steps=${caretSteps.size} skips=${caretSteps.count { it > 1 }} backs=${caretSteps.count { it < 0 }} " +
             "path=${result.carets.map { it.second }.distinct()}")
         assertTrue("caret skipped or went back: $caretSteps", caretSteps.isNotEmpty() && caretSteps.all { it == 1 })
+        caretMatch = ::isMagenta
     }
 
     @Test fun caretStaysSolidAndStepsOneCharacterInAWebTextarea() {
@@ -255,6 +268,20 @@ class SpaceDragTest {
     }
 
     private data class Frame(val t: Long, val x: Int)
+
+    /** Which pixels are the caret. The web page draws a magenta caret; the message box uses its theme colour. */
+    private var caretMatch: (Int) -> Boolean = ::isMagenta
+
+    private fun isMagenta(c: Int): Boolean =
+        (c shr 16 and 0xff) > 200 && (c and 0xff) > 200 && (c shr 8 and 0xff) < 90
+
+    /** Within 40 per channel of [target], and clearly not grey (text edges are grey). */
+    private fun near(c: Int, target: Int): Boolean {
+        val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val b = c and 0xff
+        val tr = target shr 16 and 0xff; val tg = target shr 8 and 0xff; val tb = target and 0xff
+        return kotlin.math.abs(r - tr) <= 40 && kotlin.math.abs(g - tg) <= 40 && kotlin.math.abs(b - tb) <= 40 &&
+            maxOf(r, g, b) - minOf(r, g, b) >= 40
+    }
     private class HoldResult(val frames: List<Frame>, val carets: List<Pair<Long, Int>>, val engaged: Long, val up: Long,
         val holds: List<LongRange>)
 
@@ -267,6 +294,8 @@ class SpaceDragTest {
         val trace = java.util.Collections.synchronizedList(mutableListOf<String>())
         helium314.keyboard.keyboard.KeyboardActionListenerImpl.traceForTest = trace
         val full = java.util.concurrent.atomic.AtomicReference<android.graphics.Bitmap?>(null)
+        val misses = java.util.Collections.synchronizedList(mutableListOf<Pair<Long, android.graphics.Bitmap>>())
+        val fingerDown = java.util.concurrent.atomic.AtomicBoolean(false)
         val frames = java.util.Collections.synchronizedList(mutableListOf<Frame>())
         val strip = java.util.Collections.synchronizedList(mutableListOf<android.graphics.Bitmap>())
         val running = java.util.concurrent.atomic.AtomicBoolean(true)
@@ -275,7 +304,12 @@ class SpaceDragTest {
             while (running.get()) {
                 val t = SystemClock.uptimeMillis()
                 val shot = instrumentation.uiAutomation.takeScreenshot() ?: continue
-                frames.add(Frame(t, magentaX(shot, region)))
+                val fx = magentaX(shot, region)
+                frames.add(Frame(t, fx))
+                if (fx < 0 && fingerDown.get() && misses.size < 6) {
+                    val top = region.top.coerceAtLeast(0)
+                    misses.add(t to android.graphics.Bitmap.createBitmap(shot, 0, top, shot.width, minOf(region.height(), 160, shot.height - top)))
+                }
                 if (holdNow.get() && full.get() == null) full.set(shot.copy(android.graphics.Bitmap.Config.ARGB_8888, false))
                 if (holdNow.get() && strip.size < 16) {
                     val top = region.top.coerceAtLeast(0)
@@ -293,6 +327,7 @@ class SpaceDragTest {
         var x = spaceLeft + 20
         val downAt = SystemClock.uptimeMillis()
         touch(MotionEvent.ACTION_DOWN, downAt, x, y)
+        fingerDown.set(true)
         fun move(ms: Long) {
             val end = SystemClock.uptimeMillis() + ms
             while (SystemClock.uptimeMillis() < end) {
@@ -314,6 +349,7 @@ class SpaceDragTest {
         }
         move(1600); hold(2000, true); move(1600); hold(1000, false)
         val up = SystemClock.uptimeMillis()
+        fingerDown.set(false)
         touch(MotionEvent.ACTION_UP, downAt, x, y)
         Thread.sleep(200)
         running.set(false)
@@ -324,6 +360,9 @@ class SpaceDragTest {
         val engaged = listOfNotNull(engagedByCaret, engagedByX).minOrNull() ?: downAt
         saveStrip("caret-$tag-hold".lowercase(), strip.toList())
         full.get()?.let { saveStrip("caret-$tag-full".lowercase(), listOf(it)) }
+        val missed = misses.filter { it.first in engaged..up }
+        println("$tag missFrames=${missed.map { it.first - engaged }} holds=${holds.map { "${it.first - engaged}..${it.last - engaged}" }}")
+        saveStrip("caret-$tag-miss".lowercase(), missed.map { it.second })
         helium314.keyboard.keyboard.KeyboardActionListenerImpl.traceForTest = null
         val lines = synchronized(trace) { trace.toList() }
         val stepLines = lines.filter { it.startsWith("steps ") }
@@ -376,8 +415,7 @@ class SpaceDragTest {
             b.getPixels(row, 0, r.width(), r.left, yy, r.width(), 1)
             for (i in row.indices) {
                 val c = row[i]
-                val red = (c shr 16) and 0xff; val green = (c shr 8) and 0xff; val blue = c and 0xff
-                if (red > 200 && blue > 200 && green < 90) xs.add(r.left + i)
+                if (caretMatch(c)) xs.add(r.left + i)
             }
         }
         if (xs.size < 6) return -1
@@ -408,9 +446,9 @@ class SpaceDragTest {
         val row = IntArray(shot.width)
         for (yy in 0 until shot.height step 2) {
             shot.getPixels(row, 0, shot.width, 0, yy, shot.width, 1)
-            for (c in row) if ((c shr 16 and 0xff) > 200 && (c and 0xff) > 200 && (c shr 8 and 0xff) < 90) screenMagenta++
+            for (c in row) if (caretMatch(c)) screenMagenta++
         }
-        sb.append(" shot=${shot.width}x${shot.height} screenMagenta=$screenMagenta")
+        sb.append(" shot=${shot.width}x${shot.height} screenCaretPixels=$screenMagenta")
         if (cx in 0 until shot.width && cy in 0 until shot.height) {
             sb.append(" around=")
             for (dx in -6..6) sb.append(String.format("%06x ", shot.getPixel((cx + dx).coerceIn(0, shot.width - 1), cy) and 0xffffff))
