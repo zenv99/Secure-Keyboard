@@ -412,7 +412,14 @@ jobs:
           script: |
             python3 .github/marketing/capture_dictation.py "$(find before-apk -name '*.apk' -print -quit)" - bottom-before.png
             python3 .github/marketing/capture_dictation.py "$(find after-apk -name '*.apk' -print -quit)" - bottom-after.png
-            bash -lc "set -o pipefail; PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/space_drag_check.py \"$(find after-apk -name '*.apk' -print -quit)\" 2>&1 | tee space-drag.log"
+            bash -lc "set -o pipefail; PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/space_drag_check.py \"$(find after-apk -name '*.apk' -print -quit)\" 2>&1 | tee space-drag.log; rc=\$?; mkdir -p bottom-row-logcat; adb logcat -b crash -d > bottom-row-logcat/crash.txt; adb logcat -b all -d -v threadtime > bottom-row-logcat/full-logcat.txt; adb shell dumpsys dropbox --print data_app_crash > bottom-row-logcat/dropbox-app-crash.txt; adb shell dumpsys dropbox --print data_app_native_crash > bottom-row-logcat/dropbox-native-crash.txt; exit \$rc"
+      - name: Upload bottom-row logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bottom-row-logcat
+          path: bottom-row-logcat
+          if-no-files-found: ignore
       - name: Upload bottom-row screenshots
         if: always()
         uses: actions/upload-artifact@v4

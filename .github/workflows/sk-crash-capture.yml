@@ -1,0 +1,94 @@
+name: Secure Keyboard crash capture
+
+# Repeats the bottom-row-screenshots emulator sequence on already built APKs
+# and keeps the crash buffer, the full logcat and the dropbox crash entries.
+on:
+  push:
+    branches: [test-1.0.20]
+    paths:
+      - '.github/workflows/sk-crash-capture.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  bottom-row-crash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        apk:
+          - { label: v1020-eaacd89, run: '46558782655' }
+          - { label: v1019-01e9483, run: '46427437158' }
+        attempt: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p before-apk after-apk
+          gh run download 45700374493 -n securekeyboard-1.0.10-test -D before-apk
+          gh run download ${{ matrix.apk.run }} -n securekeyboard-1.0.10-test -D after-apk
+          sha256sum before-apk/*.apk after-apk/*.apk
+      - name: Install Android SDK platform and build-tools
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-34' 'build-tools;37.0.0'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Cache the emulator system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: avd-34-google-apis-x86_64-image-v2
+      - name: Install the emulator system image
+        run: bash securekeyboard-project/ci/install_emulator_image.sh
+      - name: Same sequence as bottom-row-screenshots, logs kept
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          avd-name: bottom-row
+          force-avd-creation: true
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -skin 1080x2400 -prop qemu.sf.lcd_density=420
+          script: |
+            mkdir -p crashlogs; adb logcat -G 16M || true
+            python3 .github/marketing/capture_dictation.py "$(find before-apk -name '*.apk' -print -quit)" - bottom-before.png 2>&1 | tee crashlogs/before.log || true
+            adb logcat -b crash -d > crashlogs/crash-after-before.txt || true
+            python3 .github/marketing/capture_dictation.py "$(find after-apk -name '*.apk' -print -quit)" - bottom-after.png 2>&1 | tee crashlogs/after.log || true
+            adb logcat -b crash -d > crashlogs/crash-after-after.txt || true
+            bash -lc "PYTHONPATH=securekeyboard-project/ci python3 securekeyboard-project/ci/space_drag_check.py \"$(find after-apk -name '*.apk' -print -quit)\" > crashlogs/space-drag.log 2>&1; echo rc=\$? >> crashlogs/space-drag.log" || true
+            adb logcat -b crash -d > crashlogs/crash.txt || true
+            adb logcat -b all -d -v threadtime > crashlogs/full-logcat.txt || true
+            adb shell dumpsys dropbox --print data_app_crash > crashlogs/dropbox-app-crash.txt || true
+            adb shell dumpsys dropbox --print data_app_native_crash > crashlogs/dropbox-native-crash.txt || true
+            adb shell dumpsys dropbox --print data_app_anr > crashlogs/dropbox-anr.txt || true
+            adb shell dumpsys dropbox --print SYSTEM_TOMBSTONE > crashlogs/dropbox-tombstone.txt || true
+            adb exec-out screencap -p > crashlogs/end.png || true
+            grep -E "HIT_GRID|SPACE_|rc=" crashlogs/space-drag.log || true
+            grep -c "Application Error" crashlogs/space-drag.log || true
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-${{ matrix.apk.label }}-${{ matrix.attempt }}
+          path: crashlogs
+          if-no-files-found: warn
