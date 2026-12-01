@@ -331,16 +331,20 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     }
 
     // Apps blink the caret from 500 ms after its last move. A held finger would see it blink, so the
-    // caret is re-set in place every CARET_HOLD_MS while the finger is down and the caret is still.
+    // caret is re-set in place CARET_HOLD_MS after its last move or re-set while the finger is down.
+    // Checked every CARET_TICK_MS, so the caret is never left alone for 500 ms.
     private var trackpadLastMoveMs = 0L
     private var trackpadArrowsSent = 0
     private val caretHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val holdCaret = object : Runnable {
         override fun run() {
             if (!trackpadActive) return
-            if (holdCaretWhileDragging && android.os.SystemClock.uptimeMillis() - trackpadLastMoveMs >= CARET_HOLD_MS - 50)
+            val now = android.os.SystemClock.uptimeMillis()
+            if (holdCaretWhileDragging && now - trackpadLastMoveMs >= CARET_HOLD_MS) {
                 holdCaretSolid()
-            caretHandler.postDelayed(this, CARET_HOLD_MS)
+                trackpadLastMoveMs = now
+            }
+            caretHandler.postDelayed(this, CARET_TICK_MS)
         }
     }
 
@@ -411,7 +415,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         keyboardSwitcher.mainKeyboardView?.setTrackpadHighlight(true)
         trackpadLastMoveMs = android.os.SystemClock.uptimeMillis()
         caretHandler.removeCallbacks(holdCaret)
-        caretHandler.postDelayed(holdCaret, CARET_HOLD_MS)
+        caretHandler.postDelayed(holdCaret, CARET_TICK_MS)
     }
 
     private fun endTrackpad() {
@@ -851,6 +855,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         /** Characters read on each side of the caret when a trackpad drag starts. */
         private const val TRACKPAD_WINDOW = 4000
         private const val CARET_HOLD_MS = 300L
+        private const val CARET_TICK_MS = 100L
         /** Device tests read what the trackpad did on each frame. Null outside tests. */
         @JvmField var traceForTest: MutableList<String>? = null
         /** Tests turn this off to measure the app's own blink. */
