@@ -1048,6 +1048,20 @@ public final class RichInputConnection implements PrivateCommandPerformer {
     }
 
     /**
+     * Restart the app's caret blink without moving the caret: a step to [neighbor] and back in one
+     * batch edit, which the editor draws and reports as one unchanged selection. Caches are untouched.
+     */
+    public void holdCaretSolid(final int caret, final int neighbor) {
+        if (caret < 0 || neighbor < 0 || caret == neighbor) return;
+        mIC = mParent.getCurrentInputConnection();
+        if (!isConnected()) return;
+        mIC.beginBatchEdit();
+        mIC.setSelection(neighbor, neighbor);
+        mIC.setSelection(caret, caret);
+        mIC.endBatchEdit();
+    }
+
+    /**
      * The trackpad moved the caret, by setSelection or by arrow keys. Record where it is now
      * without reading the editor, and keep only the cached text that is still before it.
      */

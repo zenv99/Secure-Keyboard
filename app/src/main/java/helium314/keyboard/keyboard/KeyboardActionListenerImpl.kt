@@ -330,6 +330,40 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         applyTrackpadSteps(steps)
     }
 
+    // Apps blink the caret from 500 ms after its last move. A held finger would see it blink, so the
+    // caret is re-set in place every CARET_HOLD_MS while the finger is down and the caret is still.
+    private var trackpadLastMoveMs = 0L
+    private var trackpadArrowsSent = 0
+    private val caretHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val holdCaret = object : Runnable {
+        override fun run() {
+            if (!trackpadActive) return
+            if (holdCaretWhileDragging && android.os.SystemClock.uptimeMillis() - trackpadLastMoveMs >= CARET_HOLD_MS - 50)
+                holdCaretSolid()
+            caretHandler.postDelayed(this, CARET_HOLD_MS)
+        }
+    }
+
+    private fun holdCaretSolid() {
+        val snapshot = trackpadText
+        if (snapshot != null) {
+            // The neighbour is a whole grapheme away, inside the text read at the start of the drag.
+            val iterator = CompatBreakIterator.graphemeInstance
+            iterator.text = snapshot
+            val neighbor = if (trackpadIndex > 0) iterator.preceding(trackpadIndex)
+                else if (trackpadIndex < snapshot.length) iterator.following(trackpadIndex) else -1
+            if (neighbor < 0 || neighbor == trackpadIndex) return
+            connection.holdCaretSolid(trackpadBase + trackpadIndex, trackpadBase + neighbor)
+            traceForTest?.add("hold caret=${trackpadBase + trackpadIndex}")
+            return
+        }
+        val caret = connection.expectedSelectionStart
+        if (caret < 0 || caret != connection.expectedSelectionEnd) return
+        val neighbor = if (caret > 0) caret - 1 else if (arrowRoom(true, 1) > 0) 1 else return
+        connection.holdCaretSolid(caret, neighbor)
+        traceForTest?.add("hold caret=$caret")
+    }
+
     /** A keyboard reload mid-drag must not bring the key labels back. */
     private fun holdTrackpadHighlight() {
         if (!trackpadActive) return
@@ -375,9 +409,13 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
         )
         // Blank the keys and keep that surface up until the finger lifts.
         keyboardSwitcher.mainKeyboardView?.setTrackpadHighlight(true)
+        trackpadLastMoveMs = android.os.SystemClock.uptimeMillis()
+        caretHandler.removeCallbacks(holdCaret)
+        caretHandler.postDelayed(holdCaret, CARET_HOLD_MS)
     }
 
     private fun endTrackpad() {
+        caretHandler.removeCallbacks(holdCaret)
         if (trackpadFramePosted) {
             Choreographer.getInstance().removeFrameCallback(trackpadFrame)
             trackpadFramePosted = false
@@ -410,6 +448,13 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
 
     private fun applyTrackpadSteps(steps: TrackpadSteps) {
         if (steps.graphemes == 0 && steps.lines == 0) return
+        val caretBefore = Triple(trackpadIndex, connection.expectedSelectionStart, trackpadArrowsSent)
+        moveTrackpadCaret(steps)
+        if (Triple(trackpadIndex, connection.expectedSelectionStart, trackpadArrowsSent) != caretBefore)
+            trackpadLastMoveMs = android.os.SystemClock.uptimeMillis()
+    }
+
+    private fun moveTrackpadCaret(steps: TrackpadSteps) {
         traceForTest?.add("steps g=${steps.graphemes} l=${steps.lines} arrows=$trackpadArrows index=$trackpadIndex " +
             "expected=${connection.expectedSelectionStart}")
         // Vertical movement is a visual line. Wrapped text has no newline, so DPAD_UP/DOWN
@@ -556,6 +601,7 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
      * d-pad: it leaves touch mode and, at the edge of the text, moves focus away and hides us.
      */
     private fun tapKey(keyCode: Int) {
+        trackpadArrowsSent++
         val now = android.os.SystemClock.uptimeMillis()
         val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
         for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
@@ -804,8 +850,11 @@ class KeyboardActionListenerImpl(private val latinIME: LatinIME, private val inp
     companion object {
         /** Characters read on each side of the caret when a trackpad drag starts. */
         private const val TRACKPAD_WINDOW = 4000
+        private const val CARET_HOLD_MS = 300L
         /** Device tests read what the trackpad did on each frame. Null outside tests. */
         @JvmField var traceForTest: MutableList<String>? = null
+        /** Tests turn this off to measure the app's own blink. */
+        @JvmField var holdCaretWhileDragging = true
         private enum class MetaPressState {
             UNSET, // default state, not active
             SET, // enabled without onPressKey (e.g. in popup)
