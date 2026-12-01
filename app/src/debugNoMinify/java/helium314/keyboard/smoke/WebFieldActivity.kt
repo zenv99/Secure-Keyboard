@@ -77,6 +77,7 @@ class WebFieldActivity : Activity() {
         const val EXTRA_CARET = "caret"
         const val EXTRA_FINISH = "finish"
         private const val PAGE = """<html><body>
+<style>#box { caret-color: #ff00ff; font: 22px monospace; }</style>
 <textarea id="box" rows="4" cols="30"></textarea>
 <input id="line" value="go">
 <script>

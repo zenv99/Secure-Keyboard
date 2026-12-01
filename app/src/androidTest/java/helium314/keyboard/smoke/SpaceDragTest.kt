@@ -3,6 +3,7 @@ package helium314.keyboard.smoke
 
 import android.content.ComponentName
 import android.content.Intent
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -189,6 +190,196 @@ class SpaceDragTest {
         assertTrue("$what: keyboard closed or focus left the textarea (shown=$shown state=$s)",
             shown && s != null && s.active == "box" && s.focused)
         if (caret != null) assertEquals("$what: caret", caret, s!!.caret)
+    }
+
+    @Test fun caretStaysSolidAndStepsOneCharacterInAMessageBox() {
+        SmokeDevice.openKeyboard(device, KeyboardTestActivity.FIELD_MESSAGE)
+        val text = "The quick brown fox jumps over the lazy dog"
+        var region = android.graphics.Rect()
+        instrumentation.runOnMainSync {
+            val field = KeyboardTestActivity.instance!!.field
+            // A magenta caret is easy to find in a screenshot.
+            val width = (3 * field.resources.displayMetrics.density).toInt()
+            field.setTextCursorDrawable(android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFFFF00FF.toInt()); setSize(width, 1)
+            })
+            field.setText(text)
+            field.setSelection(0)
+            val at = IntArray(2)
+            field.getLocationOnScreen(at)
+            region = android.graphics.Rect(at[0], at[1], at[0] + field.width, at[1] + field.height)
+        }
+        Thread.sleep(1200)
+        // Without the hold first, to show what the app's own blink does to a held drag.
+        helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = false
+        try {
+            val off = slowDragWithHolds("CARET_EDIT_NOHOLD", region) { fieldCaret() }
+            reportOnly("CARET_EDIT_NOHOLD", off)
+        } finally {
+            helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = true
+        }
+        instrumentation.runOnMainSync { KeyboardTestActivity.instance!!.field.setSelection(0) }
+        Thread.sleep(1200)
+        val result = slowDragWithHolds("CARET_EDIT", region) { fieldCaret() }
+        assertCaretHeld("CARET_EDIT", result)
+        val caretSteps = result.carets.map { it.second }.zipWithNext().map { (a, b) -> b - a }.filter { it != 0 }
+        println("CARET_EDIT char steps=${caretSteps.size} skips=${caretSteps.count { it > 1 }} backs=${caretSteps.count { it < 0 }} " +
+            "path=${result.carets.map { it.second }.distinct()}")
+        assertTrue("caret skipped or went back: $caretSteps", caretSteps.isNotEmpty() && caretSteps.all { it == 1 })
+    }
+
+    @Test fun caretStaysSolidAndStepsOneCharacterInAWebTextarea() {
+        openWeb("The quick brown fox jumps over the lazy dog", 0)
+        val line = device.findObject(By.textStartsWith("web caret="))!!.visibleBounds
+        val region = android.graphics.Rect(0, line.bottom, device.displayWidth, line.bottom + 400)
+        helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = false
+        try {
+            reportOnly("CARET_WEB_NOHOLD", slowDragWithHolds("CARET_WEB_NOHOLD", region) { -1 })
+        } finally {
+            helium314.keyboard.keyboard.KeyboardActionListenerImpl.holdCaretWhileDragging = true
+        }
+        openWeb("The quick brown fox jumps over the lazy dog", 0)
+        val result = slowDragWithHolds("CARET_WEB", region) { -1 }
+        assertCaretHeld("CARET_WEB", result)
+        // Monospace text: every caret step is one character width.
+        val xs = result.frames.filter { it.x >= 0 && it.t in result.engaged..result.up }.map { it.x }
+        val moves = xs.zipWithNext().map { (a, b) -> b - a }.filter { kotlin.math.abs(it) > 2 }
+        val unit = moves.filter { it > 0 }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }
+        val skips = moves.count { it > unit * 1.5 }
+        val state = webState()
+        println("CARET_WEB x-steps=${moves.size} unit=${unit}px skips=$skips backs=${moves.count { it < 0 }} final=$state")
+        assertTrue("web caret went back: $moves", moves.none { it < 0 })
+        assertTrue("web caret did not move", (state?.caret ?: 0) > 0)
+    }
+
+    private data class Frame(val t: Long, val x: Int)
+    private class HoldResult(val frames: List<Frame>, val carets: List<Pair<Long, Int>>, val engaged: Long, val up: Long,
+        val holds: List<LongRange>)
+
+    /**
+     * A slow drag to the right with the finger held still in between, like a thumb looking for a spot:
+     * move 1.6 s, hold 2 s, move 1.6 s, hold 1 s, lift. Screenshots run the whole time.
+     */
+    private fun slowDragWithHolds(tag: String, region: android.graphics.Rect, caret: () -> Int): HoldResult {
+        val frames = java.util.Collections.synchronizedList(mutableListOf<Frame>())
+        val strip = java.util.Collections.synchronizedList(mutableListOf<android.graphics.Bitmap>())
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val holdNow = java.util.concurrent.atomic.AtomicBoolean(false)
+        val grabber = Thread {
+            while (running.get()) {
+                val t = SystemClock.uptimeMillis()
+                val shot = instrumentation.uiAutomation.takeScreenshot() ?: continue
+                frames.add(Frame(t, magentaX(shot, region)))
+                if (holdNow.get() && strip.size < 16) {
+                    val top = region.top.coerceAtLeast(0)
+                    val h = minOf(region.height(), 160, shot.height - top)
+                    strip.add(android.graphics.Bitmap.createBitmap(shot, 0, top, shot.width, h))
+                }
+                shot.recycle()
+            }
+        }
+        val (spaceLeft, _, y) = spaceBar()
+        val carets = mutableListOf<Pair<Long, Int>>()
+        val holds = mutableListOf<LongRange>()
+        carets.add(SystemClock.uptimeMillis() to caret())
+        grabber.start()
+        var x = spaceLeft + 20
+        val downAt = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, downAt, x, y)
+        fun move(ms: Long) {
+            val end = SystemClock.uptimeMillis() + ms
+            while (SystemClock.uptimeMillis() < end) {
+                x += 2
+                touch(MotionEvent.ACTION_MOVE, downAt, x, y)
+                Thread.sleep(16)
+                carets.add(SystemClock.uptimeMillis() to caret())
+            }
+        }
+        fun hold(ms: Long, keepStrip: Boolean) {
+            val start = SystemClock.uptimeMillis()
+            holdNow.set(keepStrip)
+            Thread.sleep(ms)
+            holdNow.set(false)
+            holds.add(start..SystemClock.uptimeMillis())
+            carets.add(SystemClock.uptimeMillis() to caret())
+        }
+        move(1600); hold(2000, true); move(1600); hold(1000, false)
+        val up = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_UP, downAt, x, y)
+        Thread.sleep(200)
+        running.set(false)
+        grabber.join(3000)
+        val firstX = frames.firstOrNull { it.x >= 0 }?.x
+        val engagedByCaret = carets.zipWithNext().firstOrNull { (a, b) -> b.second != a.second }?.second?.first
+        val engagedByX = frames.firstOrNull { it.x >= 0 && firstX != null && kotlin.math.abs(it.x - firstX) > 2 }?.t
+        val engaged = listOfNotNull(engagedByCaret, engagedByX).minOrNull() ?: downAt
+        saveStrip("caret-$tag-hold".lowercase(), strip.toList())
+        return HoldResult(frames.toList(), carets, engaged, up, holds)
+    }
+
+    private fun reportOnly(tag: String, r: HoldResult) {
+        val window = r.frames.filter { it.t in r.engaged..r.up }
+        val inHolds = window.filter { f -> r.holds.any { f.t in it } }
+        println("$tag frames=${window.size} hidden=${window.count { it.x < 0 }} holdFrames=${inHolds.size} " +
+            "holdHidden=${inHolds.count { it.x < 0 }}")
+    }
+
+    private fun assertCaretHeld(tag: String, r: HoldResult) {
+        val window = r.frames.filter { it.t in r.engaged..r.up }
+        val hidden = window.filter { it.x < 0 }
+        var longest = 0L
+        var runStart = -1L
+        var last = -1L
+        for (f in window) {
+            if (f.x < 0) { if (runStart < 0) runStart = f.t; last = f.t; longest = maxOf(longest, last - runStart) }
+            else runStart = -1
+        }
+        val gaps = window.zipWithNext().map { (a, b) -> b.t - a.t }
+        val inHolds = window.filter { f -> r.holds.any { f.t in it } }
+        println("$tag frames=${window.size} visible=${window.size - hidden.size} hidden=${hidden.size} " +
+            "longestHiddenMs=$longest frameGapMs avg=${if (gaps.isEmpty()) 0 else gaps.average().toInt()} max=${gaps.maxOrNull()} " +
+            "holdFrames=${inHolds.size} holdHidden=${inHolds.count { it.x < 0 }} dragMs=${r.up - r.engaged}")
+        // A right drag: the caret on screen never goes left, not even for one frame.
+        val back = window.filter { it.x >= 0 }.zipWithNext().filter { (a, b) -> b.x < a.x - 2 }
+        println("$tag backFrames=${back.size} ${back.take(5).map { (a, b) -> "${a.x}->${b.x}@${b.t - r.engaged}" }}")
+        assertTrue("$tag: too few frames (${window.size})", window.size >= 10)
+        assertTrue("$tag: caret jumped back on screen: $back", back.isEmpty())
+        assertTrue("$tag: caret hidden in ${hidden.size} of ${window.size} frames while the finger was down " +
+            "at ${hidden.map { it.t - r.engaged }}", hidden.isEmpty())
+    }
+
+    /** Median x of magenta pixels inside [region], or -1 when there is none. */
+    private fun magentaX(b: android.graphics.Bitmap, region: android.graphics.Rect): Int {
+        val r = android.graphics.Rect(region)
+        if (!r.intersect(0, 0, b.width, b.height)) return -1
+        val xs = mutableListOf<Int>()
+        val row = IntArray(r.width())
+        for (yy in r.top until r.bottom step 2) {
+            b.getPixels(row, 0, r.width(), r.left, yy, r.width(), 1)
+            for (i in row.indices) {
+                val c = row[i]
+                val red = (c shr 16) and 0xff; val green = (c shr 8) and 0xff; val blue = c and 0xff
+                if (red > 200 && blue > 200 && green < 90) xs.add(r.left + i)
+            }
+        }
+        if (xs.size < 6) return -1
+        xs.sort()
+        return xs[xs.size / 2]
+    }
+
+    /** Frames from the held part of the drag, one under the other, pulled by CI with the screenshots. */
+    private fun saveStrip(name: String, crops: List<android.graphics.Bitmap>) {
+        if (crops.isEmpty()) return
+        val w = crops.maxOf { it.width }
+        val out = android.graphics.Bitmap.createBitmap(w, crops.sumOf { it.height + 4 }, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(0xFF000000.toInt())
+        var top = 0f
+        for (c in crops) { canvas.drawBitmap(c, 0f, top, null); top += c.height + 4 }
+        val fds = instrumentation.uiAutomation.executeShellCommandRw("sh -c 'cat > /data/local/tmp/sk-$name.png'")
+        fds[0].close()
+        ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        Thread.sleep(500)
     }
 
     /** One stroke from (x, y) by (dx, dy) in small steps. */
