@@ -57,6 +57,13 @@ class DictationAccessTest {
         assertEquals("id", DictationLanguage.resolve(DictationLanguage.KEYBOARD, "in", packInstalled = true, mayUsePremium = true))
     }
 
+    @Test fun aServerIssuedOrderKeyUnlocks() {
+        // Same "SKD1:SKS-" + 20 hex payload the checkout server issues per paid order.
+        val serverKey = "SK1-U0tEMTpTS1MtMDEyMzQ1Njc4OUFCQ0RFRjAxMjM.QS2KYSlud_8x3sl_QR1tO9T2uuLE76uoPz4rHt70oLaKqgvUv-xyNiksHC2tZmhzzQoT3MtsMckFnc3OSpWSBw"
+        assertTrue(UnlockKey.isValid(testPublicKey, serverKey))
+        assertFalse(UnlockKey.isValid(UnlockKey.decode("AicZk3h3Zux43cYzNFFJ_Fe8-97kGf6VrPajrPFo1p0"), serverKey))
+    }
+
     @Test fun aBadKeyIsRejected() {
         val tampered = goodKey.dropLast(2) + (if (goodKey.endsWith("Cg")) "Cw" else "Cg")
         assertFalse(DictationAccess.unlock(context, tampered, testPublicKey))
