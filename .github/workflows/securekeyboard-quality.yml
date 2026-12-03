@@ -119,8 +119,8 @@ jobs:
              && keytool -list -keystore "$RUNNER_TEMP/sk.jks" -storepass "$PW" -alias securekeyboard >/dev/null 2>&1; then
             export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
             export SK_KEYSTORE_PASSWORD="$PW"
-            export SK_VERSION_CODE=4862
-            export SK_VERSION_NAME="1.0.24"
+            export SK_VERSION_CODE=4863
+            export SK_VERSION_NAME="1.0.25"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -200,19 +200,19 @@ jobs:
             --title "TEST BUILD 1.0.12 (not final, for testing)" \
             --notes "Test build of PR #${PR} at $(git rev-parse --short HEAD). Signed with the release key; installs over 1.0.9 and keeps learned words. Not the final release."
           echo "Draft release $TAG updated with $name"
-      - name: Signed test APK 1.0.24 as a run artifact (no release until Zen says yes)
+      - name: Signed test APK 1.0.25 as a run artifact (no release until Zen says yes)
         if: github.event_name == 'workflow_dispatch' && env.SK_SIGNED == '1'
         run: |
           set -euo pipefail
           mkdir -p test-apk
           apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          name="SecureKeyboard-test-1.0.24-$(git rev-parse --short HEAD).apk"
+          name="SecureKeyboard-test-1.0.25-$(git rev-parse --short HEAD).apk"
           cp "$apk" "test-apk/$name"
           (cd test-apk && sha256sum "$name" > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && env.SK_SIGNED == '1'
         with:
-          name: test-1.0.24-signed-apk
+          name: test-1.0.25-signed-apk
           path: test-apk/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
