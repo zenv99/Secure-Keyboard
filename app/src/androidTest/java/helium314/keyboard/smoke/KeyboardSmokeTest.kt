@@ -307,7 +307,10 @@ class KeyboardSmokeTest {
         val x = b.centerX()
         val y = wrapper.visibleBounds.top + b.centerY()
         device.executeShellCommand("input motionevent DOWN $x $y")
-        Thread.sleep(2200)
+        // 3.5 s, not 2.2 s: on the CI emulator the repeat starts late and runs at about 75 ms a step, so
+        // 2.2 s landed at 19 deletions against the 20 below (a timing flake, not a stalled repeat).
+        // The pace check at the end (every gap 1..400 ms) is unchanged.
+        Thread.sleep(3500)
         device.executeShellCommand("input motionevent UP $x $y")
         Thread.sleep(300)
         val after = text().length

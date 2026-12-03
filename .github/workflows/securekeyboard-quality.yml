@@ -522,11 +522,12 @@ jobs:
             gate2-result.tsv
           if-no-files-found: ignore
 
-  emulator-smoke:
+  build-test-apks:
+    # Builds the signed update APKs and downloads v1.0.6 / v1.0.7 once (about 20 minutes), so the emulator
+    # shards below start from the finished files instead of each rebuilding them.
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
-    # Runs the real keyboard on an Android emulator against a text field (mic visible, send arrow, hold backspace...).
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -563,6 +564,67 @@ jobs:
           SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
         run: bash securekeyboard-project/ci/build_upgrade_apks.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apks
+          path: release-apks
+          retention-days: 1
+          if-no-files-found: error
+
+  emulator-shard:
+    # The old single emulator-smoke job ran about 100 to 120 minutes against a 120 minute timeout.
+    # Now four parallel parts, each stopping at its first failure (see emulator_smoke.sh).
+    # The emulator-smoke job below collects them under the old name so publish still waits on it.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
+    needs: [build-test-apks]
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: instrumented
+            timeout: 45
+          - shard: device
+            timeout: 45
+          - shard: release-ui
+            timeout: 45
+          - shard: v110
+            timeout: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK platform and NDK
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
+      - name: Cache on-device voice model
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/asr
+          key: asr-model-${{ hashFiles('securekeyboard-project/asr/MODEL_SHA256', 'securekeyboard-project/ci/fetch_model.sh') }}
+      - name: Fetch and verify on-device voice model
+        env:
+          ALLOW_UNPINNED: '0'
+        run: bash securekeyboard-project/ci/fetch_model.sh
+      - name: Download the signed update APKs
+        if: matrix.shard != 'instrumented'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-apks
+          path: release-apks
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -579,10 +641,11 @@ jobs:
           key: avd-34-google-apis-x86_64-image-v2
       - name: Install the emulator system image
         run: bash securekeyboard-project/ci/install_emulator_image.sh
-      - name: Keyboard smoke tests on emulator
+      - name: Keyboard smoke tests on emulator (${{ matrix.shard }})
         uses: reactivecircus/android-emulator-runner@v2
         env:
           SK_TEST_ABIS: x86_64,arm64-v8a
+          SHARD: ${{ matrix.shard }}
         with:
           api-level: 34
           arch: x86_64
@@ -596,12 +659,42 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: emulator-test-report
+          name: emulator-test-report-${{ matrix.shard }}
           path: |
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
           if-no-files-found: ignore
       - name: Upload emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screenshots-${{ matrix.shard }}
+          path: emulator-screenshots
+          if-no-files-found: ignore
+
+  emulator-smoke:
+    # Same name as before: publish needs this job. Passes only when every emulator shard passed
+    # and the shards' screenshots together contain every expected one.
+    if: always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test'))
+    needs: [emulator-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every emulator shard passed
+        env:
+          RESULT: ${{ needs.emulator-shard.result }}
+        run: |
+          echo "emulator shards: $RESULT"
+          test "$RESULT" = "success"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: emulator-screenshots-*
+          merge-multiple: true
+          path: emulator-screenshots
+      - name: Every expected screenshot exists
+        run: bash securekeyboard-project/ci/check_emulator_screenshots.sh emulator-screenshots
+      - name: Upload merged screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
