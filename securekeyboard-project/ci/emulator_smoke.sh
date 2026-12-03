@@ -26,12 +26,13 @@ collect_evidence() {
 trap collect_evidence EXIT
 
 python3 securekeyboard-project/ci/emulator_ready.py settle
+# A cached emulator image can still have an installed keyboard. Its provider authority clashes with the
+# debug package, and a newer installed versionCode makes the release-APK installs fail with
+# INSTALL_FAILED_VERSION_DOWNGRADE. Every shard starts clean.
+adb shell pm uninstall app.securekeyboard.keyboard >/dev/null 2>&1 || true
+adb shell pm uninstall "$PKG" >/dev/null 2>&1 || true
 
 install_debug_keyboard() {
-  # A cached emulator image can still have the release package. Its provider
-  # authority clashes with the debug package, so the debug install is refused.
-  adb shell pm uninstall app.securekeyboard.keyboard >/dev/null 2>&1 || true
-  adb shell pm uninstall "$PKG" >/dev/null 2>&1 || true
   ./gradlew --no-daemon --no-configuration-cache :app:installDebugNoMinify -PskStripeLink=
   IME="$(adb shell ime list -a -s | tr -d '\r' | grep "$PKG" | head -1)"
   echo "IME: $IME"
