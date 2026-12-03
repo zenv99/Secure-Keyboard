@@ -80,4 +80,36 @@ class DictationLanguagePassedTest {
         DictationLanguage.setChoice(app, "id")
         assertEquals("en", holdOnce())
     }
+
+    private val day = helium314.keyboard.voice.unlock.DictationAccess.DAY_MS
+
+    @Test fun afterTheTrialAPressOpensTheUnlockScreenAndRecordsNothing() {
+        connectFakeService()
+        val access = helium314.keyboard.voice.unlock.DictationAccess
+        access.prefs(app).edit().putLong("trial_start", System.currentTimeMillis() - 8 * day).commit()
+        var finished: Boolean? = null
+        val controller = PushToTalkController(app, {}, { finished = it })
+        assertEquals(false, controller.onPress())
+        shadowOf(Looper.getMainLooper()).idle()
+        controller.onRelease()
+        assertEquals(0, starts.size, "no recording session after the trial")
+        assertEquals(false, finished, "the mic key is released")
+        val shown = shadowOf(app).nextStartedActivity
+        assertEquals(helium314.keyboard.voice.unlock.UnlockActivity::class.java.name, shown?.component?.className)
+    }
+
+    @Test fun anUnlockedPhoneStillDictatesAfterTheTrial() {
+        connectFakeService()
+        val access = helium314.keyboard.voice.unlock.DictationAccess
+        access.prefs(app).edit().putLong("trial_start", System.currentTimeMillis() - 90 * day).putBoolean("unlocked", true).commit()
+        assertEquals("en", holdOnce())
+    }
+
+    @Test fun theFirstHoldStartsTheTrialClock() {
+        connectFakeService()
+        val access = helium314.keyboard.voice.unlock.DictationAccess
+        assertEquals(false, access.trial(app).started)
+        holdOnce()
+        assertEquals(true, access.trial(app).started)
+    }
 }

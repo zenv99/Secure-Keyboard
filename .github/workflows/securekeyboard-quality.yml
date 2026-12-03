@@ -119,8 +119,8 @@ jobs:
              && keytool -list -keystore "$RUNNER_TEMP/sk.jks" -storepass "$PW" -alias securekeyboard >/dev/null 2>&1; then
             export SK_KEYSTORE_FILE="$RUNNER_TEMP/sk.jks"
             export SK_KEYSTORE_PASSWORD="$PW"
-            export SK_VERSION_CODE=4859
-            export SK_VERSION_NAME="1.0.21"
+            export SK_VERSION_CODE=4860
+            export SK_VERSION_NAME="1.0.22"
             echo "SK_SIGNED=1" >> "$GITHUB_ENV"
             echo "SK_VERSION_NAME=$SK_VERSION_NAME" >> "$GITHUB_ENV"
             echo "SK_VERSION_CODE=$SK_VERSION_CODE" >> "$GITHUB_ENV"
@@ -200,19 +200,19 @@ jobs:
             --title "TEST BUILD 1.0.12 (not final, for testing)" \
             --notes "Test build of PR #${PR} at $(git rev-parse --short HEAD). Signed with the release key; installs over 1.0.9 and keeps learned words. Not the final release."
           echo "Draft release $TAG updated with $name"
-      - name: Signed test APK 1.0.21 as a run artifact (no release until Zen says yes)
+      - name: Signed test APK 1.0.22 as a run artifact (no release until Zen says yes)
         if: github.event_name == 'workflow_dispatch' && env.SK_SIGNED == '1'
         run: |
           set -euo pipefail
           mkdir -p test-apk
           apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          name="SecureKeyboard-test-1.0.21-$(git rev-parse --short HEAD).apk"
+          name="SecureKeyboard-test-1.0.22-$(git rev-parse --short HEAD).apk"
           cp "$apk" "test-apk/$name"
           (cd test-apk && sha256sum "$name" > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && env.SK_SIGNED == '1'
         with:
-          name: test-1.0.21-signed-apk
+          name: test-1.0.22-signed-apk
           path: test-apk/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -313,7 +313,7 @@ jobs:
           # Test APK only: native x86_64 code so the x86_64 emulator does not translate arm64.
           # Translated whisper crashed the :asr process, and the crash dialog ate the next taps.
           export SK_TEST_ABIS=x86_64
-          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease -PskStripeLink=
           mkdir -p release-apks
           cp app/build/outputs/apk/release/*.apk release-apks/sk-autocorrect.apk
       - name: Enable KVM
@@ -481,7 +481,7 @@ jobs:
           # Test APK only: native x86_64 code so the x86_64 emulator does not translate arm64.
           # Translated whisper crashed the :asr process, and the crash dialog ate the next taps.
           export SK_TEST_ABIS=x86_64
-          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease -PskStripeLink=
           mkdir -p release-apks
           cp app/build/outputs/apk/release/*.apk release-apks/sk-gate2.apk
       - name: Enable KVM
@@ -736,7 +736,7 @@ jobs:
           # Test APK only. Whisper runs as x86_64 so the emulator is not translating arm64.
           # The artifact uploaded for install stays arm64-v8a (this env var is not set there).
           export SK_TEST_ABIS=x86_64
-          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease -PskStripeLink=
           mkdir -p release-apks
           cp app/build/outputs/apk/release/*.apk release-apks/sk-dictate.apk
           unzip -l release-apks/sk-dictate.apk | awk '/lib\// {print}'
@@ -851,7 +851,7 @@ jobs:
           if [ "$SK_VERSION_CODE" -le 4715 ]; then export SK_VERSION_CODE=4716; fi
           export SK_VERSION_NAME="arm64-baseline-test"
           export SK_ARM64_BASELINE=1
-          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+          ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease -PskStripeLink=
           cp app/build/outputs/apk/release/*.apk release-apks/sk-dictate.apk
           python3 securekeyboard-project/ci/arm64_lib_check.py release-apks/sk-dictate.apk baseline
       - name: Enable KVM

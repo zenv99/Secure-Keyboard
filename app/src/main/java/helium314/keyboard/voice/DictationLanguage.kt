@@ -13,10 +13,10 @@ import helium314.keyboard.voice.unlock.DictationAccess
  * Which language a dictation uses. The choice is made in Settings: follow the keyboard's current
  * language (what the globe key switches), English, auto-detect, or one fixed language.
  *
- * English uses the built-in model and is always free. Any other language needs the voice pack
- * and, when this build sells the unlock, the unlock. Whenever that is missing the dictation simply
- * stays English: no prompt while typing. The explainers are shown only when the user picks a
- * language in Settings.
+ * English uses the built-in model. Any other language needs the voice pack. Dictation itself,
+ * in any language, is free for the trial and then needs the unlock; that is checked when the mic
+ * is pressed. A language whose pack is missing simply stays English: no prompt while typing.
+ * The explainers are shown only when the user picks a language in Settings.
  */
 object DictationLanguage {
     const val PREF = "dictation_language"
@@ -46,7 +46,7 @@ object DictationLanguage {
         val language = resolve(
             choice(context), keyboardLanguage,
             VoicePacks.installed(context).isNotEmpty(),
-            DictationAccess.mayDictate(context, DictationLanguages.AUTO),
+            DictationAccess.mayDictate(context),
         )
         lastSessionLanguage = language
         return language

@@ -23,7 +23,7 @@ build_one() {
   rm -rf app/build/generated/source/buildConfig app/build/outputs/apk/release
   export SK_VERSION_CODE="$code"
   export SK_VERSION_NAME="$name"
-  ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+  ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease -PskStripeLink=
   local apk
   apk="$(echo app/build/outputs/apk/release/*.apk)"
   cp "$apk" "$dest"
@@ -63,7 +63,7 @@ published_apk() {
     export SK_VERSION_CODE="$code" SK_VERSION_NAME="$name"
     unset SK_TEST_ABIS
     chmod +x ./gradlew
-    ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease
+    ./gradlew --no-daemon --no-configuration-cache :app:assembleRelease -PskStripeLink=
   )
   cp "$(echo "$wt"/app/build/outputs/apk/release/*.apk)" "$dest"
   local got

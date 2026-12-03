@@ -13,6 +13,8 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import app.securekeyboard.asr.AsrService
+import helium314.keyboard.voice.unlock.DictationAccess
+import helium314.keyboard.voice.unlock.UnlockActivity
 
 /**
  * Hold-to-talk dictation. Press starts recording in the isolated ASR process, release transcribes
@@ -29,6 +31,7 @@ class PushToTalkController @JvmOverloads constructor(
     private var held = false // finger is currently down on the mic key
     private var sessionStarted = false // MSG_START was sent for the current hold
     private var lastErrorToast = 0L
+    private var lastUnlockScreen = 0L
     private var pendingWarm = false
     private var lastText = ""
     private var lastTextTime = 0L
@@ -52,6 +55,7 @@ class PushToTalkController @JvmOverloads constructor(
                 val now = System.currentTimeMillis()
                 val accept = awaiting // stray/duplicate deliveries outside a session are dropped
                 if (isLast) awaiting = false
+                val countsAsDictation = isLast && accept
                 // A messenger retry can deliver the same result twice within a few hundred milliseconds.
                 // The same words spoken again later in this hold are still inserted.
                 val duplicate = text == lastText && sessionId == lastTextSession && now - lastTextTime < 400
@@ -62,6 +66,7 @@ class PushToTalkController @JvmOverloads constructor(
                     committedAny = true
                     onText(text)
                 }
+                if (countsAsDictation && committedAny) DictationAccess.recordDictation(context)
                 if (isLast) {
                     if (releasedAt > 0) {
                         DictationLog.add(context, "release-to-text ms=" + (now - releasedAt))
@@ -121,7 +126,7 @@ class PushToTalkController @JvmOverloads constructor(
         }
     }
 
-    /** Mic key went down. Returns false if the permission screen was opened instead. */
+    /** Mic key went down. Returns false if the permission or unlock screen was opened instead. */
     fun onPress(): Boolean {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             DictationLog.add(context, "no microphone permission")
@@ -131,6 +136,18 @@ class PushToTalkController @JvmOverloads constructor(
             return false
         }
         if (held) return true // repeated down events must not start a second session
+        if (!DictationAccess.mayDictate(context)) {
+            // The free trial is over and there is no unlock: show the unlock screen instead of recording.
+            val now = System.currentTimeMillis()
+            if (now - lastUnlockScreen > 3000) {
+                lastUnlockScreen = now
+                DictationLog.add(context, "trial over, unlock screen")
+                context.startActivity(Intent(context, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            onFinished(false) // the mic key goes back to normal; nothing was recorded
+            return false
+        }
+        DictationAccess.startTrialIfNeeded(context)
         // A previous hold that never delivered its last message must not block this one.
         rebinds = 0
         awaiting = false

@@ -5,7 +5,7 @@ python3 securekeyboard-project/ci/emulator_ready.py settle
 PKG=app.securekeyboard.keyboard.debug
 adb shell pm uninstall app.securekeyboard.keyboard >/dev/null 2>&1 || true
 adb shell pm uninstall "$PKG" >/dev/null 2>&1 || true
-./gradlew --no-daemon --no-configuration-cache :app:installDebugNoMinify || exit 1
+./gradlew --no-daemon --no-configuration-cache :app:installDebugNoMinify -PskStripeLink= || exit 1
 IME=""
 for i in $(seq 1 30); do
   IME="$(adb shell ime list -a -s | tr -d '\r' | grep "$PKG" | head -1)"
@@ -20,7 +20,7 @@ adb shell ime disable com.google.android.inputmethod.latin/com.android.inputmeth
 adb shell ime set "$IME"
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put secure default_input_method "$IME"
-./gradlew --no-daemon --no-configuration-cache :app:connectedDebugNoMinifyAndroidTest \
+./gradlew --no-daemon --no-configuration-cache :app:connectedDebugNoMinifyAndroidTest -PskStripeLink= \
   -Pandroid.testInstrumentationRunnerArguments.class=helium314.keyboard.smoke.SpaceDragTest
 tests=$?
 mkdir -p caret-shots

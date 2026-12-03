@@ -7,7 +7,7 @@ PKG=app.securekeyboard.keyboard.debug
 # authority clashes with the debug package, so the debug install is refused.
 adb shell pm uninstall app.securekeyboard.keyboard >/dev/null 2>&1 || true
 adb shell pm uninstall "$PKG" >/dev/null 2>&1 || true
-./gradlew --no-daemon --no-configuration-cache :app:installDebugNoMinify
+./gradlew --no-daemon --no-configuration-cache :app:installDebugNoMinify -PskStripeLink=
 IME="$(adb shell ime list -a -s | tr -d '\r' | grep "$PKG" | head -1)"
 echo "IME: $IME"
 test -n "$IME"
@@ -22,7 +22,7 @@ adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 # Dictation hold, send, the trackpad, the plus menu, and the mic/Send face
 # (Settings search and a field that never reports a selection) live in this package.
 set +e
-./gradlew --no-daemon --no-configuration-cache :app:connectedDebugNoMinifyAndroidTest \
+./gradlew --no-daemon --no-configuration-cache :app:connectedDebugNoMinifyAndroidTest -PskStripeLink= \
   -Pandroid.testInstrumentationRunnerArguments.package=helium314.keyboard.smoke
 instrumented=$?
 # Mic/Send face decisions and dictation events from the instrumented run, for the job log.
