@@ -1116,7 +1116,7 @@ YOUR CONTROLS
     <string name="voice_pack_remove">Remove</string>
     <string name="voice_pack_remove_confirm">Remove this voice pack? You can add it again any time. English stays.</string>
     <string name="voice_pack_removed">The voice pack was removed.</string>
-    <string name="voice_pack_locked_note">Your free dictation trial has ended. A one-time unlock brings dictation back. Typing stays free.</string>
+    <string name="voice_pack_locked_note">Secure Keyboard is locked. A one-time unlock opens the keyboard and dictation for good.</string>
     <string name="voice_pack_get_title">Get a voice pack</string>
     <string name="voice_pack_explainer">Your keyboard can\'t reach the internet, which keeps your typing private. We\'ll open your browser to download the voice pack, then you bring it back here.</string>
     <string name="voice_pack_option_browser">I\'ll download it in my browser (most private)</string>
@@ -1135,21 +1135,22 @@ YOUR CONTROLS
     <string name="voice_pack_download_deleted">The downloaded copy was deleted.</string>
     <string name="voice_pack_download_not_deleted">The downloaded copy couldn\'t be deleted here. You can delete it in your Downloads.</string>
     <!-- Unlock for dictation in downloaded languages -->
-    <string name="unlock_title" translatable="false">Support Secure Keyboard 💙</string>
-    <string name="unlock_story" translatable="false">We spent months building a keyboard that never sends a word off your phone, and it was harder than we ever imagined. One $2.99 payment keeps it private, ad-free and growing. No subscription, ever.</string>
-    <string name="unlock_free_note" translatable="false">Typing is always free. Dictation is free for 7 days or 20 dictations, whichever comes first. Nothing leaves your phone: no internet access, no tracking, no ads.</string>
-    <string name="unlock_trial_not_started" translatable="false">Your free trial starts with your first dictation: 7 days or 20 dictations.</string>
-    <string name="unlock_trial_left" translatable="false">Free trial: %1$d of 20 dictations and %2$d days left.</string>
-    <string name="unlock_trial_over" translatable="false">Your free trial has ended. We hope dictation earned its place on your keyboard.</string>
-    <string name="unlock_buy" translatable="false">Unlock dictation for $2.99, one time</string>
-    <string name="unlock_open" translatable="false">Unlock dictation / enter key</string>
+    <string name="unlock_title" translatable="false">Unlock Secure Keyboard 💙</string>
+    <string name="unlock_story" translatable="false">We spent months building a keyboard that never sends a word off your phone, and it was harder than we ever imagined. One $2.99 payment unlocks everything for good. No subscription, no ads, no tracking, and nothing ever leaves your phone.</string>
+    <string name="unlock_buy" translatable="false">Unlock for $2.99, one time</string>
+    <string name="unlock_open" translatable="false">Unlock Secure Keyboard / enter key</string>
     <string name="unlock_thanks_line" translatable="false">Thank you for supporting us.</string>
     <string name="unlock_not_now" translatable="false">Not now</string>
     <string name="unlock_restore_title" translatable="false">Already paid, or reinstalled? Paste your key to restore:</string>
     <string name="unlock_paste_label" translatable="false">Paste your unlock key here:</string>
     <string name="unlock_paste_clipboard" translatable="false">Paste from clipboard</string>
+    <string name="unlock_paste_key" translatable="false">Paste key</string>
+    <string name="unlock_open_screen" translatable="false">Open unlock screen</string>
+    <string name="unlock_panel_settings" translatable="false">Settings and privacy</string>
+    <string name="unlock_panel_switch" translatable="false">Switch keyboard</string>
+    <string name="unlock_no_key_on_clipboard" translatable="false">No valid key on the clipboard. Copy the whole key, starting with SK1-, then tap Paste key.</string>
     <string name="unlock_button" translatable="false">Unlock</string>
-    <string name="unlock_done" translatable="false">Dictation is unlocked for good. Thank you for supporting Secure Keyboard 💙</string>
-    <string name="unlock_success" translatable="false">Thank you. You just helped a small team keep Secure Keyboard private, ad-free and growing. Dictation is unlocked for good 💙</string>
+    <string name="unlock_done" translatable="false">Secure Keyboard is unlocked for good. Thank you 💙</string>
+    <string name="unlock_success" translatable="false">Thank you. You just helped a small team keep Secure Keyboard private, ad-free and growing. Everything is unlocked for good 💙</string>
     <string name="unlock_bad_key" translatable="false">That key is not valid. Paste the whole key, starting with SK1-.</string>
 </resources>

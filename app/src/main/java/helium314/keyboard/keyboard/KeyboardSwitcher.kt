@@ -26,6 +26,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import helium314.keyboard.compat.ImeCompat
 import helium314.keyboard.event.Event
 import helium314.keyboard.keyboard.KeyboardLayoutSet.Companion.KeyboardLayoutSetException
 import helium314.keyboard.keyboard.KeyboardTheme.Companion.getKeyboardTheme
@@ -46,6 +47,8 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.setFloatingKeyboardEnabled
 import helium314.keyboard.latin.utils.CapsModeUtils
+import helium314.keyboard.voice.unlock.DictationAccess
+import helium314.keyboard.voice.unlock.LockedPanel
 import helium314.keyboard.latin.utils.FloatingKeyboardUtils
 import helium314.keyboard.latin.utils.FoldableUtils.isFolded
 import helium314.keyboard.latin.utils.LanguageOnSpacebarUtils
@@ -158,7 +161,17 @@ class KeyboardSwitcher private constructor() {
 
         prefs.registerOnSharedPreferenceChangeListener(inputView.suggestionStripView)
         PointerTracker.switchTo(inputView.keyboardView)
+        syncLockedPanel()
         return inputView.root
+    }
+
+    /** Covers the keys with the locked panel until the one-time unlock is stored (never moves a key). */
+    fun syncLockedPanel() {
+        val root = inputView?.root ?: return
+        LockedPanel.sync(root, DictationAccess.keyboardLocked(latinIME)) {
+            val switched = with(ImeCompat) { latinIME.switchInputMethod() }
+            if (!switched) RichInputMethodManager.getInstance().inputMethodManager.showInputMethodPicker()
+        }
     }
 
     /** Marks the theme as outdated. The theme will be reloaded next time the keyboard is shown.

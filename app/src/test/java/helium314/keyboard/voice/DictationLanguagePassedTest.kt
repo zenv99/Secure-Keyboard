@@ -52,6 +52,11 @@ class DictationLanguagePassedTest {
         return starts.last()
     }
 
+    /** The unit-test build sells the unlock like the release APK, so these phones have paid. */
+    @org.junit.Before fun unlockThisPhone() {
+        helium314.keyboard.voice.unlock.DictationAccess.prefs(app).edit().putBoolean("unlocked", true).commit()
+    }
+
     @After fun cleanUp() {
         VoicePacks.dir(app).deleteRecursively()
         helium314.keyboard.voice.unlock.DictationAccess.prefs(app).edit().clear().commit()
@@ -67,8 +72,6 @@ class DictationLanguagePassedTest {
     @Test fun aChosenLanguageWithItsPackIsPassedOn() {
         connectFakeService()
         fakeInstalledPack()
-        // a build that sells the unlock: this phone has it
-        helium314.keyboard.voice.unlock.DictationAccess.prefs(app).edit().putBoolean("unlocked", true).commit()
         DictationLanguage.setChoice(app, "id")
         assertEquals("id", holdOnce())
         DictationLanguage.setChoice(app, "auto")
@@ -81,35 +84,17 @@ class DictationLanguagePassedTest {
         assertEquals("en", holdOnce())
     }
 
-    private val day = helium314.keyboard.voice.unlock.DictationAccess.DAY_MS
-
-    @Test fun afterTheTrialAPressOpensTheUnlockScreenAndRecordsNothing() {
+    @Test fun whenLockedAPressOpensTheUnlockScreenAndRecordsNothing() {
         connectFakeService()
-        val access = helium314.keyboard.voice.unlock.DictationAccess
-        access.prefs(app).edit().putLong("trial_start", System.currentTimeMillis() - 8 * day).commit()
+        helium314.keyboard.voice.unlock.DictationAccess.prefs(app).edit().clear().commit()
         var finished: Boolean? = null
         val controller = PushToTalkController(app, {}, { finished = it })
         assertEquals(false, controller.onPress())
         shadowOf(Looper.getMainLooper()).idle()
         controller.onRelease()
-        assertEquals(0, starts.size, "no recording session after the trial")
+        assertEquals(0, starts.size, "no recording session while locked")
         assertEquals(false, finished, "the mic key is released")
         val shown = shadowOf(app).nextStartedActivity
         assertEquals(helium314.keyboard.voice.unlock.UnlockActivity::class.java.name, shown?.component?.className)
-    }
-
-    @Test fun anUnlockedPhoneStillDictatesAfterTheTrial() {
-        connectFakeService()
-        val access = helium314.keyboard.voice.unlock.DictationAccess
-        access.prefs(app).edit().putLong("trial_start", System.currentTimeMillis() - 90 * day).putBoolean("unlocked", true).commit()
-        assertEquals("en", holdOnce())
-    }
-
-    @Test fun theFirstHoldStartsTheTrialClock() {
-        connectFakeService()
-        val access = helium314.keyboard.voice.unlock.DictationAccess
-        assertEquals(false, access.trial(app).started)
-        holdOnce()
-        assertEquals(true, access.trial(app).started)
     }
 }

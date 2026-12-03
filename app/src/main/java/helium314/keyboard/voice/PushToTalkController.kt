@@ -55,7 +55,6 @@ class PushToTalkController @JvmOverloads constructor(
                 val now = System.currentTimeMillis()
                 val accept = awaiting // stray/duplicate deliveries outside a session are dropped
                 if (isLast) awaiting = false
-                val countsAsDictation = isLast && accept
                 // A messenger retry can deliver the same result twice within a few hundred milliseconds.
                 // The same words spoken again later in this hold are still inserted.
                 val duplicate = text == lastText && sessionId == lastTextSession && now - lastTextTime < 400
@@ -66,7 +65,6 @@ class PushToTalkController @JvmOverloads constructor(
                     committedAny = true
                     onText(text)
                 }
-                if (countsAsDictation && committedAny) DictationAccess.recordDictation(context)
                 if (isLast) {
                     if (releasedAt > 0) {
                         DictationLog.add(context, "release-to-text ms=" + (now - releasedAt))
@@ -137,17 +135,16 @@ class PushToTalkController @JvmOverloads constructor(
         }
         if (held) return true // repeated down events must not start a second session
         if (!DictationAccess.mayDictate(context)) {
-            // The free trial is over and there is no unlock: show the unlock screen instead of recording.
+            // No unlock yet: show the unlock screen instead of recording.
             val now = System.currentTimeMillis()
             if (now - lastUnlockScreen > 3000) {
                 lastUnlockScreen = now
-                DictationLog.add(context, "trial over, unlock screen")
+                DictationLog.add(context, "locked, unlock screen")
                 context.startActivity(Intent(context, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             onFinished(false) // the mic key goes back to normal; nothing was recorded
             return false
         }
-        DictationAccess.startTrialIfNeeded(context)
         // A previous hold that never delivered its last message must not block this one.
         rebinds = 0
         awaiting = false

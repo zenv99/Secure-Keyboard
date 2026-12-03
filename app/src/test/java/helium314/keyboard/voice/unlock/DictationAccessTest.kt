@@ -4,7 +4,6 @@ package helium314.keyboard.voice.unlock
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import helium314.keyboard.StallGuardRunner
-import helium314.keyboard.voice.DictationLanguage
 import org.junit.runner.RunWith
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -13,7 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Typing is free; dictation is free for 7 days or 20 dictations, then needs the unlock. The keys below were made by
+ * The whole keyboard needs the one-time unlock, no trial. The keys below were made by
  * securekeyboard-project/tools/unlock_keys.py with a throwaway test seed (bytes 0..31), not a
  * real signing key.
  */
@@ -36,90 +35,33 @@ class DictationAccessTest {
         assertFalse(Ed25519.verify(pub, byteArrayOf(1), sig))
     }
 
-    private val day = DictationAccess.DAY_MS
-    private val t0 = 1_800_000_000_000L
-
-    @Test fun trialHasNotStartedUntilTheFirstDictation() {
-        val trial = DictationAccess.trial(context, t0)
-        assertFalse(trial.started)
-        assertTrue(trial.active)
-        assertEquals(20, trial.dictationsLeft)
-        assertTrue(DictationAccess.mayDictate(context, payments = true, now = t0))
-        assertTrue(DictationAccess.prefs(context).all.isEmpty(), "checking does not start the clock")
-    }
-
-    @Test fun anUpdatingUserGetsAFreshFullTrial() {
-        // Nothing stored from an older build (no trial data, no key): a full trial, not locked.
-        assertTrue(DictationAccess.mayDictate(context, payments = true, now = t0 + 400 * day))
-        DictationAccess.startTrialIfNeeded(context, payments = true, now = t0 + 400 * day)
-        val trial = DictationAccess.trial(context, t0 + 400 * day)
-        assertEquals(20, trial.dictationsLeft)
-        assertEquals(7, trial.daysLeft)
-    }
-
-    @Test fun trialEndsAfterTwentyDictations() {
-        repeat(19) { DictationAccess.recordDictation(context, payments = true, now = t0 + it * 1000L) }
-        assertTrue(DictationAccess.mayDictate(context, payments = true, now = t0 + day))
-        assertEquals(1, DictationAccess.trial(context, t0 + day).dictationsLeft)
-        DictationAccess.recordDictation(context, payments = true, now = t0 + day)
-        assertEquals(0, DictationAccess.trial(context, t0 + day).dictationsLeft)
-        assertFalse(DictationAccess.mayDictate(context, payments = true, now = t0 + day))
-        assertFalse(DictationAccess.mayDictate(context, payments = true, now = t0 + 2 * day))
-    }
-
-    @Test fun trialEndsAfterSevenDays() {
-        DictationAccess.startTrialIfNeeded(context, payments = true, now = t0)
-        DictationAccess.recordDictation(context, payments = true, now = t0 + 1000)
-        assertTrue(DictationAccess.mayDictate(context, payments = true, now = t0 + 7 * day - 1))
-        assertEquals(1, DictationAccess.trial(context, t0 + 7 * day - 1).daysLeft)
-        assertFalse(DictationAccess.mayDictate(context, payments = true, now = t0 + 7 * day))
-        assertFalse(DictationAccess.mayDictate(context, payments = true, now = t0 + 30 * day))
-    }
-
-    @Test fun aClockSetBackNeverExtendsTheTrial() {
-        DictationAccess.startTrialIfNeeded(context, payments = true, now = t0)
-        assertEquals(7 * day, DictationAccess.trial(context, t0 - 100 * day).msLeft)
-        assertFalse(DictationAccess.mayDictate(context, payments = true, now = t0 + 8 * day))
-    }
-
-    @Test fun englishIsGatedAfterTheTrialToo() {
-        DictationAccess.startTrialIfNeeded(context, payments = true, now = t0)
-        assertFalse(DictationAccess.mayDictate(context, payments = true, now = t0 + 8 * day))
-        // typing is never touched by this, and a missing voice pack still falls back to English
-        assertEquals("en", DictationLanguage.resolve("id", "en", packInstalled = false, mayUsePremium = true))
-        assertEquals("id", DictationLanguage.resolve(DictationLanguage.KEYBOARD, "in", packInstalled = true, mayUsePremium = true))
+    @Test fun theReleaseConfigurationIsLockedUntilAKeyIsStored() {
+        assertTrue(DictationAccess.keyboardLocked(context, payments = true))
+        assertFalse(DictationAccess.mayDictate(context, payments = true))
+        assertTrue(DictationAccess.prefs(context).all.isEmpty(), "checking stores nothing")
     }
 
     @Test fun aValidKeyUnlocksEverythingForGood() {
-        DictationAccess.startTrialIfNeeded(context, payments = true, now = t0)
-        assertFalse(DictationAccess.mayDictate(context, payments = true, now = t0 + 30 * day))
         assertTrue(DictationAccess.unlock(context, "  $goodKey\n", testPublicKey))
         assertTrue(DictationAccess.isUnlocked(context))
-        assertTrue(DictationAccess.mayDictate(context, payments = true, now = t0 + 30 * day))
-        assertTrue(DictationAccess.mayDictate(context, payments = true, now = t0 + 3000 * day))
-        val before = DictationAccess.prefs(context).all.toMap()
-        DictationAccess.recordDictation(context, payments = true, now = t0 + 31 * day)
-        assertEquals(before, DictationAccess.prefs(context).all.toMap(), "nothing is counted once unlocked")
+        assertFalse(DictationAccess.keyboardLocked(context, payments = true))
+        assertTrue(DictationAccess.mayDictate(context, payments = true))
     }
 
     @Test fun anEarlierBuildsStoredUnlockStaysUnlocked() {
         DictationAccess.prefs(context).edit().putBoolean("unlocked", true).commit()
-        assertTrue(DictationAccess.mayDictate(context, payments = true, now = t0 + 900 * day))
+        assertFalse(DictationAccess.keyboardLocked(context, payments = true))
     }
 
-    @Test fun whenNothingIsSoldNothingIsCountedOrLocked() {
-        repeat(50) { DictationAccess.recordDictation(context, payments = false, now = t0) }
-        DictationAccess.startTrialIfNeeded(context, payments = false, now = t0)
-        assertTrue(DictationAccess.mayDictate(context, payments = false, now = t0 + 900 * day))
-        assertTrue(DictationAccess.prefs(context).all.isEmpty())
+    @Test fun whenNothingIsSoldNothingIsLocked() {
+        assertFalse(DictationAccess.keyboardLocked(context, payments = false))
+        assertTrue(DictationAccess.mayDictate(context, payments = false))
     }
 
-    @Test fun pureRulesMatch() {
-        val over = DictationAccess.trial(t0, 20, t0)
-        assertFalse(over.active)
-        assertTrue(DictationAccess.mayDictate(paymentsOn = true, unlocked = true, trial = over))
-        assertFalse(DictationAccess.mayDictate(paymentsOn = true, unlocked = false, trial = over))
-        assertTrue(DictationAccess.mayDictate(paymentsOn = false, unlocked = false, trial = over))
+    @Test fun theShippedBuildSellsTheUnlock() {
+        // The unit-test build has the live public key and link, like the release APK.
+        assertTrue(DictationAccess.paymentsOn())
+        assertTrue(DictationAccess.keyboardLocked(context))
     }
 
     @Test fun aServerIssuedOrderKeyUnlocks() {
@@ -137,14 +79,13 @@ class DictationAccessTest {
         assertFalse(DictationAccess.unlock(context, goodKey, null))
         assertFalse(DictationAccess.unlock(context, goodKey, ByteArray(32)))
         assertFalse(DictationAccess.isUnlocked(context))
-        DictationAccess.startTrialIfNeeded(context, payments = true, now = t0)
-        assertFalse(DictationAccess.mayDictate(context, payments = true, now = t0 + 8 * day))
+        assertTrue(DictationAccess.keyboardLocked(context, payments = true))
     }
 
     @Test fun withoutAWayToPayNothingIsLocked() {
         assertFalse(DictationAccess.paymentsOn(null, "https://buy.stripe.com/x"))
         assertFalse(DictationAccess.paymentsOn(testPublicKey, ""))
         assertTrue(DictationAccess.paymentsOn(testPublicKey, "https://buy.stripe.com/x"))
-        assertTrue(DictationAccess.mayDictate(context, payments = false, now = t0 + 900 * day))
+        assertFalse(DictationAccess.keyboardLocked(context, payments = false))
     }
 }

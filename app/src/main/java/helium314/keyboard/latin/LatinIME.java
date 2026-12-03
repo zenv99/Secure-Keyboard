@@ -797,6 +797,7 @@ public class LatinIME extends InputMethodService implements
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
+        mKeyboardSwitcher.syncLockedPanel();
 
         setGestureDataGatheringMode(editorInfo, restarting);
 

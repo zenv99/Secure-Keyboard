@@ -115,9 +115,8 @@ class VoiceLanguagesActivity : Activity() {
                 setOnClickListener { confirmRemove(pack) }
             })
         }
-        if (DictationAccess.paymentsOn()) {
-            // Always here, so entering a key (a restore after a reinstall) never depends on the trial state.
-            if (!DictationAccess.mayDictate(this)) column.addView(text(getString(R.string.voice_pack_locked_note)))
+        if (DictationAccess.keyboardLocked(this)) {
+            column.addView(text(getString(R.string.voice_pack_locked_note)))
             column.addView(Button(this).apply {
                 setText(R.string.unlock_open)
                 setOnClickListener { startActivity(Intent(this@VoiceLanguagesActivity, UnlockActivity::class.java)) }

@@ -18,10 +18,9 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.settings.ReleasesLink
 
 /**
- * One gentle screen: where the free trial stands, one button to pay in the browser, a way out, and an
- * always-visible place to paste a key (also how a reinstall is restored). It opens when the trial has
- * ended and the mic is pressed, when the user picks a language that needs it, or from Settings, never
- * while typing. Back or "Not now" simply closes it.
+ * One gentle screen: the story, one button to pay in the browser, a way out, and an always-visible
+ * place to paste a key (also how a reinstall is restored). It opens from the locked keyboard panel,
+ * when the mic is pressed while locked, or from Settings. Back or "Not now" simply closes it.
  */
 class UnlockActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,8 +43,6 @@ class UnlockActivity : Activity() {
             return
         }
         column.addView(text(R.string.unlock_story))
-        column.addView(text(trialLine(), 15f))
-        column.addView(text(R.string.unlock_free_note, 14f))
         column.addView(Button(this).apply {
             setText(R.string.unlock_buy)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
@@ -89,15 +86,6 @@ class UnlockActivity : Activity() {
         })
         column.addView(result)
         setContentView(ScrollView(this).apply { addView(column) })
-    }
-
-    private fun trialLine(): String {
-        val trial = DictationAccess.trial(this)
-        return when {
-            !trial.started -> getString(R.string.unlock_trial_not_started)
-            trial.active -> getString(R.string.unlock_trial_left, trial.dictationsLeft, trial.daysLeft)
-            else -> getString(R.string.unlock_trial_over)
-        }
     }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()

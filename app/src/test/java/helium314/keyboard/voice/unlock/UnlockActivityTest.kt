@@ -28,31 +28,23 @@ class UnlockActivityTest {
         DictationAccess.prefs(ctx).edit().clear().commit()
     }
 
-    @Test fun theScreenTellsTheStoryTheTrialAndKeepsRestoreVisible() {
+    @Test fun theScreenTellsTheStoryAndKeepsRestoreVisible() {
         val shown = texts(show())
-        assertTrue(shown.any { it.contains("harder than we ever imagined") && it.contains("$2.99") && it.contains("No subscription, ever") })
+        assertTrue(shown.any { it.contains("harder than we ever imagined") && it.contains("$2.99") && it.contains("unlocks everything for good") })
+        assertTrue(shown.any { it.contains("nothing ever leaves your phone") })
         assertTrue(shown.any { it.contains("Thank you for supporting us.") })
-        assertTrue(shown.any { it.startsWith("Your free trial starts with your first dictation") })
-        assertTrue(shown.any { it.contains("Typing is always free") })
-        assertTrue(shown.contains("Unlock dictation for $2.99, one time"))
+        assertTrue(shown.contains("Unlock for $2.99, one time"))
         assertTrue(shown.contains("Not now"))
         assertTrue(shown.contains("Paste from clipboard"), "restore stays one paste away")
         assertTrue(shown.contains("Unlock"))
-    }
-
-    @Test fun trialCountdownIsHonest() {
-        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        repeat(5) { DictationAccess.recordDictation(ctx, payments = true) }
-        assertTrue(texts(show()).contains("Free trial: 15 of 20 dictations and 7 days left."))
-        repeat(15) { DictationAccess.recordDictation(ctx, payments = true) }
-        assertTrue(texts(show()).any { it.startsWith("Your free trial has ended") })
+        assertFalse(shown.any { it.contains("trial", ignoreCase = true) || it.contains("Typing is always free") || it.contains("free for") })
     }
 
     @Test fun anUnlockedPhoneSeesOnlyTheThanks() {
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         DictationAccess.prefs(ctx).edit().putBoolean("unlocked", true).commit()
         val views = show()
-        assertTrue(texts(views).any { it.startsWith("Dictation is unlocked for good. Thank you") })
+        assertTrue(texts(views).any { it.startsWith("Secure Keyboard is unlocked for good. Thank you") })
         assertFalse(views.any { it is Button })
     }
 }
