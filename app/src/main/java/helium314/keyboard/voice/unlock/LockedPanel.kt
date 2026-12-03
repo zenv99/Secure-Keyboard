@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -127,7 +129,8 @@ class LockedPanel(
         finishing = true
         result.setText(R.string.unlock_success)
         buttons.forEach { it.isEnabled = false }
-        postDelayed({ onUnlocked() }, THANKS_MS)
+        // a Handler, not View.postDelayed: that one waits for the view to be attached
+        Handler(Looper.getMainLooper()).postDelayed({ onUnlocked() }, THANKS_MS)
         return true
     }
 
