@@ -134,6 +134,7 @@ class ShadowInputMethodService {
         var composingEnd = -1
         var currentInputType = InputType.TYPE_CLASS_TEXT
         var currentImeOptions = 0
+        var currentPackageName: String? = null
         var lastEditorAction: Int? = null
         var editorActionCount = 0
         var editorActionHandled = true
@@ -175,6 +176,7 @@ class ShadowInputMethodService {
             composingEnd = -1
             currentInputType = InputType.TYPE_CLASS_TEXT
             currentImeOptions = 0
+            currentPackageName = null
             lastEditorAction = null
             editorActionCount = 0
             editorActionHandled = true
@@ -191,6 +193,7 @@ class ShadowInputMethodService {
     fun getCurrentInputEditorInfo() = EditorInfo().apply {
         inputType = currentInputType
         imeOptions = currentImeOptions
+        packageName = currentPackageName
     }
     @Implementation
     fun getCurrentInputConnection() = ic

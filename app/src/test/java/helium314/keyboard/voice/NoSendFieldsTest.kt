@@ -24,4 +24,14 @@ class NoSendFieldsTest {
         assertFalse(NoSendFields.blocked(null, "com.whatsapp", "declared-send", EditorInfo.IME_ACTION_SEND, body))
         assertFalse(NoSendFields.blocked(null, "com.zoho.mail", "declared-send", EditorInfo.IME_ACTION_SEND, body))
     }
+
+    @Test fun xBoxesShowSendOnceTheyHoldText() {
+        // Zen (test 1.0.26): the key stayed the mic in X. Compose, reply and DMs are all Send now.
+        assertFalse(NoSendFields.blocked(null, "com.twitter.android", "no-action-multiline", EditorInfo.IME_ACTION_UNSPECIFIED, body))
+        assertFalse(NoSendFields.blocked(null, "com.twitter.android", "no-action-multiline", noAction, body))
+        assertFalse(NoSendFields.blocked(null, "com.twitter.android", "no-action", noAction, InputType.TYPE_CLASS_TEXT))
+        assertFalse(NoSendFields.blocked(null, "com.twitter.android", "declared-send", EditorInfo.IME_ACTION_SEND, body))
+        // The mail apps keep the mic.
+        assertTrue(NoSendFields.blocked(null, "com.google.android.gm", "no-action-multiline", noAction, body))
+    }
 }

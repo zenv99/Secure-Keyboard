@@ -9,7 +9,7 @@ import androidx.core.content.edit
 /**
  * Where the big key must stay the mic, because no keyboard can press the app's own Send button.
  *
- * Multiline boxes that declare no action in the apps checked by hand (Shopee, X compose, Gmail,
+ * Multiline boxes that declare no action in the apps checked by hand (Shopee, Gmail,
  * the Claude app): Enter there is a new line, and only the app's button sends. In every other
  * app the big key starts as Send, because many chats (Grab, for one) do send on Enter. If a Send
  * tap leaves the text untouched, that box is learned after one try, by package and field type
@@ -21,7 +21,8 @@ object NoSendFields {
 
     /** Apps checked by hand. Kept so a later change to the rule below cannot bring Send back there. */
     private val KNOWN = listOf(
-        "com.twitter.android", "com.shopee.", "com.anthropic.claude",
+        // X (com.twitter.android) is not here since 1.0.27: Zen wants Send once the compose or reply box has text, like iOS.
+        "com.shopee.", "com.anthropic.claude",
         // Mail apps: the body has no send action and often starts with a signature or a quote.
         "com.google.android.gm", "com.zoho.mail", "com.microsoft.office.outlook", "ch.protonmail.android",
         "com.samsung.android.email.provider", "com.fsck.k9", "net.thunderbird.android", "com.yahoo.mobile.client.android.mail",

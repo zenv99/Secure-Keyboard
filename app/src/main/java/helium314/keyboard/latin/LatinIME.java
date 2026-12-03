@@ -2084,7 +2084,7 @@ public class LatinIME extends InputMethodService implements
 
     /**
      * The big key stays the mic in a multiline box with no action where only the app's own
-     * button sends: a mail body (Zoho Mail, Gmail and others), X compose, Shopee chat. See NoSendFields.
+     * button sends: a mail body (Zoho Mail, Gmail and others), Shopee chat. X is not in the list: its boxes show Send once they hold text. See NoSendFields.
      */
     private boolean bigKeyCanSend(final android.view.inputmethod.EditorInfo ei) {
         if (ei == null) return true;
