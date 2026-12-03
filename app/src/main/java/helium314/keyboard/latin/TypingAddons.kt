@@ -6,6 +6,9 @@ package helium314.keyboard.latin
  * User text replacements and backspace-undo of a correction stay on regardless of these flags.
  */
 object TypingAddons {
+    /** Value [setDefaults] gives [misspellRescue]. A var so the local harness can measure with and without it. */
+    @JvmField var misspellRescueDefault: Boolean = true
+
     /** Tap learner, next-key bias, space-bar/period split, and the all-key hit test. */
     @JvmField var hitTesting: Boolean = true
 
@@ -42,6 +45,8 @@ object TypingAddons {
     @JvmField var farKeep: Boolean = true
     /** A missed space around a function word ("isnew" -> "is new"), with name and real-word gates (SplitRescue). */
     @JvmField var splitRescue: Boolean = true
+    /** A long non-word that no other stage changed is fixed when one dictionary word is clearly the answer (MisspellRescue, 1.0.27). */
+    @JvmField var misspellRescue: Boolean = false
     /** C1 (1.0.17): mid-word, the space bar's top edge under a likely next letter is that letter, and the reverse. Off since 1.0.19. */
     @JvmField var spaceEdge: Boolean = false
     /** C2 (1.0.17): "o er" -> "over", the space bar taken for c/v/b/n/m after a short word. Off since 1.0.19. */
@@ -81,7 +86,7 @@ object TypingAddons {
         nameKeep = false; swapKeep = false; undoKeep = false; contextGuard = false; farKeep = false
         contextPrefer = false; contextRepair = false; lookBack = false; correctionChoices = false
         spaceEdge = false; spaceForLetter = false; slipRules = false
-        spacing = false; promotions = false; caps = false; splitRescue = false
+        spacing = false; promotions = false; caps = false; splitRescue = false; misspellRescue = false
     }
 
     /** The shipped set: hit testing, slang, British spellings, names, look-alike and restored words, addresses and identifiers kept, and a guess for a non-word stock left unchanged. */
@@ -92,6 +97,7 @@ object TypingAddons {
         slangKeep = true; variantKeep = true; proximityFallbackUnchanged = true
         nameKeep = true; swapKeep = true; undoKeep = true; contextGuard = true; farKeep = true
         splitRescue = true
+        misspellRescue = misspellRescueDefault
     }
 
     /** Turns every fork typing add-on off (stock HeliBoard). */

@@ -2928,6 +2928,23 @@ public final class InputLogic {
                 mWordComposer.setAutoCorrection(autoCorrectionOrNull);
             }
         }
+        // A long misspelling that no other stage changed ("weaponary"). Silent unless one word is clearly the answer.
+        if (helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.misspellRescue)
+                && !learnedChoice && !nameKept && !splitApplied && settingsValues.mAutoCorrectEnabled
+                && typedWord != null && stringToCommit != null && typedWord.equals(stringToCommit)
+                && typedWord.length() >= helium314.keyboard.latin.autocorrect.MisspellRescue.MIN_LEN
+                && !userShortcut
+                && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
+            final String rescued = mDictionaryFacilitator.misspellRescue(typedWord, splitSentenceStart());
+            if (rescued != null && !rescued.equals(typedWord)) {
+                stringToCommit = capsMatchingTypedWord(typedWord, rescued);
+                autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
+                        SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
+                        SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+                mWordComposer.setAutoCorrection(autoCorrectionOrNull);
+            }
+        }
         // their/there, its/it's, form/from, and ill/I'll. A real word is swapped only
         // when the dictionary bigram for the other spelling is clearly stronger.
         // An ungrounded swap, including ill → I'll after "are", is put back.

@@ -43,6 +43,8 @@ object ProximityAutocorrect {
         fun word(index: Int): String
         fun probability(index: Int): Int
         fun indexesNear(first: Char, distance: (Char, Char) -> Float): IntArray
+        /** Indexes of the words that start with [first], most common first. Empty when the source cannot say. */
+        fun sameFirst(first: Char): IntArray = IntArray(0)
         /**
          * Words the edit search should score. AOSP's dictionary walk also tries a missing
          * first letter and a swap of the first two, not only the first key's neighbours.
@@ -102,6 +104,7 @@ object ProximityAutocorrect {
             }
         }
         override val size: Int get() = items.size
+        override fun sameFirst(first: Char): IntArray = byFirst[KeyGeometry.baseLetter(first).toString()] ?: IntArray(0)
         override fun word(index: Int) = items[index].word
         override fun probability(index: Int) = items[index].probability
         override fun exact(letters: String) = exactMap[letters]

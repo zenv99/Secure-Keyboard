@@ -783,6 +783,15 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         return helium314.keyboard.latin.glide.GlideTyping.splitRescue(main, typed, sentenceStart, single)
     }
 
+    override fun misspellRescue(typed: String, sentenceStart: Boolean): String? {
+        if (!TypingAddons.on(TypingAddons.misspellRescue)) return null
+        if (typed.length < helium314.keyboard.latin.autocorrect.MisspellRescue.MIN_LEN) return null
+        if (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase()) || mustKeepTypedWord(typed)
+            || AutocorrectPolicy.isLiteralToken(typed)) return null
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
+        return helium314.keyboard.latin.glide.GlideTyping.misspellRescue(main, typed, sentenceStart)
+    }
+
     override fun autocorrectTypedWord(typed: String): String? {
         if (!TypingAddons.on(TypingAddons.proximityFallback) && !TypingAddons.proximityFallbackUnchanged) return null
         if (typed == "i") return "I"

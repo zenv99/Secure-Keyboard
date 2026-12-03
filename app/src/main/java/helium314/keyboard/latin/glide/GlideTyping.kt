@@ -463,6 +463,14 @@ object GlideTyping {
         return helium314.keyboard.latin.autocorrect.SplitRescue.rescue(typed, opened.first, sentenceStart, competitor)?.text
     }
 
+    /** "weaponary" → "weaponry" with the MisspellRescue gates. Null while the vocabulary loads. */
+    @JvmStatic
+    fun misspellRescue(dict: Dictionary, typed: String, sentenceStart: Boolean): String? {
+        if (vocabOf(dict) == null) return null
+        val opened = openSource(dict, null) ?: return null
+        return helium314.keyboard.latin.autocorrect.MisspellRescue.rescue(typed, opened.first, sentenceStart)
+    }
+
     /** "isgoing" → "is going". */
     @JvmStatic
     fun missingSpace(dict: Dictionary, typed: String, keyboard: Keyboard): String? {
@@ -629,6 +637,8 @@ object GlideTyping {
             override fun indexesNear(first: Char, distance: (Char, Char) -> Float): IntArray {
                 return nearFirst(first, distance)
             }
+
+            override fun sameFirst(first: Char): IntArray = vocab.byFirst[first.code] ?: IntArray(0)
 
             override fun candidates(typedLetters: String, distance: (Char, Char) -> Float): IntArray {
                 if (typedLetters.isEmpty()) return IntArray(0)

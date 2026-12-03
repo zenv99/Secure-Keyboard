@@ -164,6 +164,14 @@ public interface DictionaryFacilitator {
         return null;
     }
 
+    /**
+     * "weaponary" -> "weaponry": a long misspelling every other stage left unchanged, or null.
+     * Commit time only.
+     */
+    default String misspellRescue(String typed, boolean sentenceStart) {
+        return null;
+    }
+
     /** Fat-finger or run-on fix for [typed], or null when the word should be left as typed. */
     default String autocorrectTypedWord(String typed) {
         return null;
