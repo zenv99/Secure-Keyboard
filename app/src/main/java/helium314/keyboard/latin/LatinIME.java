@@ -1625,7 +1625,7 @@ public class LatinIME extends InputMethodService implements
      */
     private void runProbeScript(final String script, final int attempt) {
         if (script.startsWith("gate2")) {
-            startGate2(attempt, script.contains("center"));
+            startGate2(attempt, script.contains("center"), script.contains("full"));
             return;
         }
         if (script.startsWith("noise+")) {
@@ -1663,7 +1663,7 @@ public class LatinIME extends InputMethodService implements
         }
     }
 
-    private void startGate2(final int attempt, final boolean centerOnly) {
+    private void startGate2(final int attempt, final boolean centerOnly, final boolean fullPath) {
         final helium314.keyboard.keyboard.Keyboard keyboard = mKeyboardSwitcher.getKeyboard();
         final helium314.keyboard.keyboard.MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
         // An empty sentence field opens shifted, so the letter keys are 'A' rather than 'a'.
@@ -1679,14 +1679,17 @@ public class LatinIME extends InputMethodService implements
             }
             // 200ms * 200 = 40s. The view is often still at width 0 when the probe is armed.
             if (attempt < 200) {
-                mHandler.postDelayed(() -> startGate2(attempt + 1, centerOnly), 200);
+                mHandler.postDelayed(() -> startGate2(attempt + 1, centerOnly, fullPath), 200);
             } else {
                 android.util.Log.i("SecureKeyboard.Gate2", "result {\"error\":\"keyboard\"}");
             }
             return;
         }
         sGate2 = true;
-        sFastProbe = true;
+        // The default gate types the corpus through the one-edit fast probe (DictionaryFacilitatorImpl
+        // returns only that result), which is much faster than the full path a phone runs. "gate2+full"
+        // (GATE2_FULL_PATH=1 in CI) types through the full path instead: slower, informational.
+        sFastProbe = !fullPath;
         helium314.keyboard.latin.gate.Gate2Session.start(new helium314.keyboard.latin.gate.Gate2Session.Host() {
             @Override public helium314.keyboard.keyboard.Keyboard keyboard() {
                 return mKeyboardSwitcher.getKeyboard();

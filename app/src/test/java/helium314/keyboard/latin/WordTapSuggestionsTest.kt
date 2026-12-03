@@ -72,8 +72,19 @@ class WordTapSuggestionsTest {
         return b.build()
     }
 
+    private var addons: Map<java.lang.reflect.Field, Any?> = emptyMap()
+
     @BeforeTest fun reset() {
         ShadowInputMethodService.reset()
+        // The typing add-ons are process-wide; give them back as found so other tests see the same defaults.
+        addons = TypingAddons::class.java.declaredFields
+            .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && !java.lang.reflect.Modifier.isFinal(it.modifiers) && it.type == java.lang.Boolean.TYPE }
+            .onEach { it.isAccessible = true }
+            .associateWith { it.get(null) }
+    }
+
+    @kotlin.test.AfterTest fun restoreAddons() {
+        addons.forEach { (field, value) -> field.set(null, value) }
     }
 
     private fun start(inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, options: Int = EditorInfo.IME_ACTION_NONE) {

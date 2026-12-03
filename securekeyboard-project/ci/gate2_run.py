@@ -594,11 +594,16 @@ def score_one(apk: str, flags: list[str], dest: Path) -> tuple[dict, list[tuple[
     adb_ready()
     pkg = install(apk)
     word = "gate2+center" if "--center" in flags else "gate2"
+    # Parity run: the same corpus through the full autocorrect path a phone uses (the default
+    # gate types through the one-edit fast probe). Needs a longer budget and is not compared to the lock.
+    full_path = os.environ.get("GATE2_FULL_PATH") == "1" or "--full-path" in flags
+    if full_path:
+        word += "+full"
     measured = None
     last = "Gate 2 produced no result"
     for attempt in range(2):
         try:
-            measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "2700")), word=word)
+            measured = run_gate(pkg, timeout=float(os.environ.get("GATE2_TIMEOUT", "7000" if os.environ.get("GATE2_FULL_PATH") == "1" else "2700")), word=word)
             break
         except SystemExit as exc:
             last = str(exc)
@@ -623,6 +628,10 @@ def main() -> int:
     branch_json, branch_rows = score_one(args[0], flags, Path("gate2-result.json"))
     failures = compare(branch_json, "branch")
     failures += release_compare(branch_rows, pinned_v109_rows())
+    if os.environ.get("GATE2_FULL_PATH") == "1" or "--full-path" in flags:
+        # The lock was set on the fast probe. A full-path run reports what a phone does; it informs the next lock.
+        print(f"GATE2 PARITY full-path run, {failures} lock checks would fail; the result is informational", flush=True)
+        return 0
     return 1 if failures else 0
 
 
