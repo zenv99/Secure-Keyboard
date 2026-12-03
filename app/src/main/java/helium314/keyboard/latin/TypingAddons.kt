@@ -40,6 +40,8 @@ object TypingAddons {
     @JvmField var contextGuard: Boolean = true
     /** An unknown word of five or more letters is not replaced by a guess several far keys away ("lolpm" → "loop"). */
     @JvmField var farKeep: Boolean = true
+    /** A missed space around a function word ("isnew" -> "is new"), with name and real-word gates (SplitRescue). */
+    @JvmField var splitRescue: Boolean = true
     /** C1 (1.0.17): mid-word, the space bar's top edge under a likely next letter is that letter, and the reverse. Off since 1.0.19. */
     @JvmField var spaceEdge: Boolean = false
     /** C2 (1.0.17): "o er" -> "over", the space bar taken for c/v/b/n/m after a short word. Off since 1.0.19. */
@@ -79,7 +81,7 @@ object TypingAddons {
         nameKeep = false; swapKeep = false; undoKeep = false; contextGuard = false; farKeep = false
         contextPrefer = false; contextRepair = false; lookBack = false; correctionChoices = false
         spaceEdge = false; spaceForLetter = false; slipRules = false
-        spacing = false; promotions = false; caps = false
+        spacing = false; promotions = false; caps = false; splitRescue = false
     }
 
     /** The shipped set: hit testing, slang, British spellings, names, look-alike and restored words, addresses and identifiers kept, and a guess for a non-word stock left unchanged. */
@@ -89,6 +91,7 @@ object TypingAddons {
         autocorrectOff()
         slangKeep = true; variantKeep = true; proximityFallbackUnchanged = true
         nameKeep = true; swapKeep = true; undoKeep = true; contextGuard = true; farKeep = true
+        splitRescue = true
     }
 
     /** Turns every fork typing add-on off (stock HeliBoard). */

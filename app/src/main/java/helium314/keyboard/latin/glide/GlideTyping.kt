@@ -455,6 +455,14 @@ object GlideTyping {
         return ProximityAutocorrect.spaceForLetter(previous, fragment, opened.first, opened.second)
     }
 
+    /** "isnew" → "is new" with the SplitRescue gates. Null while the vocabulary loads. */
+    @JvmStatic
+    fun splitRescue(dict: Dictionary, typed: String, sentenceStart: Boolean, competitor: String?): String? {
+        if (vocabOf(dict) == null) return null
+        val opened = openSource(dict, null) ?: return null
+        return helium314.keyboard.latin.autocorrect.SplitRescue.rescue(typed, opened.first, sentenceStart, competitor)?.text
+    }
+
     /** "isgoing" → "is going". */
     @JvmStatic
     fun missingSpace(dict: Dictionary, typed: String, keyboard: Keyboard): String? {

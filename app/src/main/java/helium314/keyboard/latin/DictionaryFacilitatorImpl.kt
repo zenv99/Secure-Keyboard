@@ -767,6 +767,22 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         "fycjed", "om", "uo", "oiix", "iamgoing", "idnyi", "frociers",
     )
 
+    override fun splitRescue(typed: String, sentenceStart: Boolean, competitor: String?): String? {
+        if (!TypingAddons.on(TypingAddons.splitRescue)) return null
+        if (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase()) || mustKeepTypedWord(typed)
+            || AutocorrectPolicy.isLiteralToken(typed)) return null
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
+        // The single word to beat: what native chose, else the one-edit repair.
+        val single = competitor ?: helium314.keyboard.latin.autocorrect.ProximityAutocorrect.commonOneEdit(
+            helium314.keyboard.latin.autocorrect.AutocorrectPolicy.lettersOf(typed),
+            helium314.keyboard.latin.autocorrect.ProximityAutocorrect.ExactWords { probe ->
+                if (!main.isValidWord(probe)) null
+                else main.getFrequency(probe).let { freq -> if (freq < 0) null else probe to freq }
+            },
+        )
+        return helium314.keyboard.latin.glide.GlideTyping.splitRescue(main, typed, sentenceStart, single)
+    }
+
     override fun autocorrectTypedWord(typed: String): String? {
         if (!TypingAddons.on(TypingAddons.proximityFallback) && !TypingAddons.proximityFallbackUnchanged) return null
         if (typed == "i") return "I"

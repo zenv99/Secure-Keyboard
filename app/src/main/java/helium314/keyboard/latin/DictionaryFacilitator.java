@@ -156,6 +156,14 @@ public interface DictionaryFacilitator {
         return null;
     }
 
+    /**
+     * "isnew" -> "is new": a missed space around a function word, or null. [competitor] is the
+     * one-word answer the other stages chose, or null.
+     */
+    default String splitRescue(String typed, boolean sentenceStart, String competitor) {
+        return null;
+    }
+
     /** Fat-finger or run-on fix for [typed], or null when the word should be left as typed. */
     default String autocorrectTypedWord(String typed) {
         return null;

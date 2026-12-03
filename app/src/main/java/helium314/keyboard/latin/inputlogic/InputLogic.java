@@ -2692,6 +2692,20 @@ public final class InputLogic {
         return false;
     }
 
+    /** True when the word being committed starts a sentence (nothing before it, or . ! ? or a new line). */
+    private boolean splitSentenceStart() {
+        final CharSequence before = mConnection.getTextBeforeCursor(64, 0);
+        if (before == null) return true;
+        String prior = before.toString();
+        final String typed = mWordComposer.getTypedWord();
+        if (typed != null && prior.endsWith(typed)) prior = prior.substring(0, prior.length() - typed.length());
+        int i = prior.length() - 1;
+        while (i >= 0 && prior.charAt(i) == ' ') i--;
+        if (i < 0) return true;
+        final char last = prior.charAt(i);
+        return last == '.' || last == '!' || last == '?' || last == '\n';
+    }
+
     private static String capsMatchingTypedWord(final String typed, final String commit) {
         if (typed == null || commit == null || commit.isEmpty()) return commit;
         if ("i".equals(typed) && commit.equalsIgnoreCase("i")) return "I";
@@ -2820,6 +2834,8 @@ public final class InputLogic {
                 autoCorrectionOrNull = null;
             }
         }
+        // The native one-word guess, before the keep rules below; SplitRescue has to beat it.
+        final String nativeBeforeKeeps = stringToCommit;
         // An unknown name stays as typed, and the on-device guess does not replace it.
         boolean nameKept = false;
         if (helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.nameKeep)
@@ -2855,12 +2871,35 @@ public final class InputLogic {
             stringToCommit = typedWord;
             autoCorrectionOrNull = null;
         }
+        // A missed space around a function word ("isnew" -> "is new"). It runs before the one-word
+        // guess and beats it unless that word is clearly more common. A split taken back with
+        // backspace is remembered (undoKeep) and is not made again.
+        boolean splitApplied = false;
+        if (helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.splitRescue)
+                && !learnedChoice && settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
+                && typedWord.length() >= helium314.keyboard.latin.autocorrect.SplitRescue.MIN_LEN
+                && !userShortcut
+                && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
+                && !mDictionaryFacilitator.isValidSpellingWord(typedWord)) {
+            final boolean sentenceStart = splitSentenceStart();
+            final String competitor = (nativeBeforeKeeps == null || nativeBeforeKeeps.equals(typedWord)
+                    || nativeBeforeKeeps.indexOf(' ') >= 0) ? null : nativeBeforeKeeps;
+            final String split = mDictionaryFacilitator.splitRescue(typedWord, sentenceStart, competitor);
+            if (split != null) {
+                stringToCommit = capsMatchingTypedWord(typedWord, split);
+                autoCorrectionOrNull = new SuggestedWordInfo(stringToCommit, "", SuggestedWordInfo.MAX_SCORE,
+                        SuggestedWordInfo.KIND_WHITELIST, Dictionary.DICTIONARY_HARDCODED,
+                        SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+                mWordComposer.setAutoCorrection(autoCorrectionOrNull);
+                splitApplied = true;
+            }
+        }
         // The on-device guess runs when native left a non-word unchanged, and a missed
         // space ("iamgoing") replaces a one-word native guess of that non-word.
         // A learned replacement is already the word the user picked. Leave it.
         if ((helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.proximityFallback)
                     || (helium314.keyboard.latin.TypingAddons.proximityFallbackUnchanged && typedWord != null && typedWord.equals(stringToCommit)))
-                && !learnedChoice && !nameKept && settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
+                && !learnedChoice && !nameKept && !splitApplied && settingsValues.mAutoCorrectEnabled && typedWord != null && stringToCommit != null
                 && typedWord.length() > 1
                 && !userShortcut
                 && !mDictionaryFacilitator.mustKeepTypedWord(typedWord)
