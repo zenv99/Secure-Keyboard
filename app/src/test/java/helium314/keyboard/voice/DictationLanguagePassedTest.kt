@@ -84,6 +84,8 @@ class DictationLanguagePassedTest {
     private val day = helium314.keyboard.voice.unlock.DictationAccess.DAY_MS
 
     @Test fun afterTheTrialAPressOpensTheUnlockScreenAndRecordsNothing() {
+        // The trial only exists in a build that sells the unlock (checkout link set); payments are off now.
+        org.junit.Assume.assumeTrue(helium314.keyboard.voice.unlock.DictationAccess.paymentsOn())
         connectFakeService()
         val access = helium314.keyboard.voice.unlock.DictationAccess
         access.prefs(app).edit().putLong("trial_start", System.currentTimeMillis() - 8 * day).commit()
@@ -106,6 +108,8 @@ class DictationLanguagePassedTest {
     }
 
     @Test fun theFirstHoldStartsTheTrialClock() {
+        // The trial only exists in a build that sells the unlock (checkout link set); payments are off now.
+        org.junit.Assume.assumeTrue(helium314.keyboard.voice.unlock.DictationAccess.paymentsOn())
         connectFakeService()
         val access = helium314.keyboard.voice.unlock.DictationAccess
         assertEquals(false, access.trial(app).started)
