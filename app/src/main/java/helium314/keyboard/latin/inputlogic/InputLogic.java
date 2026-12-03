@@ -424,7 +424,18 @@ public final class InputLogic {
         // (PR 1822) keeps the local editor cache instead of resetting on a callback that
         // is not a real move. Resetting here dropped the word being typed.
         if (newSelStart == Constants.NOT_A_CURSOR_POSITION || newSelEnd == Constants.NOT_A_CURSOR_POSITION) {
-            return false;
+            // Mid-word, or while the space bar drags the caret, the typed word stays as it is.
+            if (mWordComposer.isComposingWord() || mTrackpadDragging) return false;
+            // Between words a -1 report can still be the user tapping into a word. Ask the editor where
+            // the caret really is; a tap onto another place goes on as an ordinary move, so the word
+            // under it is reopened with its suggestions.
+            final int[] real = mConnection.readCaretFromEditor();
+            if (real == null || (real[0] == mConnection.getExpectedSelectionStart()
+                    && real[1] == mConnection.getExpectedSelectionEnd())) {
+                return false;
+            }
+            newSelStart = real[0];
+            newSelEnd = real[1];
         }
         boolean expectCursorMove = mightBeExpectedCursorMove(); // reset the timer
         if (mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd, composingSpanStart, composingSpanEnd)) {
@@ -447,9 +458,11 @@ public final class InputLogic {
         // The app reported the cursor: past 0 means our insert landed, at 0 after text means
         // the field was cleared. Either way a later empty read is real.
         if (newSelStart > 0 || newSelEnd > 0) mConnection.clearOwnInsertGrace();
-        if (newSelStart == 0 && newSelEnd == 0 && (oldSelStart != 0 || oldSelEnd != 0)) {
+        // Only an emptied field counts here. A tap at the start of the first word has text after the caret.
+        if (newSelStart == 0 && newSelEnd == 0 && (oldSelStart != 0 || oldSelEnd != 0)
+                && !mConnection.hasTextAfterCursor()) {
             mConnection.clearOwnInsertGrace();
-            if (!mConnection.hasTextAfterCursor()) mLatinIME.onFieldClearedByApp();
+            mLatinIME.onFieldClearedByApp();
             resetEntireInputState(0, 0, true);
             mLatinIME.mHandler.cancelUpdateSuggestionStrip();
             mRecapitalizeStatus.enable();

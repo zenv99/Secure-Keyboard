@@ -501,6 +501,29 @@ public final class RichInputConnection implements PrivateCommandPerformer {
         return true;
     }
 
+    /**
+     * Where the editor's caret is, when the app did not report it (X sends -1). The extracted text
+     * knows it; failing that, a field shorter than the text cache has its caret at the end of the text
+     * before it. Null when the editor will not say.
+     */
+    @Nullable
+    public int[] readCaretFromEditor() {
+        if (!isConnected()) return null;
+        try {
+            final ExtractedText et = mIC.getExtractedText(new ExtractedTextRequest(), 0);
+            if (et != null && et.selectionStart >= 0 && et.selectionEnd >= 0) {
+                return new int[] { et.selectionStart + et.startOffset, et.selectionEnd + et.startOffset };
+            }
+        } catch (Throwable ignored) {
+            // Fall through to the text read.
+        }
+        final CharSequence before = mIC.getTextBeforeCursor(Constants.EDITOR_CONTENTS_CACHE_SIZE, 0);
+        if (before == null || before.length() >= Constants.EDITOR_CONTENTS_CACHE_SIZE) return null;
+        final CharSequence selected = mIC.getSelectedText(0);
+        final int start = before.length();
+        return new int[] { start, start + (selected == null ? 0 : selected.length()) };
+    }
+
     private void reloadCursorPosition() {
         if (!isConnected()) return;
         final ExtractedText et = mIC.getExtractedText(new ExtractedTextRequest(), 0);
