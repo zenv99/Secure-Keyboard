@@ -30,6 +30,13 @@ object ProximityAutocorrect {
     /** A joined word across a space must be at least this common ("over", "know"). */
     private const val SPACE_FOR_LETTER_MIN_PROBABILITY = 120
 
+    /** For each letter, the keys right next to it. A slip onto one of these is a thumb miss, not a different word. */
+    private val neighbours: Map<Char, String> by lazy {
+        ('a'..'z').associateWith { a ->
+            ('a'..'z').filter { it != a && KeyGeometry.qwertyDistance(a, it) <= KeyGeometry.ADJACENT }.joinToString("")
+        }
+    }
+
     /** Two neighbouring slips need a common word; each further slip needs a commoner one. */
     private fun slipMinProb(edits: Int): Int = 120 + 10 * (edits - 2)
 
@@ -602,13 +609,15 @@ object ProximityAutocorrect {
         // common and ahead of the other one-edit words. A two-letter stub ("we"
         // from "wek") is not a correction. A same-length word beats a shorter one.
         val alts = ArrayList<Pair<String, Int>>()
-        fun alt(candidate: String, minimum: Int) {
+        val nearAlts = ArrayList<Pair<String, Int>>()
+        fun alt(candidate: String, minimum: Int, near: Boolean = false) {
             if (candidate == letters || candidate.length !in 3..18) return
             if (candidate.length + 1 < letters.length) return
             val hit = words.exact(candidate) ?: return
             if (hit.second < minimum) return
             if (hit.first.equals(letters, ignoreCase = true)) return
             alts.add(hit.first to hit.second)
+            if (near) nearAlts.add(hit.first to hit.second)
         }
         for (i in letters.indices) {
             alt(letters.removeRange(i, i + 1), 80)
@@ -616,7 +625,19 @@ object ProximityAutocorrect {
         for (i in letters.indices) {
             for (ch in 'a'..'z') {
                 if (ch == letters[i]) continue
-                alt(letters.substring(0, i) + ch + letters.substring(i + 1), 80)
+                alt(letters.substring(0, i) + ch + letters.substring(i + 1), 80,
+                    near = neighbours[letters[i]]?.contains(ch) == true)
+            }
+        }
+        // A letter that sits next to the typed one is a thumb miss ("oark" -> "park"). When such a
+        // word exists it is chosen among the neighbour slips only, so "dark" and "mark", which
+        // need a far key, do not make the answer look unclear.
+        if (nearAlts.isNotEmpty() && alts.size > nearAlts.size) {
+            val nearBest = nearAlts.maxOf { it.second }
+            val farBest = alts.filter { a -> nearAlts.none { it.first == a.first } }.maxOfOrNull { it.second } ?: 0
+            if (nearBest + 80 > farBest) {
+                alts.clear()
+                alts.addAll(nearAlts)
             }
         }
         if (alts.isNotEmpty()) {
@@ -633,8 +654,45 @@ object ProximityAutocorrect {
                 bestProb = top.second
             }
         }
-        return bestWord
+        return bestWord ?: twoNeighbourSlips(letters, words)
     }
+
+    /**
+     * Two thumb misses in one word ("relrit" for "report": p next to l, o next to i). The first
+     * letter stays, both changed letters are keys next to the typed ones, and the word must be
+     * common and clearly ahead of any other word reached the same way.
+     */
+    private fun twoNeighbourSlips(letters: String, words: WordSource): String? {
+        if (letters.length !in 5..10) return null
+        var best: Pair<String, Int>? = null
+        var second = 0
+        for (i in 1 until letters.length - 1) {
+            val near1 = neighbours[letters[i]] ?: continue
+            for (j in i + 1 until letters.length) {
+                val near2 = neighbours[letters[j]] ?: continue
+                for (a in near1) for (b in near2) {
+                    val sb = StringBuilder(letters)
+                    sb.setCharAt(i, a)
+                    sb.setCharAt(j, b)
+                    val hit = words.exact(sb.toString()) ?: continue
+                    if (hit.second < TWO_SLIP_MIN_PROBABILITY) continue
+                    if (hit.first.equals(letters, ignoreCase = true)) continue
+                    val top = best
+                    if (top == null || hit.second > top.second) {
+                        if (top != null && !top.first.equals(hit.first, ignoreCase = true)) second = maxOf(second, top.second)
+                        best = hit.first to hit.second
+                    } else if (!top.first.equals(hit.first, ignoreCase = true)) {
+                        second = maxOf(second, hit.second)
+                    }
+                }
+            }
+        }
+        val winner = best ?: return null
+        return if (winner.second >= second + TWO_SLIP_MARGIN) winner.first else null
+    }
+
+    private const val TWO_SLIP_MIN_PROBABILITY = 120
+    private const val TWO_SLIP_MARGIN = 25
 
     /**
      * True when [candidate] can come from [typed] by fat-finger slips only: the first
