@@ -526,7 +526,7 @@ jobs:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
     # Runs the real keyboard on an Android emulator against a text field (mic visible, send arrow, hold backspace...).
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -580,6 +580,7 @@ jobs:
       - name: Install the emulator system image
         run: bash securekeyboard-project/ci/install_emulator_image.sh
       - name: Keyboard smoke tests on emulator
+        timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@v2
         env:
           SK_TEST_ABIS: x86_64,arm64-v8a

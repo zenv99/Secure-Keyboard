@@ -25,6 +25,11 @@ set +e
 ./gradlew --no-daemon --no-configuration-cache :app:connectedDebugNoMinifyAndroidTest -PskStripeLink= \
   -Pandroid.testInstrumentationRunnerArguments.package=helium314.keyboard.smoke
 instrumented=$?
+if [ "$instrumented" -ne 0 ]; then
+  echo "Instrumented smoke tests failed; stopping here."
+  adb logcat -d -s SecureKeyboard.Send:I SecureKeyboard.Dictate:I | tail -n 100 || true
+  exit "$instrumented"
+fi
 # Mic/Send face decisions and dictation events from the instrumented run, for the job log.
 echo "=== logcat: SecureKeyboard.Send / Dictation ==="
 adb logcat -d -s SecureKeyboard.Send:I SecureKeyboard.Dictate:I | tail -n 200 || true
