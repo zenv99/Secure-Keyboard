@@ -556,6 +556,7 @@ jobs:
           ALLOW_UNPINNED: '0'
         run: bash securekeyboard-project/ci/fetch_model.sh
       - name: Build signed updates and download v1.0.6 and v1.0.7
+        timeout-minutes: 25
         env:
           # Test APKs carry x86_64 too, so the emulator runs the speech engine natively.
           SK_TEST_ABIS: x86_64,arm64-v8a
