@@ -85,6 +85,50 @@ class AutocorrectSmokeTest {
         assertTrue(text.get()!!.isNotBlank())
     }
 
+    /** Zen's own sentences, typed through the real keyboard and dictionary. Logs what each becomes. */
+    @Test fun zenSentencesOnDevice() {
+        val cases = listOf(
+            "i went to the stroe yesterday and bought some grocreies. " to "I went to the store yesterday and bought some groceries.",
+            "we should go to the oark after lunch. " to "We should go to the park after lunch.",
+            "we should go to the park after lynch. " to "We should go to the park after lunch.",
+            "please send me the relrit today. " to "Please send me the report today.",
+            "please send me the reprot today. " to "Please send me the report today.",
+            "i went to the store this morning. " to "I went to the store this morning.",
+            "i went yi the store this morning. " to "I went to the store this morning.",
+            "i bought some milk. " to "I bought some milk.",
+            "do you want to meet. " to "Do you want to meet.",
+            "are yo coming. " to "Are you coming.",
+        )
+        open(KeyboardTestActivity.FIELD_PLAIN)
+        val ime = ime()
+        var good = 0
+        for ((typed, want) in cases) {
+            instrumentation.runOnMainSync { KeyboardTestActivity.instance?.field?.setText("") }
+            Thread.sleep(150)
+            for (token in typed.split(" ").filter { it.isNotEmpty() }) {
+                type(ime, token.removeSuffix("."))
+                if (token.endsWith(".")) {
+                    instrumentation.runOnMainSync {
+                        ime.onEvent(Event.createEventForCodePointFromUnknownSource('.'.code))
+                    }
+                    Thread.sleep(30)
+                }
+                space(ime)
+                Thread.sleep(120)
+            }
+            Thread.sleep(200)
+            val text = java.util.concurrent.atomic.AtomicReference<String>()
+            instrumentation.runOnMainSync {
+                text.set(KeyboardTestActivity.instance?.field?.text?.toString().orEmpty())
+            }
+            val got = text.get()!!.trim()
+            val ok = got.equals(want, ignoreCase = true)
+            if (ok) good++
+            println("ZEN_SENTENCE ok=$ok typed='${typed.trim()}' got='$got' want='$want'")
+        }
+        println("ZEN_SENTENCES passed=$good of ${cases.size}")
+    }
+
     @Test fun bottomRowAndHugEmoji() {
         open(KeyboardTestActivity.FIELD_PLAIN)
         shot("bottom-letters")
