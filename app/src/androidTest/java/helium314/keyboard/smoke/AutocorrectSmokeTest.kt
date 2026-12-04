@@ -125,10 +125,10 @@ class AutocorrectSmokeTest {
             val ok = got.equals(want, ignoreCase = true)
             if (ok) good++
             println("ZEN_SENTENCE ok=$ok typed='${typed.trim()}' got='$got' want='$want'")
-            android.util.Log.i("SecureKeyboard.Send", "ZEN_SENTENCE ok=$ok typed='${typed.trim()}' got='$got'")
+            android.util.Log.i("ZenSentence", "ZEN_SENTENCE ok=$ok typed='${typed.trim()}' got='$got'")
         }
         println("ZEN_SENTENCES passed=$good of ${cases.size}")
-        android.util.Log.i("SecureKeyboard.Send", "ZEN_SENTENCES passed=$good of ${cases.size}")
+        android.util.Log.i("ZenSentence", "ZEN_SENTENCES passed=$good of ${cases.size}")
     }
 
     @Test fun bottomRowAndHugEmoji() {
