@@ -17,17 +17,17 @@ object TypingAddons {
     /** British spellings ("centre", "colour") are kept as typed. */
     @JvmField var variantKeep: Boolean = true
     /** Abbreviations and common words are kept, and are not swapped by a transposition. */
-    @JvmField var abbrevCommonKeep: Boolean = false
+    @JvmField var abbrevCommonKeep: Boolean = true
     /** Literal tokens (numbers, codes, handles) are kept. */
-    @JvmField var literalTokens: Boolean = false
+    @JvmField var literalTokens: Boolean = true
     /** Brands, user dictionary, typing history and restored words are kept. */
-    @JvmField var mustKeep: Boolean = false
+    @JvmField var mustKeep: Boolean = true
     /** Words the user typed often count as real words. */
-    @JvmField var learnedWords: Boolean = false
+    @JvmField var learnedWords: Boolean = true
     /** A real dictionary word is never replaced (suggestion gate and commit check). */
-    @JvmField var realWordKeep: Boolean = false
+    @JvmField var realWordKeep: Boolean = true
     /** On-device proximity guess for any non-word, replacing the stock guess. */
-    @JvmField var proximityFallback: Boolean = false
+    @JvmField var proximityFallback: Boolean = true
     /** On-device proximity guess only for a non-word that stock left unchanged. */
     @JvmField var proximityFallbackUnchanged: Boolean = true
     /** Unknown names stay as typed: no split under six letters, and no added last letter or one key making a different proper noun. */
@@ -49,23 +49,23 @@ object TypingAddons {
     /** C3 (1.0.17): neighbour-slip rules ("ocet" -> "over" over "oct", one slip past the budget) and the on-device strip guess. Off since 1.0.19. */
     @JvmField var slipRules: Boolean = false
     /** First-letter and far-key checks that undo a stock correction. */
-    @JvmField var proximityBlocks: Boolean = false
+    @JvmField var proximityBlocks: Boolean = true
     /** Joins a word split by a space-bar slip. */
-    @JvmField var spaceSlip: Boolean = false
+    @JvmField var spaceSlip: Boolean = true
     /** their/there style bigram swaps, and undoing ungrounded swaps. */
-    @JvmField var contextPrefer: Boolean = false
+    @JvmField var contextPrefer: Boolean = true
     /** Replaces a real word that does not fit the previous word. */
-    @JvmField var contextRepair: Boolean = false
+    @JvmField var contextRepair: Boolean = true
     /** Re-checks the previous word after the next one. */
-    @JvmField var lookBack: Boolean = false
+    @JvmField var lookBack: Boolean = true
     /** Remembers a correction after one accept. */
-    @JvmField var correctionChoices: Boolean = false
+    @JvmField var correctionChoices: Boolean = true
     /** Keeps punctuation tight against a corrected word. */
-    @JvmField var spacing: Boolean = false
+    @JvmField var spacing: Boolean = true
     /** Often-typed words move up in the strip. */
-    @JvmField var promotions: Boolean = false
+    @JvmField var promotions: Boolean = true
     /** Corrected words follow the typed capitalization. */
-    @JvmField var caps: Boolean = false
+    @JvmField var caps: Boolean = true
 
     @JvmStatic fun hitTesting(): Boolean = hitTesting
 
@@ -84,7 +84,7 @@ object TypingAddons {
         spacing = false; promotions = false; caps = false; splitRescue = false
     }
 
-    /** The shipped set: hit testing, slang, British spellings, names, look-alike and restored words, addresses and identifiers kept, and a guess for a non-word stock left unchanged. */
+    /** The shipped set: the full 1.0.13 autocorrect plus the later keep rules; spaceEdge, spaceForLetter and slipRules stay off. */
     @JvmStatic
     fun setDefaults() {
         hitTesting = true
@@ -92,6 +92,11 @@ object TypingAddons {
         slangKeep = true; variantKeep = true; proximityFallbackUnchanged = true
         nameKeep = true; swapKeep = true; undoKeep = true; contextGuard = true; farKeep = true
         splitRescue = true
+        // The 1.0.13 autocorrect: every add-on that was always on then, except the three 1.0.17 ones.
+        abbrevCommonKeep = true; literalTokens = true; mustKeep = true; learnedWords = true
+        realWordKeep = true; proximityFallback = true; proximityBlocks = true; spaceSlip = true
+        contextPrefer = true; contextRepair = true; lookBack = true; correctionChoices = true
+        spacing = true; promotions = true; caps = true
     }
 
     /** Turns every fork typing add-on off (stock HeliBoard). */
