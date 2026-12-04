@@ -1429,8 +1429,12 @@ public class LatinIME extends InputMethodService implements
         // A short tap, and only a short tap, on the send face. A hold never gets here.
         // A confirmed-empty field is the mic, so this does not run. An unreadable field is Send,
         // and the plan below still must not leave a newline.
-        if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
-        if (!bigKeyCanSend(getCurrentInputEditorInfo())) return;
+        final int occupancyNow = mInputLogic.mConnection.fieldOccupancy();
+        final boolean canSendNow = bigKeyCanSend(getCurrentInputEditorInfo());
+        android.util.Log.i("SecureKeyboard.Send", "tap occupancy=" + occupancyNow + " canSend=" + canSendNow
+                + " dictating=" + mDictationRunning);
+        if (occupancyNow == RichInputConnection.FIELD_EMPTY) return;
+        if (!canSendNow) return;
         if (mDictationRunning && !mHoldDown) {
             // The last words are still coming. Wait for them, so the whole message goes out.
             mSendAfterDictation = true;
