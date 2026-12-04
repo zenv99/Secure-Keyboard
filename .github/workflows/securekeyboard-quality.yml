@@ -528,6 +528,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
+      - name: Free disk space (the emulator image and two release builds fill the runner)
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/node_modules /usr/share/swift || true
+          df -h / | tail -1
       - uses: actions/checkout@v4
         with:
           submodules: recursive
