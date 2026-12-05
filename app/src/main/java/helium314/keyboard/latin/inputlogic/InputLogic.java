@@ -2966,7 +2966,8 @@ public final class InputLogic {
                     && !helium314.keyboard.latin.autocorrect.AcceptedTypedWords.remembers(typedWord)) {
                 final String repaired = helium314.keyboard.latin.autocorrect.ContextCorrection.repairRealWord(
                         stringToCommit, previousWord,
-                        (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
+                        (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right),
+                        word -> mDictionaryFacilitator.mainFrequency(word));
                 String chosen = repaired;
                 if (chosen == null) {
                     final java.util.ArrayList<String> candidates = new java.util.ArrayList<>();
@@ -2974,7 +2975,8 @@ public final class InputLogic {
                     for (int i = 0; i < n; i++) candidates.add(mSuggestedWords.getInfo(i).getWord());
                     chosen = helium314.keyboard.latin.autocorrect.ContextCorrection.rerankBySentence(
                             stringToCommit, previousWord, candidates,
-                            (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
+                            (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right),
+                            word -> mDictionaryFacilitator.mainFrequency(word));
                 }
                 final String repairedWord = chosen;
                 if (repairedWord != null) {
@@ -3130,7 +3132,8 @@ public final class InputLogic {
         if (start < end && end == head.length() - 1) wordBefore = head.substring(start, end);
         final String better = helium314.keyboard.latin.autocorrect.ContextCorrection.lookBack(
                 wordBefore, previous, justCommitted, previousCandidates,
-                (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
+                (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right),
+                word -> mDictionaryFacilitator.mainFrequency(word));
         if (better == null) {
             learnKeptCorrection(settingsValues, previousTyped, previous);
             return;
