@@ -197,7 +197,7 @@ jobs:
           gh release delete "$TAG" --yes >/dev/null 2>&1 || true
           gh release create "$TAG" "$name" SHA256SUMS.txt --prerelease --latest=false \
             --target "${{ github.event.pull_request.head.sha }}" \
-            --title "TEST BUILD 1.0.12 (not final, for testing)" \
+            --title "TEST BUILD ${SK_VERSION_NAME} (not final, for testing)" \
             --notes "Test build of PR #${PR} at $(git rev-parse --short HEAD). Signed with the release key; installs over 1.0.9 and keeps learned words. Not the final release."
           echo "Draft release $TAG updated with $name"
       - name: Signed test APK 1.0.26 as a run artifact (no release until Zen says yes)
