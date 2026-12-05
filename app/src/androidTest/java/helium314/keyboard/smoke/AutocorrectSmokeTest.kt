@@ -137,6 +137,23 @@ class AutocorrectSmokeTest {
         android.util.Log.i("ZenSentence", "ZEN_SENTENCES passed=$good of ${cases.size}")
     }
 
+    /** Real dictionary numbers for the pairs the sentence cases depend on. */
+    @Test fun pairScoresOnDevice() {
+        open(KeyboardTestActivity.FIELD_PLAIN)
+        val ime = ime()
+        val pairs = listOf(
+            "are" to "you", "are" to "yo", "went" to "to", "went" to "yi", "after" to "lunch", "after" to "lynch",
+            "the" to "report", "the" to "relrit", "a" to "massage", "a" to "massacre", "need" to "a",
+            "to" to "the", "park" to "after", "go" to "to",
+        )
+        for ((a, b) in pairs) {
+            android.util.Log.i("ZenSentence", "PAIR $a $b score=${ime.pairScoreForTest(a, b)}")
+        }
+        for (w in listOf("yo", "yi", "lynch", "lunch", "massage", "massacre", "masage", "relrit", "report", "you")) {
+            android.util.Log.i("ZenSentence", "WORD $w valid=${ime.validWordForTest(w)}")
+        }
+    }
+
     @Test fun bottomRowAndHugEmoji() {
         open(KeyboardTestActivity.FIELD_PLAIN)
         shot("bottom-letters")

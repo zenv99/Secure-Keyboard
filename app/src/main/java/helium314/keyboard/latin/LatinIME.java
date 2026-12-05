@@ -1086,6 +1086,16 @@ public class LatinIME extends InputMethodService implements
         return joined.toString();
     }
 
+    /** Dictionary pair score, for the emulator diagnostic. */
+    public int pairScoreForTest(final String previous, final String word) {
+        return mDictionaryFacilitator.sequenceProbability(previous, word);
+    }
+
+    /** True when the dictionary has the word, for the emulator diagnostic. */
+    public boolean validWordForTest(final String word) {
+        return mDictionaryFacilitator.isValidSpellingWord(word);
+    }
+
     /** Reloads the (+) row from preferences. The emulator test uses this after an old menu is upgraded. */
     public void reloadToolbarForTest() {
         if (mSuggestionStripView != null) mSuggestionStripView.rebuildToolbarKeys();
