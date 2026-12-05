@@ -28,6 +28,8 @@ object ContextCorrection {
     fun prefer(typed: String, previous: String?, ngram: NgramScore): String? {
         val key = surface(typed)
         val other = alternative[key] ?: return null
+        // "from" is far too common to be swapped for "form" on a word pair alone.
+        if (key == "from") return null
         val prev = previous?.let { surface(it) }.orEmpty()
         if (prev.isEmpty() && key != "ill") return null
         val typedScore = ngram.score(prev, key)
@@ -68,6 +70,8 @@ object ContextCorrection {
         // Slang is usually meant ("my boo" stays). A clipped "you" is repaired, and so is slang
         // a neighbouring key away from a very common pair with nothing for the slang ("the wat").
         if (SlangWords.isSlang(key) && best != "you" && (bestFar || kept > 0 || bestScore < 150)) return null
+        // With the dictionary's word frequencies at hand, a far-key swap ("york" for "work") is not made.
+        if (bestFar && frequency != null) return null
         // A slip to a far key ("was" for "way") needs a much clearer winner than a neighbour.
         val need = if (bestFar) STRONG_FAR else STRONG
         val margin = if (bestFar) 80 else 50
@@ -86,6 +90,7 @@ object ContextCorrection {
         if (frequency == null) return true
         // A word the dictionary does not list ("i", "usa", a name) is unknown, not rare. It stays.
         if (word.length < 2) return false
+        if (Abbreviations.isAbbreviation(word)) return false
         val typed = frequency(word)
         if (typed < 0) return false
         val better = frequency(surface(other)).coerceAtLeast(0)
