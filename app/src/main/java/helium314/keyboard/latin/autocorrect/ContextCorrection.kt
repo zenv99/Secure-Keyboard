@@ -124,6 +124,7 @@ object ContextCorrection {
             // Two far-key slips ("gobi" -> "good") is a guess, not a typo. It could also be "going"
             // with the space hit instead of the n, which the join step fixes afterwards.
             if (ProximityAutocorrect.channelCost(key, candidate) > RERANK_MAX_COST) continue
+            if (!firstLetterClose(key, candidate)) continue
             val score = ngram.score(prev, candidate)
             if (score > bestScore) {
                 bestScore = score
@@ -137,6 +138,13 @@ object ContextCorrection {
     }
 
     private const val STRONG_RERANK = 100
+
+    /** A thumb lands on the same key or one beside it. "york" is not a slip of "work". */
+    private fun firstLetterClose(typed: String, candidate: String): Boolean {
+        val a = typed.firstOrNull() ?: return true
+        val b = candidate.firstOrNull() ?: return true
+        return a == b || KeyGeometry.qwertyDistance(a, b) <= KeyGeometry.ADJACENT
+    }
     private const val RERANK_MAX_COST = 1.8
 
     /**
@@ -162,7 +170,7 @@ object ContextCorrection {
         for ((rank, raw) in candidates.withIndex()) {
             if (rank >= 5) break
             val c = surface(raw)
-            if (c.isNotEmpty() && c != key && c.none { it == ' ' }) options.add(c)
+            if (c.isNotEmpty() && c != key && c.none { it == ' ' } && firstLetterClose(key, c)) options.add(c)
         }
         var best: String? = null
         var bestScore = 0
