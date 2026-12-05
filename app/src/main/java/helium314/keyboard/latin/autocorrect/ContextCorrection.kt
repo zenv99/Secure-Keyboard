@@ -163,6 +163,13 @@ object ContextCorrection {
         }
         if (best == null) return null
         if (SlangWords.isSlang(key) && best != "you") return null
+        // A rare word that fits neither side is replaced by a common one that fits at least one
+        // side well ("will it cone soon" -> "come"); a common word needs both sides to fit.
+        val rare = frequency != null && rareEnough(key, best, frequency)
+        if (rare) {
+            if (bestScore < LOOK_BACK_RARE || bestScore < kept + 80) return null
+            return best
+        }
         if (ngram.score(best, after) < STRONG || bestScore < LOOK_BACK_PAIR) return null
         if (bestScore < kept + 100 || bestScore < kept * 2) return null
         if (!rareEnough(key, best, frequency)) return null
@@ -170,6 +177,7 @@ object ContextCorrection {
     }
 
     private const val LOOK_BACK_PAIR = 160
+    private const val LOOK_BACK_RARE = 110
 
     /** A bigram this strong is a common pair ("are you", "the way"). */
     private const val STRONG = 80
