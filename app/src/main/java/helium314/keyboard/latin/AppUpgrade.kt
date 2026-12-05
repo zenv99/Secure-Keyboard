@@ -765,6 +765,24 @@ private object AppUpgrade {
         upgradeToolbarPrefs(prefs)
         ensureAutofillOnUnmodifiedPlusMenu(prefs)
         stripLocationFromToolbar(prefs)
+        if (oldVersion <= 4872) {
+            // The look changed to rounded keys that follow the phone's light and dark setting.
+            // Only a keyboard still on the old flat dark default moves to it. A chosen look stays.
+            val stillOldLook = prefs.getString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_MATERIAL) == KeyboardTheme.STYLE_MATERIAL
+                    && prefs.getString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_DARK) == KeyboardTheme.THEME_DARK
+                    && prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_DARK) == KeyboardTheme.THEME_DARK
+                    && !prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, false)
+                    && !prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, false)
+            if (stillOldLook) {
+                prefs.edit {
+                    remove(Settings.PREF_THEME_STYLE)
+                    remove(Settings.PREF_THEME_COLORS)
+                    remove(Settings.PREF_THEME_COLORS_NIGHT)
+                    remove(Settings.PREF_THEME_KEY_BORDERS)
+                    remove(Settings.PREF_THEME_DAY_NIGHT)
+                }
+            }
+        }
         // New portrait size applies when the height scale was never saved. A saved scale keeps its pixel height.
         IosKeyboardGeometry.applyUnlessHeightWasCustomized(context, prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure
