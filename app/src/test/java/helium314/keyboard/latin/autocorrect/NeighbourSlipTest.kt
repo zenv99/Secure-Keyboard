@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.autocorrect
 
+import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -29,6 +30,12 @@ class NeighbourSlipTest {
     @Test fun theCloserSlipBeatsTheMoreCommonWord() {
         // "masage" is one missed letter from "massage"; "massacre" is several edits away.
         assertEquals("massage", ProximityAutocorrect.commonOneEdit("masage", words))
+    }
+
+    // Known gap: "massge" (a missed letter that does not double another) is skipped on purpose,
+    // because inserting a new letter needs a very common word. Revisit for a later build.
+    @Ignore @Test fun aMissedLetterInMassageIsStillAGap() {
+        assertEquals("massage", ProximityAutocorrect.commonOneEdit("massge", words))
     }
 
     @Test fun channelCostPricesSlips() {
