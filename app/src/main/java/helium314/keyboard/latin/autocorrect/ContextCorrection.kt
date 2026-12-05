@@ -113,6 +113,9 @@ object ContextCorrection {
             if (rank >= 5) break
             val candidate = surface(raw)
             if (candidate.isEmpty() || candidate == key || candidate.any { it == ' ' }) continue
+            // Two far-key slips ("gobi" -> "good") is a guess, not a typo. It could also be "going"
+            // with the space hit instead of the n, which the join step fixes afterwards.
+            if (ProximityAutocorrect.channelCost(key, candidate) > RERANK_MAX_COST) continue
             val score = ngram.score(prev, candidate)
             if (score > bestScore) {
                 bestScore = score
@@ -126,6 +129,7 @@ object ContextCorrection {
     }
 
     private const val STRONG_RERANK = 100
+    private const val RERANK_MAX_COST = 1.8
 
     /**
      * Look back, the way iPhone does: once the next word is typed, a word that fits neither
