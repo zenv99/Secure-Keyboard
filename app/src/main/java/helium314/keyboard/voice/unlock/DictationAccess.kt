@@ -53,7 +53,10 @@ object DictationAccess {
 
     fun publicKey(): ByteArray? = BuildConfig.SK_UNLOCK_PUBLIC_KEY.takeIf { it.isNotBlank() }?.let { UnlockKey.decode(it) }
 
-    fun paymentsOn(): Boolean = paymentsOn(publicKey(), BuildConfig.SK_STRIPE_LINK)
+    /** Tests only. Null in the app, so the build's own key and checkout link decide, exactly as before. */
+    @Volatile internal var paymentsOverrideForTests: Boolean? = null
+
+    fun paymentsOn(): Boolean = paymentsOverrideForTests ?: paymentsOn(publicKey(), BuildConfig.SK_STRIPE_LINK)
 
     fun paymentsOn(publicKey: ByteArray?, stripeLink: String): Boolean =
         publicKey?.size == 32 && stripeLink.startsWith("https://")

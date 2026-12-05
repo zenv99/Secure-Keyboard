@@ -109,3 +109,4 @@ jobs:
             bottom-after.png
             bottom-after-full.png
           if-no-files-found: error
+          retention-days: 7

@@ -42,7 +42,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: securekeyboard-quality-${{ github.event.pull_request.number || github.ref }}
+  # A manual run gets its own group (run id), so a second dispatch on the same branch, from another bot, never cancels
+  # the first run's queued job. Pull-request runs still replace older runs of the same pull request.
+  group: securekeyboard-quality-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -173,6 +175,7 @@ jobs:
           name: secure-keyboard-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 3
       - name: Upload the signed 1.0.10 test APK
         if: always()
         uses: actions/upload-artifact@v4
@@ -180,6 +183,7 @@ jobs:
           name: securekeyboard-1.0.10-test
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 3
       - name: Test pre-release for Zen (PR label test-build)
         # Zen wants the test build on the Releases page. It is a pre-release, never "Latest",
         # replaced on each run. Obtainium users with pre-releases on may be offered it.
@@ -215,12 +219,14 @@ jobs:
           name: test-1.0.26-signed-apk
           path: test-apk/
           if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: secure-keyboard-release-aab
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: ignore
+          retention-days: 3
       - name: Record build info for the publish job
         if: always()
         run: |
@@ -232,11 +238,13 @@ jobs:
         with:
           name: secure-keyboard-buildinfo
           path: buildinfo/signed
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: secure-keyboard-version
           path: buildinfo/version_name
+          retention-days: 3
       - name: Unit tests (gate - the job fails if these fail; the test APK is already uploaded)
         id: units
         if: always()
@@ -249,22 +257,32 @@ jobs:
           # Robolectric's jars come from Maven. A 429 is a download, not a test failure.
           set +e
           log="$(mktemp)"
-          ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
-          code=${PIPESTATUS[0]}
-          if [ "$code" -ne 0 ] && grep -q "Too Many Requests" "$log"; then
-            echo "Maven returned 429. Waiting, then retrying the unit tests."
-            sleep 30
-            ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
-            code=$?
-          fi
+          for attempt in 1 2 3; do
+            ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
+            code=${PIPESTATUS[0]}
+            [ "$code" -eq 0 ] && break
+            if grep -qE "Too Many Requests|status code 429|HTTP/1\.[01] 429|Returned HTTP 429" "$log"; then
+              echo "Maven returned 429. Waiting, then retrying the unit tests."
+              sleep 30
+            elif grep -q "Gradle Test Executor .* finished with non-zero exit value 3" "$log" && ! grep -qE "^[A-Za-z0-9_]+ > .* FAILED" "$log"; then
+              # StallGuardRunner halted a Robolectric worker that hung (the test thread waits on an idle main
+              # thread; a different InputLogicTest test each time, and the same tests pass on a rerun). No
+              # assertion failed, so run again. A real assertion failure is never retried.
+              echo "A Robolectric worker hung and was halted, with no failed assertion. Retrying (attempt $attempt of 3)."
+            else
+              break
+            fi
+          done
           exit "$code"
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: unit-test-report
           path: app/build/reports/tests/testDebugNoMinifyUnitTest
           if-no-files-found: ignore
+          retention-days: 3
       - name: Unit tests must pass
         if: always() && steps.units.outcome != 'success'
         run: exit 1
@@ -346,10 +364,12 @@ jobs:
       - name: Upload autocorrect log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: autocorrect-gate-log
           path: autocorrect-gate.log
           if-no-files-found: ignore
+          retention-days: 3
 
   bottom-row-screenshots:
     if: github.event_name == 'workflow_dispatch'
@@ -416,13 +436,16 @@ jobs:
       - name: Upload bottom-row logcat
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: bottom-row-logcat
           path: bottom-row-logcat
           if-no-files-found: ignore
+          retention-days: 3
       - name: Upload bottom-row screenshots
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: bottom-row-screenshots
           path: |
@@ -431,13 +454,16 @@ jobs:
             bottom-after.png
             bottom-after-full.png
           if-no-files-found: error
+          retention-days: 3
       - name: Upload hit grid and space drag log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: space-drag
           path: space-drag.log
           if-no-files-found: ignore
+          retention-days: 3
 
   gate2:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
@@ -514,6 +540,7 @@ jobs:
       - name: Upload Gate 2 result
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: gate2-result
           path: |
@@ -521,12 +548,14 @@ jobs:
             gate2-result.json
             gate2-result.tsv
           if-no-files-found: ignore
+          retention-days: 3
 
-  emulator-smoke:
+  build-test-apks:
+    # Builds the signed update APKs and downloads v1.0.6 / v1.0.7 once (about 20 minutes), so the emulator
+    # shards below start from the finished files instead of each rebuilding them.
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
-    # Runs the real keyboard on an Android emulator against a text field (mic visible, send arrow, hold backspace...).
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 40
     steps:
       - name: Free disk space (the emulator image and two release builds fill the runner)
         run: |
@@ -561,7 +590,7 @@ jobs:
           ALLOW_UNPINNED: '0'
         run: bash securekeyboard-project/ci/fetch_model.sh
       - name: Build signed updates and download v1.0.6 and v1.0.7
-        timeout-minutes: 40
+        timeout-minutes: 35
         env:
           # Test APKs carry x86_64 too, so the emulator runs the speech engine natively.
           SK_TEST_ABIS: x86_64,arm64-v8a
@@ -569,6 +598,72 @@ jobs:
           SK_KEYSTORE_PASSWORD: ${{ secrets.SK_KEYSTORE_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
         run: bash securekeyboard-project/ci/build_upgrade_apks.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apks
+          path: release-apks
+          retention-days: 3
+          if-no-files-found: error
+
+  emulator-shard:
+    # The old single emulator-smoke job ran about 100 to 120 minutes against a 120 minute timeout.
+    # Now four parallel parts, each stopping at its first failure (see emulator_smoke.sh).
+    # The emulator-smoke job below collects them under the old name so publish still waits on it.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
+    needs: [build-test-apks]
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: instrumented
+            timeout: 45
+          - shard: device
+            timeout: 45
+          - shard: release-ui
+            timeout: 45
+          - shard: v110
+            timeout: 60
+    steps:
+      - name: Free disk space (the emulator image and two release builds fill the runner)
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/node_modules /usr/share/swift || true
+          df -h / | tail -1
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK platform and NDK
+        shell: bash
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +e
+          yes | "${SDKMANAGER}" --licenses
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          if [ "${sdk_status}" -ne 0 ]; then exit "${sdk_status}"; fi
+          "${SDKMANAGER}" --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.0.13004108' 'cmake;3.22.1'
+      - name: Cache on-device voice model
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/asr
+          key: asr-model-${{ hashFiles('securekeyboard-project/asr/MODEL_SHA256', 'securekeyboard-project/ci/fetch_model.sh') }}
+      - name: Fetch and verify on-device voice model
+        env:
+          ALLOW_UNPINNED: '0'
+        run: bash securekeyboard-project/ci/fetch_model.sh
+      - name: Download the signed update APKs
+        if: matrix.shard != 'instrumented'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-apks
+          path: release-apks
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -585,11 +680,11 @@ jobs:
           key: avd-34-google-apis-x86_64-image-v2
       - name: Install the emulator system image
         run: bash securekeyboard-project/ci/install_emulator_image.sh
-      - name: Keyboard smoke tests on emulator
-        timeout-minutes: 35
+      - name: Keyboard smoke tests on emulator (${{ matrix.shard }})
         uses: reactivecircus/android-emulator-runner@v2
         env:
           SK_TEST_ABIS: x86_64,arm64-v8a
+          SHARD: ${{ matrix.shard }}
         with:
           api-level: 34
           arch: x86_64
@@ -602,19 +697,55 @@ jobs:
       - name: Upload emulator test report
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
-          name: emulator-test-report
+          name: emulator-test-report-${{ matrix.shard }}
           path: |
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
           if-no-files-found: ignore
+          retention-days: 3
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: emulator-screenshots-${{ matrix.shard }}
+          path: emulator-screenshots
+          if-no-files-found: ignore
+          retention-days: 3
+
+  emulator-smoke:
+    # Same name as before: publish needs this job. Passes only when every emulator shard passed
+    # and the shards' screenshots together contain every expected one.
+    if: always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test'))
+    needs: [emulator-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every emulator shard passed
+        env:
+          RESULT: ${{ needs.emulator-shard.result }}
+        run: |
+          echo "emulator shards: $RESULT"
+          test "$RESULT" = "success"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: emulator-screenshots-*
+          merge-multiple: true
+          path: emulator-screenshots
+      - name: Every expected screenshot exists
+        run: bash securekeyboard-project/ci/check_emulator_screenshots.sh emulator-screenshots
+      - name: Upload merged screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: emulator-screenshots
           path: emulator-screenshots
           if-no-files-found: ignore
+          retention-days: 3
 
   upgrade-from-v109:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
@@ -686,10 +817,12 @@ jobs:
       - name: Upload upgrade log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: upgrade-v109-log
           path: upgrade-v109.log
           if-no-files-found: ignore
+          retention-days: 3
 
   dictate-x86-v109:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
@@ -783,10 +916,12 @@ jobs:
       - name: Upload dictation comparison log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: dictate-x86-compare
           path: dictate-x86.log
           if-no-files-found: ignore
+          retention-days: 3
 
   dictate-arm64:
     if: github.event_name == 'workflow_dispatch'
@@ -895,10 +1030,12 @@ jobs:
       - name: Upload arm64 dictation log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: dictate-arm64
           path: dictate-arm64.log
           if-no-files-found: ignore
+          retention-days: 3
 
   publish:
     # Publish only after unit tests, the privacy build, the emulator smoke tests, and the v1.0.9 upgrade.

@@ -12,6 +12,10 @@ permissions:
   contents: read
   actions: read
 
+concurrency:
+  group: sk-crash-capture-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   bottom-row-crash:
     runs-on: ubuntu-latest
@@ -88,7 +92,9 @@ jobs:
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: crash-${{ matrix.apk.label }}-${{ matrix.attempt }}
           path: crashlogs
           if-no-files-found: warn
+          retention-days: 3
