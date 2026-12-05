@@ -1096,6 +1096,18 @@ public class LatinIME extends InputMethodService implements
         return mDictionaryFacilitator.isValidSpellingWord(word);
     }
 
+    /** Taps [word] in the strip, for the emulator test. False when the strip does not show it. */
+    public boolean pickSuggestionForTest(final String word) {
+        final SuggestedWords words = mInputLogic.mSuggestedWords;
+        for (int i = 0; i < words.size(); i++) {
+            if (words.getWord(i).equals(word)) {
+                pickSuggestionManually(words.getInfo(i));
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Reloads the (+) row from preferences. The emulator test uses this after an old menu is upgraded. */
     public void reloadToolbarForTest() {
         if (mSuggestionStripView != null) mSuggestionStripView.rebuildToolbarKeys();

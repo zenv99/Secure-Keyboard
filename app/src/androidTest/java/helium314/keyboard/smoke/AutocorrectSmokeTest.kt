@@ -184,6 +184,79 @@ class AutocorrectSmokeTest {
         assertFalse(field.get()!!.contains("🤗"))
     }
 
+    /** Zen, Nov 30: tap or space-drag back onto a slip, the fix shows, a tap on it replaces the whole word. */
+    @Test fun movingBackOntoASlipOffersTheFix() {
+        open(KeyboardTestActivity.FIELD_PLAIN)
+        val ime = ime()
+        // A tap into the word.
+        setField("ocet the lazy dog", 2)
+        val strip = waitForStrip(ime, "over")
+        println("RESUME_TAP strip=${strip.replace('\n', '|')}")
+        shot("resume-tap")
+        assertTrue("strip after a tap into ocet: $strip", strip.split('\n').contains("over"))
+        pick(ime, "over")
+        assertEquals("over the lazy dog", fieldText())
+        // A space-bar drag that ends on the word.
+        setField("I left it ocet", 14)
+        drag(ime, -12f)
+        val dragged = waitForStrip(ime, "over")
+        println("RESUME_DRAG strip=${dragged.replace('\n', '|')} field=${fieldText()}")
+        assertTrue("strip after a drag onto ocet: $dragged", dragged.split('\n').contains("over"))
+        pick(ime, "over")
+        assertEquals("I left it over", fieldText())
+        // Typed again, the slip becomes the picked word.
+        setField("over the lazy dog ", 18)
+        type(ime, "ocet")
+        space(ime)
+        Thread.sleep(300)
+        assertEquals("over the lazy dog over ", fieldText())
+    }
+
+    private fun setField(value: String, cursor: Int) {
+        instrumentation.runOnMainSync {
+            val field = KeyboardTestActivity.instance!!.field!!
+            field.setText(value)
+            field.setSelection(cursor)
+        }
+        Thread.sleep(600)
+    }
+
+    private fun fieldText(): String {
+        val text = java.util.concurrent.atomic.AtomicReference("")
+        instrumentation.runOnMainSync { text.set(KeyboardTestActivity.instance?.field?.text?.toString().orEmpty()) }
+        return text.get()!!
+    }
+
+    private fun waitForStrip(ime: LatinIME, word: String): String {
+        val shown = java.util.concurrent.atomic.AtomicReference("")
+        val end = System.currentTimeMillis() + 8000
+        while (System.currentTimeMillis() < end) {
+            instrumentation.runOnMainSync { shown.set(ime.joinedSuggestionsForTest()) }
+            if (shown.get()!!.split('\n').contains(word)) break
+            Thread.sleep(150)
+        }
+        return shown.get()!!
+    }
+
+    private fun pick(ime: LatinIME, word: String) {
+        var picked = false
+        instrumentation.runOnMainSync { picked = ime.pickSuggestionForTest(word) }
+        assertTrue("$word is not in the strip", picked)
+        Thread.sleep(400)
+    }
+
+    private fun drag(ime: LatinIME, dx: Float) {
+        instrumentation.runOnMainSync {
+            ime.mKeyboardActionListener.onCustomRequest(helium314.keyboard.keyboard.KeyboardActionListener.CustomAction.TOUCHPAD_ON)
+            ime.mKeyboardActionListener.onTouchpadDelta(dx, 0f, System.nanoTime())
+        }
+        Thread.sleep(200)
+        instrumentation.runOnMainSync {
+            ime.mKeyboardActionListener.onCustomRequest(helium314.keyboard.keyboard.KeyboardActionListener.CustomAction.TOUCHPAD_OFF)
+        }
+        Thread.sleep(300)
+    }
+
     private fun fix(typed: String): String =
         ProximityAutocorrect.correct(typed, words) ?: typed
 
