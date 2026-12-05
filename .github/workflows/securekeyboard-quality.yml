@@ -261,7 +261,7 @@ jobs:
             ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest 2>&1 | tee "$log"
             code=${PIPESTATUS[0]}
             [ "$code" -eq 0 ] && break
-            if grep -qE "429|Too Many Requests" "$log"; then
+            if grep -qE "Too Many Requests|status code 429|HTTP/1\.[01] 429|Returned HTTP 429" "$log"; then
               echo "Maven returned 429. Waiting, then retrying the unit tests."
               sleep 30
             elif grep -q "Gradle Test Executor .* finished with non-zero exit value 3" "$log" && ! grep -qE "^[A-Za-z0-9_]+ > .* FAILED" "$log"; then
