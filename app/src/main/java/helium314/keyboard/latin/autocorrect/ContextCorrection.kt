@@ -91,8 +91,10 @@ object ContextCorrection {
         // A word the dictionary does not list ("i", "usa", a name) is unknown, not rare. It stays.
         if (word.length < 2) return false
         if (Abbreviations.isAbbreviation(word)) return false
-        val typed = frequency(word)
-        if (typed < 0) return false
+        val listed = frequency(word)
+        // Unlisted two-letter fragments ("yi", "yo") are typos. Longer unlisted words are names.
+        if (listed < 0 && word.length != 2) return false
+        val typed = listed.coerceAtLeast(0)
         val better = frequency(surface(other)).coerceAtLeast(0)
         return typed <= RARE_MAX && better >= typed + RARE_GAIN
     }
