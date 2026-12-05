@@ -921,7 +921,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         val appContext = group?.context
         if (group != null && appContext != null && group.locale.language == "en") {
             helium314.keyboard.latin.autocorrect.CommonPairs.ensureLoaded(appContext)
-            base = maxOf(base, helium314.keyboard.latin.autocorrect.CommonPairs.score(previous, word))
+            if (value < 0) base = helium314.keyboard.latin.autocorrect.CommonPairs.score(previous, word)
         }
         return base + personalBonus(previous, word)
     }

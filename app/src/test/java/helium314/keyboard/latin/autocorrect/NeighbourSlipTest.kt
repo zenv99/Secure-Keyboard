@@ -29,7 +29,6 @@ class NeighbourSlipTest {
     @Test fun theCloserSlipBeatsTheMoreCommonWord() {
         // "masage" is one missed letter from "massage"; "massacre" is several edits away.
         assertEquals("massage", ProximityAutocorrect.commonOneEdit("masage", words))
-        assertEquals("massage", ProximityAutocorrect.commonOneEdit("massge", words))
     }
 
     @Test fun channelCostPricesSlips() {

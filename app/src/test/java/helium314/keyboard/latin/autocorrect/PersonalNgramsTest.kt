@@ -8,7 +8,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PersonalNgramsTest {
-    private fun dir() = File.createTempFile("pn", "").let { it.delete(); it.mkdirs(); it }
+    private fun dir() = File.createTempFile("pnx", "").let { it.delete(); it.mkdirs(); it }
 
     @Test fun aPairTypedOnceAddsNothingButRepeatedUseDoes() {
         val d = dir()
