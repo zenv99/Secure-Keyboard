@@ -10,6 +10,7 @@ import androidx.activity.result.ActivityResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,7 +52,9 @@ import helium314.keyboard.latin.utils.IntentUtils
 
 @Composable
 fun BackupRestorePreference(setting: Setting, icon: Int? = null) {
-    var showDialog by rememberSaveable { mutableStateOf(false) }
+    // Not saved across restarts: the dialog never reopens by itself after an update or a rotation.
+    var showDialog by remember { mutableStateOf(false) }
+    var showLoadConfirm by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     var error: String? by rememberSaveable { mutableStateOf(null) }
     val backupLauncher = backupLauncher { error = it }
@@ -71,9 +74,7 @@ fun BackupRestorePreference(setting: Setting, icon: Int? = null) {
             neutralButtonText = stringResource(R.string.button_restore),
             onNeutral = {
                 showDialog = false
-                val intent = IntentUtils.getResolvableTypeIntent(ctx, "application/zip")
-                    .setAction(Intent.ACTION_OPEN_DOCUMENT)
-                restoreLauncher.launch(intent)
+                showLoadConfirm = true
             },
             onConfirmed = {
                 val currentDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Calendar.getInstance().time)
@@ -85,6 +86,20 @@ fun BackupRestorePreference(setting: Setting, icon: Int? = null) {
                             .replace(" ", "_") + "_backup_$currentDate.zip"
                     )
                 backupLauncher.launch(intent)
+            }
+        )
+    }
+    if (showLoadConfirm) {
+        ConfirmationDialog(
+            onDismissRequest = { showLoadConfirm = false },
+            title = { Text(stringResource(R.string.restore_confirm_title)) },
+            content = { Text(stringResource(R.string.restore_confirm_message)) },
+            confirmButtonText = stringResource(R.string.button_restore),
+            onConfirmed = {
+                showLoadConfirm = false
+                val intent = IntentUtils.getResolvableTypeIntent(ctx, "application/zip")
+                    .setAction(Intent.ACTION_OPEN_DOCUMENT)
+                restoreLauncher.launch(intent)
             }
         )
     }
