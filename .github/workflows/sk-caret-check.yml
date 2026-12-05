@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sk-caret-check-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   space-drag-test:
     runs-on: ubuntu-latest
@@ -83,6 +87,7 @@ jobs:
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: space-drag-test
           path: |
@@ -90,3 +95,4 @@ jobs:
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
           if-no-files-found: ignore
+          retention-days: 3

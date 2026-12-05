@@ -42,7 +42,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: securekeyboard-quality-${{ github.event.pull_request.number || github.ref }}
+  # A manual run gets its own group (run id), so a second dispatch on the same branch, from another bot, never cancels
+  # the first run's queued job. Pull-request runs still replace older runs of the same pull request.
+  group: securekeyboard-quality-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -173,6 +175,7 @@ jobs:
           name: secure-keyboard-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 3
       - name: Upload the signed 1.0.10 test APK
         if: always()
         uses: actions/upload-artifact@v4
@@ -180,6 +183,7 @@ jobs:
           name: securekeyboard-1.0.10-test
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 3
       - name: Test pre-release for Zen (PR label test-build)
         # Zen wants the test build on the Releases page. It is a pre-release, never "Latest",
         # replaced on each run. Obtainium users with pre-releases on may be offered it.
@@ -215,12 +219,14 @@ jobs:
           name: test-1.0.26-signed-apk
           path: test-apk/
           if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: secure-keyboard-release-aab
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: ignore
+          retention-days: 3
       - name: Record build info for the publish job
         if: always()
         run: |
@@ -232,11 +238,13 @@ jobs:
         with:
           name: secure-keyboard-buildinfo
           path: buildinfo/signed
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: secure-keyboard-version
           path: buildinfo/version_name
+          retention-days: 3
       - name: Unit tests (gate - the job fails if these fail; the test APK is already uploaded)
         id: units
         if: always()
@@ -268,10 +276,12 @@ jobs:
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: unit-test-report
           path: app/build/reports/tests/testDebugNoMinifyUnitTest
           if-no-files-found: ignore
+          retention-days: 3
       - name: Unit tests must pass
         if: always() && steps.units.outcome != 'success'
         run: exit 1
@@ -353,10 +363,12 @@ jobs:
       - name: Upload autocorrect log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: autocorrect-gate-log
           path: autocorrect-gate.log
           if-no-files-found: ignore
+          retention-days: 3
 
   bottom-row-screenshots:
     if: github.event_name == 'workflow_dispatch'
@@ -423,13 +435,16 @@ jobs:
       - name: Upload bottom-row logcat
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: bottom-row-logcat
           path: bottom-row-logcat
           if-no-files-found: ignore
+          retention-days: 3
       - name: Upload bottom-row screenshots
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: bottom-row-screenshots
           path: |
@@ -438,13 +453,16 @@ jobs:
             bottom-after.png
             bottom-after-full.png
           if-no-files-found: error
+          retention-days: 3
       - name: Upload hit grid and space drag log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: space-drag
           path: space-drag.log
           if-no-files-found: ignore
+          retention-days: 3
 
   gate2:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
@@ -521,6 +539,7 @@ jobs:
       - name: Upload Gate 2 result
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: gate2-result
           path: |
@@ -528,6 +547,7 @@ jobs:
             gate2-result.json
             gate2-result.tsv
           if-no-files-found: ignore
+          retention-days: 3
 
   build-test-apks:
     # Builds the signed update APKs and downloads v1.0.6 / v1.0.7 once (about 20 minutes), so the emulator
@@ -581,7 +601,7 @@ jobs:
         with:
           name: release-apks
           path: release-apks
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
   emulator-shard:
@@ -676,19 +696,23 @@ jobs:
       - name: Upload emulator test report
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: emulator-test-report-${{ matrix.shard }}
           path: |
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
           if-no-files-found: ignore
+          retention-days: 3
       - name: Upload emulator screenshots
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: emulator-screenshots-${{ matrix.shard }}
           path: emulator-screenshots
           if-no-files-found: ignore
+          retention-days: 3
 
   emulator-smoke:
     # Same name as before: publish needs this job. Passes only when every emulator shard passed
@@ -715,10 +739,12 @@ jobs:
       - name: Upload merged screenshots
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: emulator-screenshots
           path: emulator-screenshots
           if-no-files-found: ignore
+          retention-days: 3
 
   upgrade-from-v109:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
@@ -790,10 +816,12 @@ jobs:
       - name: Upload upgrade log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: upgrade-v109-log
           path: upgrade-v109.log
           if-no-files-found: ignore
+          retention-days: 3
 
   dictate-x86-v109:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ready-for-test')
@@ -887,10 +915,12 @@ jobs:
       - name: Upload dictation comparison log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: dictate-x86-compare
           path: dictate-x86.log
           if-no-files-found: ignore
+          retention-days: 3
 
   dictate-arm64:
     if: github.event_name == 'workflow_dispatch'
@@ -999,10 +1029,12 @@ jobs:
       - name: Upload arm64 dictation log
         if: always()
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: dictate-arm64
           path: dictate-arm64.log
           if-no-files-found: ignore
+          retention-days: 3
 
   publish:
     # Publish only after unit tests, the privacy build, the emulator smoke tests, and the v1.0.9 upgrade.
