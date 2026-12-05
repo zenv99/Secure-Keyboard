@@ -442,6 +442,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
         val previous = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
         helium314.keyboard.latin.autocorrect.LearnedWords.note(dir, word, previous)
+        if (TypingAddons.on(TypingAddons.personalModel)) {
+            helium314.keyboard.latin.autocorrect.PersonalNgrams.noteWord(dir, previous, word)
+        }
     }
 
     private fun addToPersonalDictionaryIfInvalidButInHistory(word: String) {
@@ -912,7 +915,21 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         } catch (_: Throwable) {
             Dictionary.NOT_A_PROBABILITY
         }
-        return if (value < 0) 0 else value
+        val base = if (value < 0) 0 else value
+        return base + personalBonus(previous, word)
+    }
+
+    /** The user's own typing: a pair they use a lot, or a word they use a lot. */
+    private fun personalBonus(previous: String, word: String): Int {
+        if (!TypingAddons.on(TypingAddons.personalModel) || helium314.keyboard.latin.LatinIME.sGate2
+            || personalizationBlocked()) return 0
+        val dir = dictionaryGroups.getOrNull(0)?.context?.filesDir ?: return 0
+        helium314.keyboard.latin.autocorrect.PersonalNgrams.ensureLoaded(dir)
+        helium314.keyboard.latin.autocorrect.LearnedWords.ensureLoaded(dir)
+        val pair = helium314.keyboard.latin.autocorrect.PersonalNgrams.bonus(previous, word)
+        if (pair > 0) return pair
+        val used = helium314.keyboard.latin.autocorrect.LearnedWords.count(word)
+        return if (used >= 3) minOf(40, 8 * used) else 0
     }
 
     override fun mainVocabState(): String {

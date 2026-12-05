@@ -108,7 +108,9 @@ object LearnedWords {
     @JvmStatic
     fun nextWords(previous: String): List<String> {
         val key = normalize(previous) ?: return emptyList()
-        return next[key]?.toList().orEmpty().take(4)
+        val own = PersonalNgrams.top(previous)
+        val rest = next[key]?.toList().orEmpty().filter { it !in own }
+        return (own + rest).take(4)
     }
 
     @Synchronized

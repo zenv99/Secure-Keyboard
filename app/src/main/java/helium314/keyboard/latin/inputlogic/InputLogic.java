@@ -370,6 +370,7 @@ public final class InputLogic {
         final boolean nextWord = !mWordComposer.isComposingWord()
                 && suggestionInfo.isKindOf(SuggestedWordInfo.KIND_PREDICTION);
         mLookBackWord = null; // a picked word is the user's choice; look-back never changes it
+        mLookBackTyped = null;
         commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK,
                 nextWord ? " " : LastComposedWord.NOT_A_SEPARATOR);
         mConnection.endBatchEdit();
@@ -2089,6 +2090,7 @@ public final class InputLogic {
                 && !TextUtils.isEmpty(originallyTypedWord)
                 && !TextUtils.equals(originallyTypedWord, committedWord)) {
             mKeptAfterUndo = originallyTypedWord.toString();
+            helium314.keyboard.latin.autocorrect.PersonalNgrams.forgetKept(mLatinIME.getFilesDir(), mKeptAfterUndo);
             mKeptAfterUndoContext = mConnection.getNgramContextFromNthPreviousWord(
                     inputTransaction.getSettingsValues().mSpacingAndPunctuations, 1);
             mAwaitingReplacement = originallyTypedWord.toString();
@@ -3077,11 +3079,13 @@ public final class InputLogic {
         } else {
             StatsUtils.onWordCommitUserTyped(stringToCommit, isBatchMode);
         }
-        lookBackAfterCommit(settingsValues, stringToCommit, learnedChoice || userShortcut || contextRepaired);
+        lookBackAfterCommit(settingsValues, stringToCommit, typedWord, learnedChoice || userShortcut || contextRepaired);
     }
 
     /** The word the last automatic commit wrote, as written, for the look-back check. */
     private String mLookBackWord = null;
+    /** What the user typed for that word, before any correction. */
+    private String mLookBackTyped = null;
     /** False when that word was the user's own choice (a learned choice or a shortcut). */
     private boolean mLookBackFree = false;
     /** Suggestions shown for that word when it was typed. */
@@ -3093,7 +3097,9 @@ public final class InputLogic {
      * and a close word fits both. The fix flashes like any autocorrection.
      */
     private void lookBackAfterCommit(final SettingsValues settingsValues, final String justCommitted,
-            final boolean justCommittedIsTheUsersChoice) {
+            final String justTyped, final boolean justCommittedIsTheUsersChoice) {
+        final String previousTyped = mLookBackTyped;
+        mLookBackTyped = justTyped;
         if (!helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.lookBack)) return;
         final String previous = mLookBackWord;
         final boolean previousFree = mLookBackFree;
@@ -3125,7 +3131,10 @@ public final class InputLogic {
         final String better = helium314.keyboard.latin.autocorrect.ContextCorrection.lookBack(
                 wordBefore, previous, justCommitted, previousCandidates,
                 (left, right) -> mDictionaryFacilitator.sequenceProbability(left, right));
-        if (better == null) return;
+        if (better == null) {
+            learnKeptCorrection(settingsValues, previousTyped, previous);
+            return;
+        }
         final String fixed = capsMatchingTypedWord(previous, better);
         if (fixed.equals(previous)) return;
         mConnection.deleteTextBeforeCursor(tail.length());
@@ -3134,6 +3143,24 @@ public final class InputLogic {
                 mConnection.getExpectedSelectionEnd() - justCommitted.length() - 1 - fixed.length(), previous, fixed));
         // The word now on screen is not what backspace-revert would expect.
         mLastComposedWord = LastComposedWord.NOT_A_COMPOSED_WORD;
+    }
+
+    /**
+     * The user saw a correction, typed the next word, and left it. After two of the same fix it
+     * is their own correction (the same store as a picked suggestion). A taken-back fix is
+     * blocked elsewhere and never reaches here.
+     */
+    private void learnKeptCorrection(final SettingsValues settingsValues, @Nullable final String typed,
+            @Nullable final String fixed) {
+        if (typed == null || fixed == null || typed.length() < 2 || typed.equalsIgnoreCase(fixed)) return;
+        if (!helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.personalModel)
+                || settingsValues.mIncognitoModeEnabled || settingsValues.mInputAttributes.mIsPasswordField
+                || settingsValues.mInputAttributes.mNoLearning || LatinIME.sGate2) return;
+        if (mDictionaryFacilitator.isValidSpellingWord(typed) || mDictionaryFacilitator.mustKeepTypedWord(typed)) return;
+        final java.io.File dir = mLatinIME.getFilesDir();
+        if (helium314.keyboard.latin.autocorrect.PersonalNgrams.noteKept(dir, typed, fixed)) {
+            helium314.keyboard.latin.autocorrect.CorrectionChoices.note(dir, typed, fixed);
+        }
     }
 
     /**

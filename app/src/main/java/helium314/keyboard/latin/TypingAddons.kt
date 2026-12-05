@@ -66,6 +66,8 @@ object TypingAddons {
     @JvmField var promotions: Boolean = true
     /** Corrected words follow the typed capitalization. */
     @JvmField var caps: Boolean = true
+    /** The user's own word pairs and kept corrections add to the context score. */
+    @JvmField var personalModel: Boolean = true
 
     @JvmStatic fun hitTesting(): Boolean = hitTesting
 
@@ -82,6 +84,7 @@ object TypingAddons {
         contextPrefer = false; contextRepair = false; lookBack = false; correctionChoices = false
         spaceEdge = false; spaceForLetter = false; slipRules = false
         spacing = false; promotions = false; caps = false; splitRescue = false
+        personalModel = false
     }
 
     /** The shipped set: the full 1.0.13 autocorrect plus the later keep rules; spaceEdge, spaceForLetter and slipRules stay off. */
@@ -97,6 +100,7 @@ object TypingAddons {
         realWordKeep = true; proximityFallback = true; proximityBlocks = true; spaceSlip = true
         contextPrefer = true; contextRepair = true; lookBack = true; correctionChoices = true
         spacing = true; promotions = true; caps = true
+        personalModel = true
     }
 
     /** Turns every fork typing add-on off (stock HeliBoard). */

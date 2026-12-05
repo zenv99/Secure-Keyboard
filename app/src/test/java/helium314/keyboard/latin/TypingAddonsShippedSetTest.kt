@@ -25,6 +25,7 @@ class TypingAddonsShippedSetTest {
         "contextPrefer" to TypingAddons.contextPrefer, "contextRepair" to TypingAddons.contextRepair,
         "lookBack" to TypingAddons.lookBack, "correctionChoices" to TypingAddons.correctionChoices,
         "spacing" to TypingAddons.spacing, "promotions" to TypingAddons.promotions, "caps" to TypingAddons.caps,
+        "personalModel" to TypingAddons.personalModel,
     )
 
     @Test fun runtimeDefaultsAreTheShippedSet() {
