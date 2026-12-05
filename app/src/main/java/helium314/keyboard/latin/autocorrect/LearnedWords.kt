@@ -33,7 +33,7 @@ object LearnedWords {
         next.clear()
         val file = File(dir, FILE_NAME)
         if (file.isFile) {
-            file.readLines().forEach { line ->
+            PrivateFile.readLines(file).forEach { line ->
                 val parts = line.split('\t')
                 val word = normalize(parts.firstOrNull().orEmpty()) ?: return@forEach
                 val count = parts.getOrNull(1)?.toIntOrNull() ?: 1
@@ -42,7 +42,7 @@ object LearnedWords {
         }
         val bigrams = File(dir, BIGRAM_FILE)
         if (bigrams.isFile) {
-            bigrams.readLines().forEach { line ->
+            PrivateFile.readLines(bigrams).forEach { line ->
                 val parts = line.split('\t')
                 if (parts.size < 2) return@forEach
                 val left = normalize(parts[0]) ?: return@forEach
@@ -135,10 +135,10 @@ object LearnedWords {
     }
 
     private fun write(dir: File) {
-        File(dir, FILE_NAME).writeText(counts.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+        PrivateFile.write(File(dir, FILE_NAME), counts.entries.joinToString("\n") { "${it.key}\t${it.value}" })
         val lines = ArrayList<String>()
         for ((left, rights) in next) for (right in rights) lines.add("$left\t$right")
-        File(dir, BIGRAM_FILE).writeText(lines.joinToString("\n"))
+        PrivateFile.write(File(dir, BIGRAM_FILE), lines.joinToString("\n"))
     }
 
     private fun normalize(raw: String): String? {

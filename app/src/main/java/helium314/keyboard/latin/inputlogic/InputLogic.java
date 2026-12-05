@@ -3155,7 +3155,8 @@ public final class InputLogic {
         if (typed == null || fixed == null || typed.length() < 2 || typed.equalsIgnoreCase(fixed)) return;
         if (!helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.personalModel)
                 || settingsValues.mIncognitoModeEnabled || settingsValues.mInputAttributes.mIsPasswordField
-                || settingsValues.mInputAttributes.mNoLearning || LatinIME.sGate2) return;
+                || settingsValues.mInputAttributes.mNoLearning || !settingsValues.mUsePersonalizedDicts
+                || LatinIME.sGate2) return;
         if (mDictionaryFacilitator.isValidSpellingWord(typed) || mDictionaryFacilitator.mustKeepTypedWord(typed)) return;
         final java.io.File dir = mLatinIME.getFilesDir();
         if (helium314.keyboard.latin.autocorrect.PersonalNgrams.noteKept(dir, typed, fixed)) {

@@ -24,7 +24,7 @@ object CorrectionChoices {
         counts.clear()
         val file = File(dir, FILE_NAME)
         if (file.isFile) {
-            file.readLines().forEach { line ->
+            PrivateFile.readLines(file).forEach { line ->
                 val parts = line.split('\t')
                 if (parts.size < 3) return@forEach
                 val typed = normalize(parts[0]) ?: return@forEach
@@ -35,6 +35,14 @@ object CorrectionChoices {
             }
         }
         loadedDir = dir
+    }
+
+    @Synchronized
+    fun forgetIfLoadedFrom(dir: File) {
+        if (loadedDir == dir) {
+            counts.clear()
+            loadedDir = dir
+        }
     }
 
     @JvmStatic
@@ -71,12 +79,7 @@ object CorrectionChoices {
 
     private fun write(dir: File) {
         val file = File(dir, FILE_NAME)
-        val tmp = File(dir, "$FILE_NAME.tmp")
-        tmp.writeText(counts.entries.joinToString("\n") { "${it.key}\t${it.value.first}\t${it.value.second}" })
-        if (!tmp.renameTo(file)) {
-            file.writeText(tmp.readText())
-            tmp.delete()
-        }
+        PrivateFile.write(file, counts.entries.joinToString("\n") { "${it.key}\t${it.value.first}\t${it.value.second}" })
     }
 
     private fun normalize(raw: String): String? {

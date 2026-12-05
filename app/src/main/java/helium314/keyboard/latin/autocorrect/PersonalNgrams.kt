@@ -34,7 +34,7 @@ object PersonalNgrams {
         pendingWrites = 0
         val pairFile = File(dir, PAIR_FILE)
         if (pairFile.isFile) {
-            pairFile.readLines().forEach { line ->
+            PrivateFile.readLines(pairFile).forEach { line ->
                 val p = line.split('\t')
                 if (p.size < 3) return@forEach
                 val left = surface(p[0]) ?: return@forEach
@@ -44,7 +44,7 @@ object PersonalNgrams {
         }
         val keptFile = File(dir, KEPT_FILE)
         if (keptFile.isFile) {
-            keptFile.readLines().forEach { line ->
+            PrivateFile.readLines(keptFile).forEach { line ->
                 val p = line.split('\t')
                 if (p.size < 3) return@forEach
                 val typed = surface(p[0]) ?: return@forEach
@@ -60,6 +60,16 @@ object PersonalNgrams {
     fun reload(dir: File) {
         loadedDir = null
         ensureLoaded(dir)
+    }
+
+    @Synchronized
+    fun forgetIfLoadedFrom(dir: File) {
+        if (loadedDir == dir) {
+            pairs.clear()
+            kept.clear()
+            pendingWrites = 0
+            loadedDir = dir
+        }
     }
 
     /** One more use of [previous] followed by [word]. */
@@ -147,16 +157,7 @@ object PersonalNgrams {
     }
 
     private fun write(file: File, text: String) {
-        try {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) {
-                file.writeText(text)
-                tmp.delete()
-            }
-        } catch (_: Throwable) {
-            // Best effort: a failed write only loses a count.
-        }
+        PrivateFile.write(file, text)
     }
 
     private fun key(left: String, right: String) = "$left\t$right"

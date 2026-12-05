@@ -962,7 +962,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     private fun personalizationBlocked(): Boolean = try {
-        Settings.getValues().mIncognitoModeEnabled
+        Settings.getValues().let { it.mIncognitoModeEnabled || !it.mUsePersonalizedDicts }
     } catch (_: Throwable) {
         true
     }

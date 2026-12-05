@@ -16,6 +16,8 @@ object LearnedDataFiles {
         if (name == AcceptedTypedWords.FILE_NAME) return true
         if (name == "learned_words.txt" || name == "learned_bigrams.txt") return true
         if (name == "correction_choices.txt") return true
+        if (name == helium314.keyboard.latin.autocorrect.PersonalNgrams.PAIR_FILE
+            || name == helium314.keyboard.latin.autocorrect.PersonalNgrams.KEPT_FILE) return true
         if (name == app.securekeyboard.asr.DictationVocabulary.FILE_NAME) return true
         if (name == "text_replacements.txt" || name == "text_replacements.txt.bak") return true
         if (name.endsWith("user.dict")) return true
@@ -43,11 +45,15 @@ object LearnedDataFiles {
             removed++
             AcceptedTypedWords.forgetIfLoadedFrom(dir)
         }
-        for (name in listOf("learned_words.txt", "learned_bigrams.txt")) {
+        for (name in listOf("learned_words.txt", "learned_bigrams.txt", "correction_choices.txt",
+            helium314.keyboard.latin.autocorrect.PersonalNgrams.PAIR_FILE,
+            helium314.keyboard.latin.autocorrect.PersonalNgrams.KEPT_FILE)) {
             val file = File(dir, name)
             if (file.isFile && file.delete()) removed++
         }
         helium314.keyboard.latin.autocorrect.LearnedWords.forgetIfLoadedFrom(dir)
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.forgetIfLoadedFrom(dir)
+        helium314.keyboard.latin.autocorrect.PersonalNgrams.forgetIfLoadedFrom(dir)
         // Words learned from dictation go with everything else learned.
         if (File(dir, app.securekeyboard.asr.DictationVocabulary.FILE_NAME).isFile) removed++
         app.securekeyboard.asr.DictationVocabulary.wipe(dir)

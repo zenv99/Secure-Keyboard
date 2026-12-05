@@ -22,7 +22,7 @@ object AcceptedTypedWords {
         words.clear()
         val file = File(dir, FILE_NAME)
         if (file.isFile) {
-            file.readLines().forEach { line ->
+            PrivateFile.readLines(file).forEach { line ->
                 val word = normalize(line) ?: return@forEach
                 words.add(word)
             }
@@ -89,12 +89,7 @@ object AcceptedTypedWords {
 
     private fun write(dir: File) {
         val file = File(dir, FILE_NAME)
-        val tmp = File(dir, "$FILE_NAME.tmp")
-        tmp.writeText(words.joinToString("\n"))
-        if (!tmp.renameTo(file)) {
-            file.writeText(tmp.readText())
-            tmp.delete()
-        }
+        PrivateFile.write(file, words.joinToString("\n"))
     }
 
     private fun normalize(raw: String): String? {
