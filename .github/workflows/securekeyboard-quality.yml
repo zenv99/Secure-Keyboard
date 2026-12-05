@@ -182,19 +182,22 @@ jobs:
           if-no-files-found: error
       - name: Test pre-release for Zen (PR label test-build)
         # Zen wants the test build on the Releases page. It is a pre-release, never "Latest",
-        # replaced on each run. Obtainium users with pre-releases on may be offered it.
+        # and each build gets its own release. Obtainium users with pre-releases on may be offered it.
         if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'test-build') && env.SK_SIGNED == '1'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          TAG="test-pr${PR}"
+          # Every build keeps its own release. Nothing already published is deleted or replaced.
+          SHORT=$(git rev-parse --short HEAD)
+          TAG="test-${SK_VERSION_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then TAG="test-${SK_VERSION_NAME}-${SHORT}"; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists; leaving it as it is."; exit 0; fi
           apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          name="SecureKeyboard-test-pr${PR}-$(git rev-parse --short HEAD).apk"
+          name="SecureKeyboard-test-${SK_VERSION_NAME}-${SHORT}.apk"
           cp "$apk" "$name"
           sha256sum "$name" > SHA256SUMS.txt
-          gh release delete "$TAG" --yes >/dev/null 2>&1 || true
           gh release create "$TAG" "$name" SHA256SUMS.txt --prerelease --latest=false \
             --target "${{ github.event.pull_request.head.sha }}" \
             --title "TEST BUILD ${SK_VERSION_NAME} (not final, for testing)" \
