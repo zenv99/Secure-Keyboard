@@ -2569,6 +2569,8 @@ public final class InputLogic {
         while (start >= 0 && !Character.isWhitespace(upToSpace.charAt(start))) start--;
         final String previous = upToSpace.substring(start + 1, upToSpace.length() - 1);
         if (previous.isEmpty()) return;
+        // "a" and "I" are words of their own. "a massage" must not become "amass age".
+        if (previous.equalsIgnoreCase("a") || previous.equalsIgnoreCase("i")) return;
         if (fragment.length() >= 2 && (mDictionaryFacilitator.isValidSpellingWord(fragment)
                 || mDictionaryFacilitator.mustKeepTypedWord(fragment))) return;
         final String merged;
