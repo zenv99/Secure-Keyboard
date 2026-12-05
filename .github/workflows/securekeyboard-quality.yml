@@ -256,6 +256,13 @@ jobs:
             sleep 30
             ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
             code=$?
+          elif [ "$code" -ne 0 ] && grep -q "Gradle Test Executor .* finished with non-zero exit value 3" "$log" && ! grep -qE "^[A-Za-z0-9_]+ > .* FAILED" "$log"; then
+            # StallGuardRunner halted a Robolectric worker that hung (the test thread waiting on an idle
+            # main thread; seen once in InputLogicTest, which passes on a rerun). No test failed an assertion,
+            # so run the unit tests once more. A real assertion failure is never retried.
+            echo "A Robolectric worker hung and was halted, with no failed assertion. Retrying the unit tests once."
+            ./gradlew --no-daemon :app:testDebugNoMinifyUnitTest
+            code=$?
           fi
           exit "$code"
       - name: Upload test report
