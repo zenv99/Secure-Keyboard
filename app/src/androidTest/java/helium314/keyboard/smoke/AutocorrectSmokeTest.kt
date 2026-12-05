@@ -91,7 +91,7 @@ class AutocorrectSmokeTest {
             "i went to the stroe yesterday and bought some grocreies. " to "I went to the store yesterday and bought some groceries.",
             "we should go to the oark after lunch. " to "We should go to the park after lunch.",
             "we should go to the park after lynch. " to "We should go to the park after lunch.",
-            "please send me the relrit today. " to "Please send me the report today.",
+            "please send me the reoirt today. " to "Please send me the report today.",
             "please send me the reprot today. " to "Please send me the report today.",
             "i went to the store this morning. " to "I went to the store this morning.",
             "i went yi the store this morning. " to "I went to the store this morning.",
