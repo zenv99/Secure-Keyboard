@@ -765,7 +765,7 @@ private object AppUpgrade {
         upgradeToolbarPrefs(prefs)
         ensureAutofillOnUnmodifiedPlusMenu(prefs)
         stripLocationFromToolbar(prefs)
-        if (oldVersion <= 4872) {
+        if (oldVersion <= 4873) {
             // The look changed to rounded keys that follow the phone's light and dark setting.
             // Only a keyboard still on the old flat dark default moves to it. A chosen look stays.
             val stillOldLook = prefs.getString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_MATERIAL) == KeyboardTheme.STYLE_MATERIAL
