@@ -918,9 +918,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         var base = if (value < 0) 0 else value
         // The bundled dictionary has very few pairs; the common-pairs list fills the gap for English.
         val group = dictionaryGroups.getOrNull(0)
-        val context = group?.context
-        if (context != null && group.locale.language == "en") {
-            helium314.keyboard.latin.autocorrect.CommonPairs.ensureLoaded(context)
+        val appContext = group?.context
+        if (group != null && appContext != null && group.locale.language == "en") {
+            helium314.keyboard.latin.autocorrect.CommonPairs.ensureLoaded(appContext)
             base = maxOf(base, helium314.keyboard.latin.autocorrect.CommonPairs.score(previous, word))
         }
         return base + personalBonus(previous, word)

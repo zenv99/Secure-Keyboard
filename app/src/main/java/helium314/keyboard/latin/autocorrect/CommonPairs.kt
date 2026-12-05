@@ -21,7 +21,7 @@ object CommonPairs {
     fun ensureLoaded(context: Context) {
         if (loaded) return
         try {
-            context.assets.open(ASSET).bufferedReader().useLines { lines -> lines.forEach(::parse) }
+            context.assets.open(ASSET).bufferedReader().useLines { lines -> lines.forEach { parse(it) } }
         } catch (_: Throwable) {
             // A missing list only means no pair scores.
         }
@@ -33,7 +33,7 @@ object CommonPairs {
     @Synchronized
     fun loadForTest(lines: List<String>) {
         scores.clear()
-        lines.forEach(::parse)
+        lines.forEach { parse(it) }
         loaded = true
     }
 
