@@ -84,7 +84,10 @@ object ContextCorrection {
      */
     private fun rareEnough(word: String, other: String, frequency: ((String) -> Int)?): Boolean {
         if (frequency == null) return true
-        val typed = frequency(word).coerceAtLeast(0)
+        // A word the dictionary does not list ("i", "usa", a name) is unknown, not rare. It stays.
+        if (word.length < 2) return false
+        val typed = frequency(word)
+        if (typed < 0) return false
         val better = frequency(surface(other)).coerceAtLeast(0)
         return typed <= RARE_MAX && better >= typed + RARE_GAIN
     }

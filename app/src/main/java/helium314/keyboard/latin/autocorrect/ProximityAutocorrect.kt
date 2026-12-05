@@ -606,7 +606,7 @@ object ProximityAutocorrect {
                 // A long token does not grow a new last letter. That is how a name becomes a
                 // different dictionary word. Doubling a letter ("bok" → "book") still counts.
                 if (!doubling && (letters.length > 6 || (letters.length >= 8 && i == letters.length))) continue
-                consider(letters.substring(0, i) + ch + letters.substring(i), if (doubling) 80 else 170)
+                consider(letters.substring(0, i) + ch + letters.substring(i), if (doubling) 80 else 130)
             }
         }
         // A non-word may lose one letter or change one letter when that word is
