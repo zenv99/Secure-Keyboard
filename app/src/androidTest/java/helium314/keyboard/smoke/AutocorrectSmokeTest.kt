@@ -98,6 +98,12 @@ class AutocorrectSmokeTest {
             "i bought some milk. " to "I bought some milk.",
             "do you want to meet. " to "Do you want to meet.",
             "are yo coming. " to "Are you coming.",
+            "i need a massage today. " to "I need a massage today.",
+            "i need a masage today. " to "I need a massage today.",
+            "i need a massge today. " to "I need a massage today.",
+            "i need a massagr today. " to "I need a massage today.",
+            "the weaponary is old. " to "The weaponry is old.",
+            "that is a priveleges issue. " to "That is a privileges issue.",
         )
         open(KeyboardTestActivity.FIELD_PLAIN)
         val ime = ime()
