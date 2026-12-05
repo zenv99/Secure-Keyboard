@@ -589,6 +589,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         } else {
             toolbarExpandKey.setImageDrawable(plusIcon ?: toolbarArrowIcon)
             toolbarExpandKey.isVisible = toolbarIsExpandable
+                    && context.prefs().getBoolean(Settings.PREF_SHOW_PLUS_BUTTON, Defaults.PREF_SHOW_PLUS_BUTTON)
         }
 
         toolbarExpandKey.setOnClickListener(if (!toolbarIsExpandable) null else this)

@@ -252,6 +252,8 @@
     <string name="save_copy_summary">Words you type, shortcuts, the + menu, and settings. A file you choose on this phone. Nothing is uploaded.</string>
     <!-- Message for backup and restore dialog -->
     <string name="backup_restore_message">Saves the words you have typed, your personal dictionary, text shortcuts, the + menu, and every setting. Loading a copy replaces what is on this phone. Nothing is uploaded.</string>
+    <string name="show_plus_button">Show the (+) menu button</string>
+    <string name="show_plus_button_summary">The round (+) beside the emoji button. It opens photo, camera, contact, document, autofill, clipboard, text shortcuts and settings.</string>
     <string name="keyboard_look">Keyboard look</string>
     <string name="restore_confirm_title">Replace what is on this phone?</string>
     <string name="restore_confirm_message">Loading a copy replaces your typed words, personal dictionary, text shortcuts and settings with the ones in the file. Only continue if you meant to load a copy.</string>

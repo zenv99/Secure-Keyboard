@@ -59,6 +59,7 @@ fun AppearanceScreen(
     val items = listOf(
         R.string.settings_screen_theme,
         Settings.PREF_KEYBOARD_LOOK,
+        Settings.PREF_SHOW_PLUS_BUTTON,
         Settings.PREF_THEME_STYLE,
         Settings.PREF_ICON_STYLE,
         Settings.PREF_ACCENT_SHIFTED_ICON,
@@ -161,6 +162,9 @@ private fun applyKeyboardLook(prefs: android.content.SharedPreferences, look: St
 }
 
 fun createAppearanceSettings(context: Context) = listOf(
+    Setting(context, Settings.PREF_SHOW_PLUS_BUTTON, R.string.show_plus_button, R.string.show_plus_button_summary) {
+        SwitchPreference(it, Defaults.PREF_SHOW_PLUS_BUTTON) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
     Setting(context, Settings.PREF_KEYBOARD_LOOK, R.string.keyboard_look) { setting ->
         val ctx = LocalContext.current
         ListPreference(setting, keyboardLooks, "ios_dark") {

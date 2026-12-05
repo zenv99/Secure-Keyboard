@@ -56,6 +56,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     // theme-related stuff
     public static final String PREF_THEME_STYLE = "theme_style";
     public static final String PREF_KEYBOARD_LOOK = "keyboard_look";
+    public static final String PREF_SHOW_PLUS_BUTTON = "show_plus_button";
     public static final String PREF_ICON_STYLE = "icon_style";
     public static final String PREF_ACCENT_SHIFTED_ICON = "accent_shifted_icon";
     public static final String PREF_THEME_COLORS = "theme_colors";
