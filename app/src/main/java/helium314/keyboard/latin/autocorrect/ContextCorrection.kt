@@ -77,9 +77,21 @@ object ContextCorrection {
         val margin = if (bestFar) 80 else 50
         val factor = if (bestFar) 4 else 3
         if (bestScore < need || bestScore < kept + margin || bestScore < kept * factor) return null
-        if (!rareEnough(key, best, frequency)) return null
+        if (!rareEnough(key, best, frequency) && !contextDecides(key, best, kept, bestScore, bestFar)) return null
         return best
     }
+
+    /**
+     * A common real word that has no pair at all with the word before it ("will seen") is
+     * replaced when one neighbouring-key slip gives a very common pair ("will see").
+     */
+    private fun contextDecides(word: String, other: String, kept: Int, score: Int, far: Boolean): Boolean {
+        if (far || word.length < 3 || other.length < 2) return false
+        if (SlangWords.isSlang(word) || Abbreviations.isAbbreviation(word)) return false
+        return kept < 20 && score >= CONTEXT_DECIDES && score >= kept + 130
+    }
+
+    private const val CONTEXT_DECIDES = 160
 
     /**
      * A real word is replaced only when it is rare and the other word is clearly commoner

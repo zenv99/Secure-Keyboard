@@ -8,11 +8,11 @@ import kotlin.test.assertNull
 /** A rare real word that does not fit the word before it is replaced; a common one never is. */
 class PairContextTest {
     init {
-        CommonPairs.loadForTest(listOf("are\tyou\t160", "after\tlunch\t170", "went\tto\t150", "that\tplace\t130", "come\tsoon\t150"))
+        CommonPairs.loadForTest(listOf("are\tyou\t160", "after\tlunch\t170", "went\tto\t150", "that\tplace\t130", "come\tsoon\t150", "will\tsee\t170"))
     }
 
     private val ngram = ContextCorrection.NgramScore { left, right -> CommonPairs.score(left, right) }
-    private val frequency = mapOf("yo" to 59, "you" to 171, "lynch" to 41, "lunch" to 135, "places" to 120, "place" to 130, "cone" to 84, "come" to 160)
+    private val frequency = mapOf("yo" to 59, "you" to 171, "lynch" to 41, "lunch" to 135, "places" to 120, "place" to 130, "cone" to 84, "come" to 160, "seen" to 150, "see" to 190)
     private val freq: (String) -> Int = { frequency[it] ?: -1 }
 
     @Test fun aRareWordIsRepairedFromTheWordBefore() {
@@ -27,6 +27,11 @@ class PairContextTest {
 
     @Test fun aCommonWordIsNeverReplaced() {
         assertNull(ContextCorrection.repairRealWord("places", "that", ngram, freq))
+    }
+
+    @Test fun aCommonWordWithNoPairIsFixedWhenTheSlipMakesAVeryCommonPair() {
+        // "I will seen you": "will see" is a very common pair, "will seen" has none.
+        assertEquals("see", ContextCorrection.repairRealWord("seen", "will", ngram, freq))
     }
 
     @Test fun aWordThatFitsStays() {
