@@ -387,7 +387,7 @@ object GlideTyping {
         val corrected = ProximityAutocorrect.correct(
             typed, opened.first, opened.second,
             kept = false, sentenceStart = sentenceStart,
-            touches = touches, centreOf = { ch -> centreInKeyWidths(keyboard, ch, keyW) },
+            touches = touches, centreOf = centres(keyboard, keyW),
             previous = previous,
         )
         // "iamgoing" must not become "imaging" when i/am/going scores higher than that one word.
@@ -400,6 +400,15 @@ object GlideTyping {
         return corrected
     }
 
+    /**
+     * Key centres looked up once per call. The aligner asks for a centre in every cell, and
+     * each lookup used to sort the keyboard's keys again.
+     */
+    private fun centres(keyboard: Keyboard, keyW: Float): (Char) -> FloatArray? {
+        val cache = HashMap<Char, FloatArray?>(40)
+        return { ch -> if (cache.containsKey(ch)) cache[ch] else centreInKeyWidths(keyboard, ch, keyW).also { cache[ch] = it } }
+    }
+
     /** "gobi" + "g" → "going". Null until the vocabulary has loaded, or when the tokens should stay apart. */
     @JvmStatic
     fun spaceSlip(dict: Dictionary, previous: String, fragment: String, keyboard: Keyboard?): String? {
@@ -409,6 +418,49 @@ object GlideTyping {
         }
         val opened = openSource(dict, keyboard) ?: return null
         return ProximityAutocorrect.spaceSlip(previous, fragment, opened.first, opened.second)
+    }
+
+    /**
+     * Letters that continue [typed] into a dictionary word of at least [minProbability].
+     * Null while the word list is loading. "bar" gives n ("barn"), "brown" gives no c.
+     */
+    @JvmStatic
+    fun nextLetters(dict: Dictionary, typed: String, minProbability: Int): Set<Char>? {
+        val vocab = vocabOf(dict) ?: return null
+        val prefix = typed.lowercase(Locale.ROOT)
+        if (prefix.isEmpty() || prefix.any { !it.isLetter() }) return emptySet()
+        val bucket = vocab.byFirst[prefix.codePointAt(0)] ?: return emptySet()
+        val next = HashSet<Char>()
+        for (n in bucket) {
+            if (vocab.probs[n] < minProbability) break
+            val seq = vocab.seqs[n]
+            if (seq.size <= prefix.length) continue
+            var same = true
+            for (i in prefix.indices) {
+                if (seq[i] != prefix[i].code) { same = false; break }
+            }
+            if (same) next.add(seq[prefix.length].toChar())
+        }
+        return next
+    }
+
+    /** "o" + "er" → "over". Null until the vocabulary has loaded, or when the tokens should stay apart. */
+    @JvmStatic
+    fun spaceForLetter(dict: Dictionary, previous: String, fragment: String, keyboard: Keyboard?): String? {
+        if (vocabOf(dict) == null) {
+            correctionsSkippedWhileLoading++
+            return null
+        }
+        val opened = openSource(dict, keyboard) ?: return null
+        return ProximityAutocorrect.spaceForLetter(previous, fragment, opened.first, opened.second)
+    }
+
+    /** "isnew" → "is new" with the SplitRescue gates. Null while the vocabulary loads. */
+    @JvmStatic
+    fun splitRescue(dict: Dictionary, typed: String, sentenceStart: Boolean, competitor: String?): String? {
+        if (vocabOf(dict) == null) return null
+        val opened = openSource(dict, null) ?: return null
+        return helium314.keyboard.latin.autocorrect.SplitRescue.rescue(typed, opened.first, sentenceStart, competitor)?.text
     }
 
     /** "isgoing" → "is going". */

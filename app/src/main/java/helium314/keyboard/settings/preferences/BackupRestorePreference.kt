@@ -3,12 +3,14 @@ package helium314.keyboard.settings.preferences
 
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.Context
+import android.os.Looper
+import android.widget.Toast
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.result.ActivityResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -50,7 +52,9 @@ import helium314.keyboard.latin.utils.IntentUtils
 
 @Composable
 fun BackupRestorePreference(setting: Setting, icon: Int? = null) {
-    var showDialog by rememberSaveable { mutableStateOf(false) }
+    // Not saved across restarts: the dialog never reopens by itself after an update or a rotation.
+    var showDialog by remember { mutableStateOf(false) }
+    var showLoadConfirm by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     var error: String? by rememberSaveable { mutableStateOf(null) }
     val backupLauncher = backupLauncher { error = it }
@@ -70,9 +74,7 @@ fun BackupRestorePreference(setting: Setting, icon: Int? = null) {
             neutralButtonText = stringResource(R.string.button_restore),
             onNeutral = {
                 showDialog = false
-                val intent = IntentUtils.getResolvableTypeIntent(ctx, "application/zip")
-                    .setAction(Intent.ACTION_OPEN_DOCUMENT)
-                restoreLauncher.launch(intent)
+                showLoadConfirm = true
             },
             onConfirmed = {
                 val currentDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Calendar.getInstance().time)
@@ -84,6 +86,20 @@ fun BackupRestorePreference(setting: Setting, icon: Int? = null) {
                             .replace(" ", "_") + "_backup_$currentDate.zip"
                     )
                 backupLauncher.launch(intent)
+            }
+        )
+    }
+    if (showLoadConfirm) {
+        ConfirmationDialog(
+            onDismissRequest = { showLoadConfirm = false },
+            title = { Text(stringResource(R.string.restore_confirm_title)) },
+            content = { Text(stringResource(R.string.restore_confirm_message)) },
+            confirmButtonText = stringResource(R.string.button_restore),
+            onConfirmed = {
+                showLoadConfirm = false
+                val intent = IntentUtils.getResolvableTypeIntent(ctx, "application/zip")
+                    .setAction(Intent.ACTION_OPEN_DOCUMENT)
+                restoreLauncher.launch(intent)
             }
         )
     }
@@ -102,7 +118,6 @@ private fun backupLauncher(onError: (String) -> Unit): ManagedActivityResultLaun
     return filePicker { uri ->
         // zip all files matching the backup patterns
         // essentially this is the typed words information, and user-added dictionaries
-        var saved = false
         val filesDir = ctx.filesDir ?: return@filePicker
         val files = SettingsBackup.filesToSave(filesDir)
         val protectedFilesDir = DeviceProtectedUtils.getFilesDir(ctx)
@@ -122,7 +137,6 @@ private fun backupLauncher(onError: (String) -> Unit): ManagedActivityResultLaun
                         Database.NAME,
                         dbFile.takeIf { it.exists() },
                     )
-                    saved = true
                 }
             } catch (t: Throwable) {
                 onError("b" + t.message)
@@ -132,26 +146,13 @@ private fun backupLauncher(onError: (String) -> Unit): ManagedActivityResultLaun
             }
         }
         wait.await()
-        // Back on the main thread: tell the person it worked (Zen: "need confirmation").
-        if (saved) confirm(ctx, ctx.getString(R.string.backup_saved_confirmation))
     }
-}
-
-/** A plain OK dialog, so a finished save or load is never silent. */
-private fun confirm(ctx: Context, message: String) {
-    val activity = ctx.getActivity() ?: return
-    android.app.AlertDialog.Builder(activity)
-        .setTitle(R.string.backup_restore_title)
-        .setMessage(message)
-        .setPositiveButton(android.R.string.ok, null)
-        .show()
 }
 
 @Composable
 private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLauncher<Intent, ActivityResult> {
     val ctx = LocalContext.current
     return filePicker { uri ->
-        var restored = false
         val wait = CountDownLatch(1)
         ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute {
             val restoredDb = ctx.getDatabasePath(Database.NAME + "_restored")
@@ -207,9 +208,9 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
                 Database.copyFromDb(restoredDb, ctx)
                 filesDir2.deleteRecursively()
                 deviceProtectedFilesDir2.deleteRecursively()
-                // A Toast from this background thread never showed (its Looper never ran), so
-                // the load looked like nothing happened. Confirm on the main thread below.
-                restored = true
+                if (Looper.myLooper() == null)
+                    Looper.prepare()
+                Toast.makeText(ctx, ctx.getString(R.string.backup_restored), Toast.LENGTH_LONG).show()
             } catch (t: Throwable) {
                 filesDir.deleteRecursively()
                 filesDir2.renameTo(filesDir)
@@ -262,10 +263,6 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
         TextReplacements.reload(ctx)
         AcceptedTypedWords.reload(ctx.filesDir)
         LearnedWords.reload(ctx.filesDir)
-        if (restored) {
-            val shortcuts = TextReplacements.all().size
-            confirm(ctx, ctx.resources.getQuantityString(R.plurals.backup_loaded_confirmation, shortcuts, shortcuts))
-        }
     }
 }
 

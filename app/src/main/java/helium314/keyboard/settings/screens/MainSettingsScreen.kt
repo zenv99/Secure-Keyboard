@@ -31,6 +31,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.locale
 import helium314.keyboard.latin.utils.prefs
 import androidx.compose.ui.tooling.preview.Preview
+import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
@@ -43,6 +44,7 @@ import helium314.keyboard.settings.preferences.BackupRestorePreference
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SettingsWithoutKey
+import helium314.keyboard.settings.ReleasesLink
 import helium314.keyboard.latin.utils.previewDark
 
 @Composable
@@ -71,6 +73,26 @@ fun MainSettingsScreen(
                 Modifier.verticalScroll(rememberScrollState()).then(Modifier.padding(innerPadding))
             ) {
                 MissingMainDictionaryNotice()
+                Preference(
+                    name = stringResource(R.string.version_text, BuildConfig.VERSION_NAME) +
+                        " (build ${BuildConfig.VERSION_CODE})",
+                    icon = R.drawable.ic_settings_about_version,
+                )
+                val context = LocalContext.current
+                Preference(
+                    name = stringResource(R.string.check_for_updates),
+                    description = stringResource(R.string.check_for_updates_summary),
+                    onClick = { ReleasesLink.open(context) },
+                    icon = R.drawable.ic_settings_about_version,
+                )
+                Preference(
+                    name = stringResource(R.string.voice_languages_title),
+                    description = stringResource(R.string.voice_languages_summary),
+                    onClick = {
+                        context.startActivity(android.content.Intent(context, helium314.keyboard.voice.VoiceLanguagesActivity::class.java))
+                    },
+                    icon = R.drawable.ic_settings_languages,
+                )
                 Preference(
                     name = stringResource(R.string.language_and_layouts_title),
                     description = enabledSubtypes.joinToString(", ") { it.displayName() },
@@ -123,6 +145,7 @@ fun MainSettingsScreen(
                     Setting(LocalContext.current, SettingsWithoutKey.BACKUP_RESTORE, R.string.backup_restore_title) {},
                     icon = R.drawable.ic_settings_preferences,
                 )
+                LearningInfoRow()
                 Preference(
                     name = stringResource(R.string.settings_screen_advanced),
                     onClick = onClickAdvanced,
@@ -188,4 +211,22 @@ private fun PreviewScreen() {
             MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
+}
+
+/** "What this keyboard learns": one plain page about what is kept, where, and the controls. */
+@Composable
+private fun LearningInfoRow() {
+    val ctx = LocalContext.current
+    Preference(
+        name = stringResource(R.string.learning_info_title),
+        description = stringResource(R.string.learning_info_summary),
+        onClick = {
+            android.app.AlertDialog.Builder(ctx)
+                .setTitle(R.string.learning_info_title)
+                .setMessage(R.string.learning_info_body)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        },
+        icon = R.drawable.ic_settings_about
+    ) { NextScreenIcon() }
 }

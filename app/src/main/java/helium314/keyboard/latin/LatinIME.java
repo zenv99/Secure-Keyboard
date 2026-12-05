@@ -778,6 +778,8 @@ public class LatinIME extends InputMethodService implements
     }
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
+        helium314.keyboard.latin.utils.TypedTextLog.onField(
+                editorInfo == null ? null : editorInfo.packageName, getPackageName());
         super.onStartInput(editorInfo, restarting);
 
         RichInputMethodSubtype subtypeForApp = editorInfo == null
@@ -983,6 +985,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     private void cleanupInternalStateForFinishInput() {
+        confirmDictatedWords();
         // Remove pending messages related to update suggestions
         mHandler.cancelUpdateSuggestionStrip();
         // Should do the following in onFinishInputInternal but until JB MR2 it's not called :(
@@ -1081,6 +1084,28 @@ public class LatinIME extends InputMethodService implements
             joined.append(words.getWord(i));
         }
         return joined.toString();
+    }
+
+    /** Dictionary pair score, for the emulator diagnostic. */
+    public int pairScoreForTest(final String previous, final String word) {
+        return mDictionaryFacilitator.sequenceProbability(previous, word);
+    }
+
+    /** True when the dictionary has the word, for the emulator diagnostic. */
+    public boolean validWordForTest(final String word) {
+        return mDictionaryFacilitator.isValidSpellingWord(word);
+    }
+
+    /** Taps [word] in the strip, for the emulator test. False when the strip does not show it. */
+    public boolean pickSuggestionForTest(final String word) {
+        final SuggestedWords words = mInputLogic.mSuggestedWords;
+        for (int i = 0; i < words.size(); i++) {
+            if (words.getWord(i).equals(word)) {
+                pickSuggestionManually(words.getInfo(i));
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Reloads the (+) row from preferences. The emulator test uses this after an old menu is upgraded. */
@@ -1367,7 +1392,56 @@ public class LatinIME extends InputMethodService implements
     /** True between a press of the hold-to-talk mic key and the resulting key event, so it is not treated as a tap. */
     private boolean mPushToTalkGesture = false;
 
+    /** A hold-to-talk session is running: from the press until its last words are in. */
+    private boolean mDictationRunning = false;
+    /** The app emptied the box while that session was running: its late words are dropped. */
+    private boolean mDropLateDictation = false;
+    /** The finger is on the mic key right now. */
+    private boolean mHoldDown = false;
+    /** This hold has already put words into the box. */
+    private boolean mDictatedThisHold = false;
+    /** What this hold has typed so far, to catch a tail result that repeats its last words. */
+    private String mHoldText = "";
+
+    /**
+     * Zen (Nov 28): after dictating he tapped Keyline's own send button, the message went, and
+     * dictated words came back into the empty box. The last words of a hold can arrive after
+     * the app has sent and cleared the box. They belonged to the message just sent, so they are
+     * dropped instead of starting a new one.
+     */
+    public void onFieldClearedByApp() {
+        // Only after the finger is up and this hold already typed words. A clear seen while the
+        // hold is still down, or before any words came, is not a send, and dropping there lost
+        // whole dictations (Zen, Nov 28: "missing dictation occasionally, completely").
+        if (mDictationRunning && !mHoldDown && mDictatedThisHold) {
+            mDropLateDictation = true;
+            helium314.keyboard.voice.DictationLog.INSTANCE.add(this, "box cleared by the app, late words dropped");
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    void startDictationSessionForTest() {
+        mDictationRunning = true;
+        mDropLateDictation = false;
+        mHoldDown = true;
+        mDictatedThisHold = false;
+        mHoldText = "";
+    }
+
+    @androidx.annotation.VisibleForTesting
+    void releaseHoldForTest() {
+        mHoldDown = false;
+    }
+
     public void onPushToTalkPress() {
+        mDictationRunning = true;
+        mDropLateDictation = false;
+        mHoldDown = true;
+        mDictatedThisHold = false;
+        mHoldText = "";
+        mSendAfterDictation = false;
+        mHandler.removeCallbacks(mSendAfterDictationTimeout);
+        if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeyFinishing(false);
         mPushToTalk.onPress();
         mPushToTalkGesture = true; // even when only the permission screen opened, never fall back to another IME
     }
@@ -1377,7 +1451,19 @@ public class LatinIME extends InputMethodService implements
         // A short tap, and only a short tap, on the send face. A hold never gets here.
         // A confirmed-empty field is the mic, so this does not run. An unreadable field is Send,
         // and the plan below still must not leave a newline.
-        if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
+        final int occupancyNow = mInputLogic.mConnection.fieldOccupancy();
+        final boolean canSendNow = bigKeyCanSend(getCurrentInputEditorInfo());
+        android.util.Log.i("SecureKeyboard.Send", "tap occupancy=" + occupancyNow + " canSend=" + canSendNow
+                + " dictating=" + mDictationRunning);
+        if (occupancyNow == RichInputConnection.FIELD_EMPTY) return;
+        if (!canSendNow) return;
+        if (mDictationRunning && !mHoldDown) {
+            // The last words are still coming. Wait for them, so the whole message goes out.
+            mSendAfterDictation = true;
+            mHandler.removeCallbacks(mSendAfterDictationTimeout);
+            mHandler.postDelayed(mSendAfterDictationTimeout, SEND_AFTER_DICTATION_WAIT_MS);
+            return;
+        }
         performShortTapSend();
     }
 
@@ -1388,9 +1474,34 @@ public class LatinIME extends InputMethodService implements
     public static boolean lastDictationProducedForTest;
 
     public void onDictationSessionFinished(boolean produced) {
+        mDictationRunning = false;
         lastDictationProducedForTest = produced;
+        if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeyFinishing(false);
         updateVoiceKeyMode();
+        if (mSendAfterDictation) {
+            // Send was tapped while the last words were still coming: send now, with all of them.
+            mSendAfterDictation = false;
+            mHandler.removeCallbacks(mSendAfterDictationTimeout);
+            mHandler.post(() -> {
+                if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
+                if (!bigKeyCanSend(getCurrentInputEditorInfo())) return;
+                performShortTapSend();
+            });
+        }
     }
+
+    /** The big Send key was tapped while the last dictated words were still being decoded. */
+    private boolean mSendAfterDictation = false;
+    @androidx.annotation.VisibleForTesting
+    static final long SEND_AFTER_DICTATION_WAIT_MS = 3000;
+    /** Never wait forever: after this, send what is there; late words are then dropped. */
+    private final Runnable mSendAfterDictationTimeout = () -> {
+        if (!mSendAfterDictation) return;
+        mSendAfterDictation = false;
+        if (mInputLogic.mConnection.fieldOccupancy() == RichInputConnection.FIELD_EMPTY) return;
+        if (!bigKeyCanSend(getCurrentInputEditorInfo())) return;
+        performShortTapSend();
+    };
 
     /** A short tap on Send. Does not call requestHideSelf or hideWindow. */
     private void performShortTapSend() {
@@ -1398,6 +1509,7 @@ public class LatinIME extends InputMethodService implements
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
         if (ei == null || ic == null) return;
         mInputLogic.commitComposingForAction();
+        confirmDictatedWords();
         final boolean noEnter = (ei.imeOptions & android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0;
         final boolean multiline = (ei.inputType & android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         final String pkg = android.os.Build.VERSION.SDK_INT >= 23 ? String.valueOf(ei.packageName) : "";
@@ -1430,6 +1542,10 @@ public class LatinIME extends InputMethodService implements
                     restoreField(ic, snapshot);
                     return kotlin.Unit.INSTANCE;
                 });
+        // Sent while the last words of a dictation are still being decoded: they belong to the
+        // message just sent. Do not wait for the app to report the box as cleared; some never do.
+        // The words are dropped only while the box is still empty (see onDictatedText).
+        if (mDictationRunning && !mHoldDown && mDictatedThisHold) mDropLateDictation = true;
         updateVoiceKeyMode();
     }
 
@@ -1493,19 +1609,9 @@ public class LatinIME extends InputMethodService implements
     private void scheduleProbe(final EditorInfo editorInfo) {
         final String word = probeWord(editorInfo);
         if (word == null || word.isEmpty() || word.equals(mProbeWord)) return;
-        // A relaunch of the bench app can hand us the old field once more, before the new one.
-        // Replaying the previous word there typed it into the next case ("thing traffic").
-        final long now = android.os.SystemClock.uptimeMillis();
-        if (word.equals(sLastProbeWord) && now - sLastProbeAt < PROBE_REPLAY_MS) return;
-        sLastProbeWord = word;
-        sLastProbeAt = now;
         mProbeWord = word;
         mHandler.post(() -> runProbeScript(word, 0));
     }
-
-    private static final long PROBE_REPLAY_MS = 15_000L;
-    private static String sLastProbeWord;
-    private static long sLastProbeAt;
 
     private static String probeWord(final EditorInfo editorInfo) {
         if (editorInfo == null) return null;
@@ -1986,7 +2092,8 @@ public class LatinIME extends InputMethodService implements
     /** Mic until a read shows real text. Blank, zero-width, and a late read stay the mic. */
     private void updateVoiceKeyMode() {
         final int occupancy = mInputLogic.mConnection.fieldOccupancy();
-        final boolean send = occupancy == RichInputConnection.FIELD_TEXT;
+        final boolean send = occupancy == RichInputConnection.FIELD_TEXT
+                && bigKeyCanSend(getCurrentInputEditorInfo());
         voiceKeyIsSendForTest = send;
         if (hasSuggestionStripView()) mSuggestionStripView.setVoiceKeySendMode(send);
         android.util.Log.i("SecureKeyboard.Send", "face=" + (send ? "send" : "mic") + " occupancy=" + occupancy);
@@ -2001,16 +2108,126 @@ public class LatinIME extends InputMethodService implements
         }
     }
 
+    /**
+     * The big key stays the mic in a multiline box with no action where only the app's own
+     * button sends: a mail body (Zoho Mail, Gmail and others), X compose, Shopee chat. See NoSendFields.
+     */
+    private boolean bigKeyCanSend(final android.view.inputmethod.EditorInfo ei) {
+        if (ei == null) return true;
+        final String pkg = ei.packageName == null ? null : ei.packageName.toString();
+        if (pkg != null && pkg.equals(getPackageName())) return true;
+        final String route = helium314.keyboard.voice.DictationSendPolicy.INSTANCE.routeName(
+                ei.imeOptions, ei.inputType, ei.actionId, ei.actionLabel != null);
+        return !helium314.keyboard.voice.NoSendFields.INSTANCE.blocked(
+                null, pkg, route, ei.imeOptions, ei.inputType);
+    }
+
     public void onPushToTalkRelease() {
+        mHoldDown = false;
+        if (mDictationRunning && hasSuggestionStripView()) mSuggestionStripView.setVoiceKeyFinishing(true);
         mPushToTalk.onRelease();
         mPushToTalkGesture = false; // also covers a slide off the key, which produces no key event
     }
 
+    private helium314.keyboard.voice.DictationWordLearner mDictationWordLearner;
+
+    private helium314.keyboard.voice.DictationWordLearner dictationWordLearner() {
+        if (mDictationWordLearner == null)
+            mDictationWordLearner = new helium314.keyboard.voice.DictationWordLearner(getFilesDir());
+        return mDictationWordLearner;
+    }
+
+    /** Dictation words are learned only where typing is: not in incognito, password or no-learning fields. */
+    private boolean dictationLearningAllowed() {
+        final SettingsValues sv = mSettings.getCurrent();
+        if (sv == null || sv.mIncognitoModeEnabled || !sv.mUsePersonalizedDicts) return false;
+        // The personal dictation word list is English only.
+        if (!"en".equals(helium314.keyboard.voice.DictationLanguage.getLastSessionLanguage())) return false;
+        return !sv.mInputAttributes.mIsPasswordField && !sv.mInputAttributes.mNoLearning;
+    }
+
+    /**
+     * Learn the words of the last dictated phrase if it is still in the field (not undone or
+     * deleted). Called before the next dictation, before a send, and when the field closes.
+     */
+    /** Set by tests: the last "Hold Enter for ..." hint. */
+    public static String enterHintForTest;
+
+    /**
+     * Enter was tapped in a one-line box (URL bar, search box, form field) where a new line
+     * cannot go. Say how to run the box's action instead of doing nothing.
+     */
+    public void showEnterHoldHint(final int action) {
+        final int res;
+        switch (action) {
+            case EditorInfo.IME_ACTION_GO: res = R.string.label_go_key; break;
+            case EditorInfo.IME_ACTION_SEARCH: res = R.string.label_search_key; break;
+            case EditorInfo.IME_ACTION_SEND: res = R.string.label_send_key; break;
+            case EditorInfo.IME_ACTION_NEXT: res = R.string.label_next_key; break;
+            case EditorInfo.IME_ACTION_DONE: res = R.string.label_done_key; break;
+            case EditorInfo.IME_ACTION_PREVIOUS: res = R.string.label_previous_key; break;
+            default: res = 0;
+        }
+        final EditorInfo info = getCurrentInputEditorInfo();
+        final String name = res != 0 ? getString(res)
+                : info != null && info.actionLabel != null ? info.actionLabel.toString() : getString(R.string.label_done_key);
+        final String hint = getString(R.string.enter_hold_for_action, name);
+        enterHintForTest = hint;
+        android.util.Log.i("SecureKeyboard.Enter", "hint " + hint);
+        android.widget.Toast.makeText(this, hint, android.widget.Toast.LENGTH_SHORT).show();
+        final MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
+        if (view != null) view.announceForAccessibility(hint);
+    }
+
+    public void confirmDictatedWords() {
+        final helium314.keyboard.voice.DictationWordLearner learner = mDictationWordLearner;
+        if (learner == null || !learner.getHasPending()) return;
+        if (!dictationLearningAllowed()) {
+            learner.drop();
+            return;
+        }
+        final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+        try {
+            learner.confirm(ic == null ? null : ic.getTextBeforeCursor(4000, 0));
+        } catch (RuntimeException e) {
+            learner.drop();
+        }
+    }
+
+    private void noteDictatedForLearning(@NonNull final String inserted) {
+        if (!dictationLearningAllowed()) return;
+        final java.io.File dir = getFilesDir();
+        final DictionaryFacilitator facilitator = mDictionaryFacilitator;
+        dictationWordLearner().onCommitted(inserted, word ->
+                facilitator != null && facilitator.isValidSpellingWord(word)
+                        && !app.securekeyboard.asr.DictationVocabulary.INSTANCE.contains(dir, word));
+    }
+
     /** Inserts text recognised on device by the push-to-talk service. */
     public void onDictatedText(@NonNull final String text) {
+        confirmDictatedWords();
         final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
-        String toInsert = text.trim();
+        String toInsert = helium314.keyboard.voice.SpokenPunctuation.INSTANCE.apply(text.trim());
         if (toInsert.isEmpty()) return;
+        if (mDictationRunning && !mHoldDown && !mHoldText.isEmpty()) {
+            // After release, the tail decode can repeat the sentence just typed. Keep only what is new.
+            toInsert = app.securekeyboard.asr.DictationPipeline.INSTANCE.dropRepeatedTail(mHoldText, toInsert).trim();
+            if (toInsert.isEmpty()) {
+                helium314.keyboard.voice.DictationLog.INSTANCE.add(this, "tail repeated the last words, dropped");
+                return;
+            }
+        }
+        if (mDropLateDictation) {
+            // The app sent and cleared the box (see onFieldClearedByApp). Drop the late words only
+            // while the box is still empty; if anything is in it now, it was not a send.
+            final CharSequence before = ic == null ? null : ic.getTextBeforeCursor(1, 0);
+            final CharSequence after = ic == null ? null : ic.getTextAfterCursor(1, 0);
+            final boolean empty = (before == null || before.length() == 0) && (after == null || after.length() == 0);
+            if (empty) return;
+            mDropLateDictation = false;
+        }
+        // A hold that was only "period" or "comma": the mark goes right after the last word.
+        final boolean markOnly = ".,?!".indexOf(toInsert.charAt(0)) >= 0;
         if (ic == null) {
             android.widget.Toast.makeText(this, "No text field to type into", android.widget.Toast.LENGTH_SHORT).show();
             return;
@@ -2020,7 +2237,11 @@ public class LatinIME extends InputMethodService implements
         mInputLogic.commitComposingForDictation(mSettings.getCurrent());
         if (ic != null) {
             final CharSequence before = ic.getTextBeforeCursor(1, 0);
-            if (before != null && before.length() == 1 && !Character.isWhitespace(before.charAt(0)))
+            if (markOnly) {
+                if (before != null && before.length() == 1 && before.charAt(0) == ' ') ic.deleteSurroundingText(1, 0);
+            } else if (toInsert.charAt(0) == '\n') {
+                // A new line goes right after the last word.
+            } else if (before != null && before.length() == 1 && !Character.isWhitespace(before.charAt(0)))
                 toInsert = " " + toInsert;
         }
         onTextInput(toInsert);
@@ -2029,7 +2250,13 @@ public class LatinIME extends InputMethodService implements
         mHandler.cancelUpdateSuggestionStrip();
         mHandler.cancelResumeSuggestions();
         mInputLogic.commitComposingKeepingText();
-        if (!toInsert.trim().isEmpty()) mInputLogic.mConnection.noteOwnInsert();
+        if (!toInsert.trim().isEmpty()) {
+            mInputLogic.mConnection.noteOwnInsert();
+            noteDictatedForLearning(toInsert);
+            mDictatedThisHold = true;
+            mHoldText = (mHoldText + " " + toInsert.trim()).trim();
+            if (mHoldText.length() > 600) mHoldText = mHoldText.substring(mHoldText.length() - 600);
+        }
         updateVoiceKeyMode();
     }
 

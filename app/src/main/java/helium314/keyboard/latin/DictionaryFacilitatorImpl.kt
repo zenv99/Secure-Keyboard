@@ -442,6 +442,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
         val previous = if (ngramContext.prevWordCount > 0) ngramContext.getNthPrevWord(1)?.toString() else null
         helium314.keyboard.latin.autocorrect.LearnedWords.note(dir, word, previous)
+        if (TypingAddons.on(TypingAddons.personalModel)) {
+            helium314.keyboard.latin.autocorrect.PersonalNgrams.noteWord(dir, previous, word)
+        }
     }
 
     private fun addToPersonalDictionaryIfInvalidButInHistory(word: String) {
@@ -597,6 +600,39 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                     }
                 }
             }
+        } else if (TypingAddons.on(TypingAddons.slipRules)
+            && nativeSuggestionCount > 0 && !composedData.mIsBatchMode && typedForFuzzy.length >= 4
+            && (TypingAddons.on(TypingAddons.proximityFallback) || TypingAddons.proximityFallbackUnchanged)
+            && !isValidSpellingWord(typedForFuzzy) && !isValidSpellingWord(typedForFuzzy.lowercase())
+            && !mustKeepTypedWord(typedForFuzzy)
+            && !AutocorrectPolicy.isLiteralToken(typedForFuzzy)) {
+            // Native found something, but several neighbouring-key slips ("kormkf", "afyedbikn")
+            // are out of its reach. The on-device guess is offered in the strip, below the
+            // native top word, and does not change what space commits here.
+            val main = dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN)
+            if (main != null) {
+                val corrected = helium314.keyboard.latin.glide.GlideTyping.proximityCorrection(
+                    main, typedForFuzzy, keyboard, isSentenceBoundary(previousWord), composedData.mInputPointers, previousWord
+                )
+                if (corrected != null && !corrected.contains(' ')
+                    && suggestionResults.none { it.word.equals(corrected, ignoreCase = true) }) {
+                    val top = suggestionResults.maxOfOrNull { it.score } ?: 0
+                    suggestionResults.add(SuggestedWordInfo(corrected, "", (top - 1).coerceAtLeast(1),
+                        SuggestedWordInfo.KIND_CORRECTION, main, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE))
+                }
+            }
+        }
+
+        // Which letters can still continue the typed word, for the space bar's moving edge.
+        if (TypingAddons.on(TypingAddons.spaceEdge) && !composedData.mIsBatchMode && typedForFuzzy.length in 1..16) {
+            val main = dictionaryGroups[0].getDict(Dictionary.TYPE_MAIN)
+            val next = if (main == null) null else try {
+                helium314.keyboard.latin.glide.GlideTyping.nextLetters(
+                    main, typedForFuzzy, helium314.keyboard.keyboard.SpaceBoundary.CONTINUATION_MIN_PROBABILITY)
+            } catch (_: Throwable) {
+                null
+            }
+            helium314.keyboard.keyboard.SpaceBoundary.dictionaryContinuations(typedForFuzzy, next)
         }
 
         // Emoji for the word just typed ("sun" -> sun emoji); the strip keeps them after the first two real words.
@@ -734,7 +770,24 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         "fycjed", "om", "uo", "oiix", "iamgoing", "idnyi", "frociers",
     )
 
+    override fun splitRescue(typed: String, sentenceStart: Boolean, competitor: String?): String? {
+        if (!TypingAddons.on(TypingAddons.splitRescue)) return null
+        if (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase()) || mustKeepTypedWord(typed)
+            || AutocorrectPolicy.isLiteralToken(typed)) return null
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
+        // The single word to beat: what native chose, else the one-edit repair.
+        val single = competitor ?: helium314.keyboard.latin.autocorrect.ProximityAutocorrect.commonOneEdit(
+            helium314.keyboard.latin.autocorrect.AutocorrectPolicy.lettersOf(typed),
+            helium314.keyboard.latin.autocorrect.ProximityAutocorrect.ExactWords { probe ->
+                if (!main.isValidWord(probe)) null
+                else main.getFrequency(probe).let { freq -> if (freq < 0) null else probe to freq }
+            },
+        )
+        return helium314.keyboard.latin.glide.GlideTyping.splitRescue(main, typed, sentenceStart, single)
+    }
+
     override fun autocorrectTypedWord(typed: String): String? {
+        if (!TypingAddons.on(TypingAddons.proximityFallback) && !TypingAddons.proximityFallbackUnchanged) return null
         if (typed == "i") return "I"
         val illContraction = typed.equals("ill", ignoreCase = true)
         if (typed.length < 2 || (!illContraction && (isValidSpellingWord(typed) || isValidSpellingWord(typed.lowercase())))
@@ -767,10 +820,14 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         } ?: return null
         // No previous word here. A capital is scored as a name unless the edit is strong.
         val sentenceStart = false
+        // A guess that needs a letter from nowhere is how a name becomes a word ("ketut" → "jett").
         val fixed = helium314.keyboard.latin.glide.GlideTyping.missingSpace(main, typed, keyboard)
             ?: helium314.keyboard.latin.glide.GlideTyping.proximityCorrection(
                 main, typed, keyboard, sentenceStart, null
-            )
+            )?.takeIf {
+                !TypingAddons.on(TypingAddons.nameKeep)
+                    || helium314.keyboard.latin.autocorrect.ProximityAutocorrect.isFatFingerFix(typed, it)
+            }
         if (fallbackLog.contains(typed.lowercase())) {
             android.util.Log.i(
                 TAG,
@@ -782,6 +839,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     override fun spaceSlipCorrection(previous: String, fragment: String): String? {
+        if (!TypingAddons.on(TypingAddons.spaceSlip)) return null
         val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
         val keyboard = try {
             helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
@@ -789,6 +847,17 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             null
         } ?: return helium314.keyboard.latin.glide.GlideTyping.spaceSlip(main, previous, fragment, null)
         return helium314.keyboard.latin.glide.GlideTyping.spaceSlip(main, previous, fragment, keyboard)
+    }
+
+    override fun spaceForLetterCorrection(previous: String, fragment: String): String? {
+        if (!TypingAddons.on(TypingAddons.spaceSlip) || !TypingAddons.on(TypingAddons.spaceForLetter)) return null
+        val main = dictionaryGroups.getOrNull(0)?.getDict(Dictionary.TYPE_MAIN) ?: return null
+        val keyboard = try {
+            helium314.keyboard.keyboard.KeyboardSwitcher.getInstance().keyboard
+        } catch (_: Exception) {
+            null
+        }
+        return helium314.keyboard.latin.glide.GlideTyping.spaceForLetter(main, previous, fragment, keyboard)
     }
 
     private fun isSentenceBoundary(previousWord: String?): Boolean {
@@ -799,11 +868,13 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
     override fun isValidSpellingWord(word: String): Boolean {
         if (word.isEmpty()) return false
-        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
-        if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
+        if (TypingAddons.on(TypingAddons.slangKeep)
+            && helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+        if (TypingAddons.on(TypingAddons.variantKeep)
+            && helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
         // A word the user taught the keyboard is not a dictionary word in incognito,
         // a password field, or a no-learning field.
-        if (!personalizationBlocked()
+        if (TypingAddons.on(TypingAddons.learnedWords) && !personalizationBlocked()
             && helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)) return true
         if (dictionaryHas(word)) return true
         // The binary dictionary stores "thinking", not "Thinking". A sentence capital
@@ -844,7 +915,28 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         } catch (_: Throwable) {
             Dictionary.NOT_A_PROBABILITY
         }
-        return if (value < 0) 0 else value
+        var base = if (value < 0) 0 else value
+        // The bundled dictionary has very few pairs; the common-pairs list fills the gap for English.
+        val group = dictionaryGroups.getOrNull(0)
+        val appContext = group?.context
+        if (group != null && appContext != null && group.locale.language == "en") {
+            helium314.keyboard.latin.autocorrect.CommonPairs.ensureLoaded(appContext)
+            if (value < 0) base = helium314.keyboard.latin.autocorrect.CommonPairs.score(previous, word)
+        }
+        return base + personalBonus(previous, word)
+    }
+
+    /** The user's own typing: a pair they use a lot, or a word they use a lot. */
+    private fun personalBonus(previous: String, word: String): Int {
+        if (!TypingAddons.on(TypingAddons.personalModel) || helium314.keyboard.latin.LatinIME.sGate2
+            || personalizationBlocked()) return 0
+        val dir = dictionaryGroups.getOrNull(0)?.context?.filesDir ?: return 0
+        helium314.keyboard.latin.autocorrect.PersonalNgrams.ensureLoaded(dir)
+        helium314.keyboard.latin.autocorrect.LearnedWords.ensureLoaded(dir)
+        val pair = helium314.keyboard.latin.autocorrect.PersonalNgrams.bonus(previous, word)
+        if (pair > 0) return pair
+        val used = helium314.keyboard.latin.autocorrect.LearnedWords.count(word)
+        return if (used >= 3) minOf(40, 8 * used) else 0
     }
 
     override fun mainVocabState(): String {
@@ -854,8 +946,17 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
     override fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false
-        if (helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
-        if (helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
+        if (TypingAddons.on(TypingAddons.slangKeep)
+            && helium314.keyboard.latin.autocorrect.SlangWords.isSlang(word)) return true
+        if (TypingAddons.on(TypingAddons.variantKeep)
+            && helium314.keyboard.latin.autocorrect.EnglishVariants.isVariant(word)) return true
+        if (!TypingAddons.on(TypingAddons.mustKeep)) {
+            if (personalizationBlocked()) return false
+            // A correction the user took back with backspace is not made again.
+            if (TypingAddons.on(TypingAddons.undoKeep) && AcceptedTypedWords.remembers(word)) return true
+            return TypingAddons.on(TypingAddons.learnedWords)
+                && helium314.keyboard.latin.autocorrect.LearnedWords.remembers(word)
+        }
         if (word.lowercase() in BRANDS_KEPT_AS_TYPED) return true
         if (TextReplacements.expand(word) != null) return true
         if (dictionaryContains(Dictionary.TYPE_USER, word)) return true
@@ -868,7 +969,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     private fun personalizationBlocked(): Boolean = try {
-        Settings.getValues().mIncognitoModeEnabled
+        Settings.getValues().let { it.mIncognitoModeEnabled || !it.mUsePersonalizedDicts }
     } catch (_: Throwable) {
         true
     }

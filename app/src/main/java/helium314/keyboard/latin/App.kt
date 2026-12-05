@@ -28,14 +28,10 @@ class App : Application() {
         super.onCreate()
         app = this
         val ctx: Context = this
-        // Only once the phone is unlocked: before that, app storage is encrypted and every list
-        // would load empty. StuffReceiver restarts the keyboard on ACTION_USER_UNLOCKED.
-        if (!helium314.keyboard.compat.isUserLocked(ctx)) {
-            TextReplacements.ensureLoaded(ctx)
-            AcceptedTypedWords.ensureLoaded(ctx.filesDir)
-            helium314.keyboard.latin.autocorrect.LearnedWords.ensureLoaded(ctx.filesDir)
-            helium314.keyboard.latin.autocorrect.CorrectionChoices.ensureLoaded(ctx.filesDir)
-        }
+        TextReplacements.ensureLoaded(ctx)
+        AcceptedTypedWords.ensureLoaded(ctx.filesDir)
+        helium314.keyboard.latin.autocorrect.LearnedWords.ensureLoaded(ctx.filesDir)
+        helium314.keyboard.latin.autocorrect.CorrectionChoices.ensureLoaded(ctx.filesDir)
         DebugFlags.init(this) // needed by several other inits, so do it first
 
         val scope = CoroutineScope(Dispatchers.Default)

@@ -366,9 +366,8 @@ public class KeyboardView extends View {
             }
         }
 
-        // Trackpad look, iOS style: the keys keep their own colors and only the labels go
-        // (onDrawKey skips the key tops). The old near-white sheet over the whole keyboard
-        // read as "the keypad turns all white" (Zen, Nov 27).
+        // Trackpad look: keys keep their own faces and the theme background, only the labels go
+        // (onDrawKey skips the key tops). No sheet is painted over the keyboard.
 
         mInvalidatedKeys.clear();
         mInvalidateAllKeys = false;

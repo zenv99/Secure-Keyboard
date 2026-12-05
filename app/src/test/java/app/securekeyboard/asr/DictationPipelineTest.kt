@@ -18,6 +18,34 @@ class DictationPipelineTest {
             "about the garden gate"
         ).split(" ")
 
+    private val typed = "Can you use the same process as Claude because his process was better than yours? It was better than yours"
+
+    @Test fun aTailThatRepeatsTheLastSentenceIsDropped() {
+        assertEquals("", DictationPipeline.dropRepeatedTail(typed, "It was better than yours."))
+    }
+
+    @Test fun aTailThatRepeatsTheLastSentenceWithOneWordOffIsDropped() {
+        assertEquals("", DictationPipeline.dropRepeatedTail(typed, "it was better then your"))
+    }
+
+    @Test fun onlyTheNewWordsAfterARepeatedRunAreKept() {
+        assertEquals(
+            "Thanks a lot",
+            DictationPipeline.dropRepeatedTail(typed, "was better than yours. Thanks a lot"),
+        )
+    }
+
+    @Test fun shortRepeatsAndDifferentTextAreKept() {
+        assertEquals("yes", DictationPipeline.dropRepeatedTail("yes", "yes"))
+        assertEquals("no no", DictationPipeline.dropRepeatedTail("no no", "no no"))
+        assertEquals("see you soon", DictationPipeline.dropRepeatedTail(typed, "see you soon"))
+        // a run that is not the end of what was typed is new speech
+        assertEquals(
+            "it was better",
+            DictationPipeline.dropRepeatedTail("it was better than yours but ok", "it was better"),
+        )
+    }
+
     @Test fun wavFixtureKeepsTheFinalClauseThatAReleaseUsedToDrop() {
         val pcm = loadFixture()
         assertEquals(words.size, bursts(pcm))
@@ -131,6 +159,25 @@ class DictationPipelineTest {
         val cut = DictationPipeline.streamCut(pcm.copyOf(burst + pause))
         assertTrue(cut > burst / 2, "finished phrase was not ready, cut=$cut")
         assertEquals(0, DictationPipeline.streamCut(pcm.copyOf(burst)))
+    }
+
+    @Test fun aCutInAPauseKeepsNoOverlapButACutInSpeechDoes() {
+        val rate = DictationPipeline.SAMPLE_RATE
+        val burst = rate * 2
+        val pause = DictationPipeline.PAUSE_SPLIT_SAMPLES + rate / 5
+        val pcm = ShortArray(burst + pause)
+        for (i in 0 until burst) pcm[i] = if (i % 2 == 0) 8000 else -8000
+        for (i in burst until pcm.size) pcm[i] = ((i % 5) - 2).toShort()
+        val cut = DictationPipeline.streamCut(pcm)
+        assertTrue(cut > 0)
+        assertEquals(cut, DictationPipeline.streamKeepFrom(pcm, cut), "a finished phrase must not be decoded twice")
+        val running = ShortArray(DictationPipeline.STREAM_WINDOW_SAMPLES + rate) { if (it % 2 == 0) 8000 else -8000 }
+        for (w in 0 until running.size / (rate / 2)) if (w % 2 == 1) {
+            for (i in w * rate / 2 until min(running.size, w * rate / 2 + rate / 10)) running[i] = 2000
+        }
+        val forced = DictationPipeline.streamCut(running)
+        assertTrue(forced > 0)
+        assertEquals(forced - DictationPipeline.OVERLAP_SAMPLES, DictationPipeline.streamKeepFrom(running, forced))
     }
 
     @Test fun longClipIsOverlappingWindowsAndNothingIsLeftOut() {

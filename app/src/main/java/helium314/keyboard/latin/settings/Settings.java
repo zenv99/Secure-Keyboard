@@ -55,6 +55,8 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
 
     // theme-related stuff
     public static final String PREF_THEME_STYLE = "theme_style";
+    public static final String PREF_KEYBOARD_LOOK = "keyboard_look";
+    public static final String PREF_SHOW_PLUS_BUTTON = "show_plus_button";
     public static final String PREF_ICON_STYLE = "icon_style";
     public static final String PREF_ACCENT_SHIFTED_ICON = "accent_shifted_icon";
     public static final String PREF_THEME_COLORS = "theme_colors";
@@ -92,6 +94,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_KEY_USE_DOUBLE_SPACE_PERIOD = "use_double_space_period";
     public static final String PREF_BLOCK_POTENTIALLY_OFFENSIVE = "block_potentially_offensive";
     public static final String PREF_SHOW_LANGUAGE_SWITCH_KEY = "show_language_switch_key";
+    public static final String PREF_ENTER_INSERTS_NEWLINE = "enter_inserts_newline";
     public static final String PREF_LANGUAGE_SWITCH_KEY = "language_switch_key";
     public static final String PREF_SHOW_EMOJI_KEY = "show_emoji_key";
     public static final String PREF_SHOW_DPAD_KEY = "show_dpad_key";

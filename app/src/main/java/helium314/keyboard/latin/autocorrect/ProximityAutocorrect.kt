@@ -25,6 +25,20 @@ object ProximityAutocorrect {
     private const val INF = 1e6f
     /** Same edit count needs this much dictionary probability to be a clear win. */
     private const val PROB_MARGIN = 15
+    /** A slip-only word must be this much more common than a one-edit-closer word to replace it. */
+    private const val SLIP_PROB_MARGIN = 30
+    /** A joined word across a space must be at least this common ("over", "know"). */
+    private const val SPACE_FOR_LETTER_MIN_PROBABILITY = 120
+
+    /** For each letter, the keys right next to it. A slip onto one of these is a thumb miss, not a different word. */
+    private val neighbours: Map<Char, String> by lazy {
+        ('a'..'z').associateWith { a ->
+            ('a'..'z').filter { it != a && KeyGeometry.qwertyDistance(a, it) <= KeyGeometry.ADJACENT }.joinToString("")
+        }
+    }
+
+    /** Two neighbouring slips need a common word; each further slip needs a commoner one. */
+    private fun slipMinProb(edits: Int): Int = 120 + 10 * (edits - 2)
 
     /** Top candidates from the last [correct] call, for the signed-APK log. */
     @JvmStatic var lastDebug: String = ""
@@ -207,7 +221,11 @@ object ProximityAutocorrect {
         /** One touch point per typed letter, in the same units as [centreOf]. Null when the press position is unknown. */
         touches: Array<FloatArray?>? = null,
         centreOf: ((Char) -> FloatArray?)? = null,
+        /** False for the halves of a split and other partial pieces: the slip rules are for whole words only. */
+        slips: Boolean = true,
     ): String? {
+        // C3 is off by default since 1.0.19 (Zen: 1.0.17 typed worse than 1.0.16).
+        val slipsOn = slips && helium314.keyboard.latin.TypingAddons.on(helium314.keyboard.latin.TypingAddons.slipRules)
         if (kept || SlangWords.isSlang(typed) || AutocorrectPolicy.isLiteralToken(typed) || isMixedCase(typed)) return null
         if (EnglishVariants.isVariant(typed)) return null
         if (AutocorrectPolicy.lettersOf(typed) in DO_NOT_SPLIT) return null
@@ -262,6 +280,10 @@ object ProximityAutocorrect {
         var commonWord: String? = null
         var commonRaw = INF
         val traced = ArrayList<String>(6)
+        var slipWord: String? = null
+        var slipEdits = 99
+        var slipProb = 0
+        var slipRaw = INF
         for (index in indexes) {
             val probability = words.probability(index)
             if (probability < MIN_PROBABILITY) continue
@@ -284,10 +306,24 @@ object ProximityAutocorrect {
             ) continue
             val raw = alignmentCost(typedLetters, candidateLetters, distance, 8f, touches, centreOf)
             val edits = editCount(typedLetters, candidateLetters, distance)
-            if (edits > budget) continue
+            val halves = if (edits >= 2) editHalves(typedLetters, candidateLetters, distance) else 2 * edits
+            // One edit past the budget is allowed for a same-length word reached only through
+            // neighbouring keys ("afyedbikn" is five neighbour slips from "afternoon").
+            // It still ranks after every word inside the budget.
+            if (edits > budget && !(slipsOn && edits == budget + 1 && halves == edits && typedLetters.length >= 7
+                    && candidateLetters.length == typedLetters.length)) continue
             if (raw > HEAVY_RAW && probability < HEAVY_MIN_PROBABILITY && edits > 1) continue
             val rankEdits = edits.coerceAtMost(30)
-            if (traced.size < 5) traced.add("$candidateLetters:e$edits:p$probability:r${"%.2f".format(raw)}")
+            if (traced.size < 5) traced.add("$candidateLetters:e$edits:h$halves:p$probability:r${"%.2f".format(raw)}")
+            // Two neighbouring slips are as likely as one dropped or added letter.
+            // "ocet": "over" (two slips, common) beats "oct" (one dropped letter, rarer).
+            if (slipsOn && edits >= 2 && halves == edits && edits - 1 <= budget && probability >= slipMinProb(edits)
+                && (slipWord == null || edits < slipEdits || (edits == slipEdits && probability > slipProb))) {
+                slipWord = candidate
+                slipEdits = edits
+                slipProb = probability
+                slipRaw = raw
+            }
             var score = rankEdits * 1000f - probability + raw * 40f
             // Keeping the typed first letter beats a neighbour-key change of that letter ("on" over "I'm").
             val transposed = isTransposition(typedLetters, candidateLetters)
@@ -336,6 +372,24 @@ object ProximityAutocorrect {
             && commonWord != bestWord && commonRaw - bestRaw <= 1.0f) {
             bestWord = commonWord
             bestRaw = commonRaw
+        }
+        // A same-length word reached only by neighbouring slips replaces a best guess that is one
+        // edit closer only by throwing away typed letters, when the slip word is clearly more common.
+        // A guess that adds a missed letter ("wrd" → "word") is left alone.
+        if (slipWord != null && bestWord != null && slipWord != bestWord && slipEdits == bestEdits + 1
+            && slipProb >= bestProb + SLIP_PROB_MARGIN
+            && AutocorrectPolicy.lettersOf(slipWord!!).length == typedLetters.length
+            && AutocorrectPolicy.lettersOf(bestWord!!).length < typedLetters.length
+            && editHalves(typedLetters, AutocorrectPolicy.lettersOf(bestWord!!), distance) == 2 * bestEdits
+        ) {
+            secondWord = bestWord
+            secondEdits = slipEdits
+            secondProb = bestProb
+            secondRaw = bestRaw
+            bestWord = slipWord
+            bestEdits = slipEdits
+            bestProb = slipProb
+            bestRaw = slipRaw
         }
         val chosen = bestWord
         val bestFirst = chosen?.let { AutocorrectPolicy.lettersOf(it).firstOrNull() }
@@ -396,6 +450,49 @@ object ProximityAutocorrect {
                 }
                 var best = min(prev[j - 1] + sub, min(prev[j] + 1, curr[j - 1] + 1))
                 if (i > 1 && j > 1 && typed[i - 1] == candidate[j - 2] && typed[i - 2] == candidate[j - 1]) {
+                    best = min(best, prev2[j - 2] + 1)
+                }
+                curr[j] = best.coerceAtMost(inf)
+            }
+            val oldest = prev2
+            prev2 = prev
+            prev = curr
+            curr = oldest
+        }
+        return prev[m]
+    }
+
+    /**
+     * [editCount] in half edits: a neighbouring-key substitution or a swap of two letters is 1,
+     * a one-key same-row skip or a doubled or dropped letter is 2. A far substitution does not count.
+     */
+    fun editHalves(
+        typed: String,
+        candidate: String,
+        distance: (Char, Char) -> Float = KeyGeometry::qwertyDistance,
+    ): Int {
+        val n = typed.length
+        val m = candidate.length
+        if (n == 0 || m == 0 || abs(n - m) > 3) return 99
+        val inf = 99
+        var prev2 = IntArray(m + 1) { inf }
+        var prev = IntArray(m + 1) { inf }
+        var curr = IntArray(m + 1) { inf }
+        prev[0] = 0
+        for (j in 1..m) prev[j] = (2 * j).coerceAtMost(inf)
+        for (i in 1..n) {
+            curr[0] = (2 * i).coerceAtMost(inf)
+            for (j in 1..m) {
+                val a = typed[i - 1]
+                val b = candidate[j - 1]
+                val sub = when {
+                    a == b -> 0
+                    distance(a, b) <= KeyGeometry.ADJACENT -> 1
+                    oneKey(a, b, distance) -> 2
+                    else -> inf
+                }
+                var best = min(prev[j - 1] + sub, min(prev[j] + 2, curr[j - 1] + 2))
+                if (i > 1 && j > 1 && a == candidate[j - 2] && typed[i - 2] == b) {
                     best = min(best, prev2[j - 2] + 1)
                 }
                 curr[j] = best.coerceAtMost(inf)
@@ -475,10 +572,14 @@ object ProximityAutocorrect {
         val skipTranspose = FrequentWords.contains(letters)
         var bestWord: String? = null
         var bestProb = 0
+        // Every word the edits below reach, with how common it is. The slip itself is priced below.
+        val pool = LinkedHashMap<String, Int>()
         fun consider(candidate: String, minimum: Int) {
             if (candidate == letters || candidate.length !in 2..18) return
             val hit = words.exact(candidate) ?: return
-            if (hit.second < minimum || hit.second <= bestProb) return
+            if (hit.second < minimum) return
+            if (candidate.length >= 3) pool[hit.first] = hit.second
+            if (hit.second <= bestProb) return
             bestProb = hit.second
             bestWord = hit.first
         }
@@ -505,20 +606,23 @@ object ProximityAutocorrect {
                 // A long token does not grow a new last letter. That is how a name becomes a
                 // different dictionary word. Doubling a letter ("bok" → "book") still counts.
                 if (!doubling && (letters.length > 6 || (letters.length >= 8 && i == letters.length))) continue
-                consider(letters.substring(0, i) + ch + letters.substring(i), if (doubling) 80 else 170)
+                consider(letters.substring(0, i) + ch + letters.substring(i), if (doubling) 80 else 130)
             }
         }
         // A non-word may lose one letter or change one letter when that word is
         // common and ahead of the other one-edit words. A two-letter stub ("we"
         // from "wek") is not a correction. A same-length word beats a shorter one.
         val alts = ArrayList<Pair<String, Int>>()
-        fun alt(candidate: String, minimum: Int) {
+        val nearAlts = ArrayList<Pair<String, Int>>()
+        fun alt(candidate: String, minimum: Int, near: Boolean = false) {
             if (candidate == letters || candidate.length !in 3..18) return
             if (candidate.length + 1 < letters.length) return
             val hit = words.exact(candidate) ?: return
             if (hit.second < minimum) return
             if (hit.first.equals(letters, ignoreCase = true)) return
+            pool[hit.first] = hit.second
             alts.add(hit.first to hit.second)
+            if (near) nearAlts.add(hit.first to hit.second)
         }
         for (i in letters.indices) {
             alt(letters.removeRange(i, i + 1), 80)
@@ -526,7 +630,19 @@ object ProximityAutocorrect {
         for (i in letters.indices) {
             for (ch in 'a'..'z') {
                 if (ch == letters[i]) continue
-                alt(letters.substring(0, i) + ch + letters.substring(i + 1), 80)
+                alt(letters.substring(0, i) + ch + letters.substring(i + 1), 80,
+                    near = neighbours[letters[i]]?.contains(ch) == true)
+            }
+        }
+        // A letter that sits next to the typed one is a thumb miss ("oark" -> "park"). When such a
+        // word exists it is chosen among the neighbour slips only, so "dark" and "mark", which
+        // need a far key, do not make the answer look unclear.
+        if (nearAlts.isNotEmpty() && alts.size > nearAlts.size) {
+            val nearBest = nearAlts.maxOf { it.second }
+            val farBest = alts.filter { a -> nearAlts.none { it.first == a.first } }.maxOfOrNull { it.second } ?: 0
+            if (nearBest + 80 > farBest) {
+                alts.clear()
+                alts.addAll(nearAlts)
             }
         }
         if (alts.isNotEmpty()) {
@@ -543,7 +659,171 @@ object ProximityAutocorrect {
                 bestProb = top.second
             }
         }
-        return bestWord
+        val original = bestWord ?: twoNeighbourSlips(letters, words)
+        return channelChoice(letters, pool, original)
+    }
+
+    /**
+     * Noisy channel: a word's score is how common it is minus a price for the slip that would
+     * have turned it into what was typed. A neighbouring key, a doubled letter and a swap are
+     * cheap; a far key, or a letter from nowhere, is not. "masage" is one missed letter from
+     * "massage" and several edits from the more common "massacre", so "massage" wins. The
+     * word the older rules chose is kept unless another one is clearly ahead.
+     * Offline, on 4,000 simulated typos, this beat commonness alone by about ten points.
+     */
+    private fun channelChoice(letters: String, pool: Map<String, Int>, original: String?): String? {
+        if (pool.isEmpty()) return original
+        var best: String? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+        var secondScore = Double.NEGATIVE_INFINITY
+        var bestCost = 0.0
+        for ((word, probability) in pool) {
+            val cost = channelCost(letters, word)
+            val score = probability - CHANNEL_LAMBDA * cost
+            if (score > bestScore) {
+                secondScore = bestScore
+                bestScore = score
+                best = word
+                bestCost = cost
+            } else if (score > secondScore) {
+                secondScore = score
+            }
+        }
+        val top = best ?: return original
+        if (original == null) {
+            return if (bestCost <= 1.0 && bestScore >= secondScore + CHANNEL_MARGIN_UNSURE) top else null
+        }
+        if (top.equals(original, ignoreCase = true)) return original
+        val originalProbability = pool[original] ?: return original
+        val originalScore = originalProbability - CHANNEL_LAMBDA * channelCost(letters, original)
+        return if (bestScore >= originalScore + CHANNEL_MARGIN) top else original
+    }
+
+    private const val CHANNEL_LAMBDA = 100.0
+    private const val CHANNEL_MARGIN = 25.0
+    private const val CHANNEL_MARGIN_UNSURE = 40.0
+
+    /** The price of the slips that turn [candidate] into what was [typed]: a weighted Damerau-Levenshtein. */
+    @JvmStatic
+    fun channelCost(typed: String, candidate: String): Double {
+        val t = AutocorrectPolicy.lettersOf(typed).lowercase()
+        val c = AutocorrectPolicy.lettersOf(candidate).lowercase()
+        val n = t.length
+        val m = c.length
+        val d = Array(n + 1) { DoubleArray(m + 1) }
+        for (i in 1..n) d[i][0] = i * 0.9
+        for (j in 1..m) d[0][j] = j * 0.9
+        for (i in 1..n) {
+            for (j in 1..m) {
+                val a = t[i - 1]
+                val b = c[j - 1]
+                val substitute = if (a == b) 0.0 else if (neighbours[a]?.contains(b) == true) 0.5 else 1.0
+                val missed = if (j > 1 && c[j - 1] == c[j - 2]) 0.8 else 0.9
+                val extra = if (i > 1 && t[i - 1] == t[i - 2]) 0.5 else 0.8
+                var best = minOf(d[i - 1][j - 1] + substitute, d[i - 1][j] + extra, d[i][j - 1] + missed)
+                if (i > 1 && j > 1 && t[i - 1] == c[j - 2] && t[i - 2] == c[j - 1]) best = minOf(best, d[i - 2][j - 2] + 0.6)
+                d[i][j] = best
+            }
+        }
+        return d[n][m]
+    }
+
+    /**
+     * Two thumb misses in one word ("relrit" for "report": p next to l, o next to i). The first
+     * letter stays, both changed letters are keys next to the typed ones, and the word must be
+     * common and clearly ahead of any other word reached the same way.
+     */
+    private fun twoNeighbourSlips(letters: String, words: WordSource): String? {
+        if (letters.length !in 5..10) return null
+        var best: Pair<String, Int>? = null
+        var second = 0
+        for (i in 1 until letters.length - 1) {
+            val near1 = neighbours[letters[i]] ?: continue
+            for (j in i + 1 until letters.length) {
+                val near2 = neighbours[letters[j]] ?: continue
+                for (a in near1) for (b in near2) {
+                    val sb = StringBuilder(letters)
+                    sb.setCharAt(i, a)
+                    sb.setCharAt(j, b)
+                    val hit = words.exact(sb.toString()) ?: continue
+                    if (hit.second < TWO_SLIP_MIN_PROBABILITY) continue
+                    if (hit.first.equals(letters, ignoreCase = true)) continue
+                    val top = best
+                    if (top == null || hit.second > top.second) {
+                        if (top != null && !top.first.equals(hit.first, ignoreCase = true)) second = maxOf(second, top.second)
+                        best = hit.first to hit.second
+                    } else if (!top.first.equals(hit.first, ignoreCase = true)) {
+                        second = maxOf(second, hit.second)
+                    }
+                }
+            }
+        }
+        val winner = best ?: return null
+        return if (winner.second >= second + TWO_SLIP_MARGIN) winner.first else null
+    }
+
+    private const val TWO_SLIP_MIN_PROBABILITY = 120
+    private const val TWO_SLIP_MARGIN = 25
+
+    /**
+     * True when [candidate] can come from [typed] by fat-finger slips only: the first
+     * letter stays (a word of up to four letters may start one key over), changed letters are neighbouring keys, and a typed letter that is
+     * dropped is a double tap or sits next to the key before or after it. A word of
+     * eight or more letters may also carry one stray key. "thoijg" → "thing" passes;
+     * "ketut" → "jett" and "evtol" → "evil" drop a letter from nowhere and do not.
+     */
+    @JvmStatic
+    fun isFatFingerFix(typed: String, candidate: String): Boolean {
+        val t = AutocorrectPolicy.lettersOf(typed)
+        val c = AutocorrectPolicy.lettersOf(candidate)
+        fun near(a: Char, b: Char) = a == b || KeyGeometry.qwertyDistance(a, b) <= KeyGeometry.ADJACENT
+        // A short word may start one key over ("kke" → "like"); a longer one keeps its first letter.
+        if (t.isEmpty() || c.isEmpty() || (t[0] != c[0] && (t.length > 4 || !near(t[0], c[0])))) return false
+        val n = t.length
+        val m = c.length
+        val inf = 99
+        val stray = Array(n + 1) { IntArray(m + 1) { inf } }
+        stray[0][0] = 0
+        for (i in 0..n) for (j in 0..m) {
+            val cur = stray[i][j]
+            if (cur >= inf) continue
+            if (i < n && j < m && near(t[i], c[j]) && cur < stray[i + 1][j + 1]) stray[i + 1][j + 1] = cur
+            if (i + 1 < n && j + 1 < m && t[i] == c[j + 1] && t[i + 1] == c[j] && cur < stray[i + 2][j + 2]) {
+                stray[i + 2][j + 2] = cur
+            }
+            if (j < m && cur < stray[i][j + 1]) stray[i][j + 1] = cur
+            if (i < n) {
+                val beside = (i > 0 && near(t[i], t[i - 1])) || (i + 1 < n && near(t[i], t[i + 1]))
+                val next = cur + if (beside) 0 else 1
+                if (next < stray[i + 1][j]) stray[i + 1][j] = next
+            }
+        }
+        return stray[n][m] <= if (n >= 8) 1 else 0
+    }
+
+    /**
+     * A name the dictionary does not know stays as typed. A token under six letters
+     * is one word ("wayan" is not "way an"). A name does not become a different
+     * proper noun by gaining a last letter ("siddharth" is not "Siddhartha") or, when
+     * typed in lowercase, through one neighbouring key ("jalan" is not "Japan").
+     * A longer run-on ("whenbyou") still splits, and common words still correct.
+     */
+    @JvmStatic
+    fun keepsName(typed: String, commit: String): Boolean {
+        if (typed.equals(commit, ignoreCase = true)) return false
+        val typedLetters = AutocorrectPolicy.lettersOf(typed)
+        val commitLetters = AutocorrectPolicy.lettersOf(commit)
+        if (typedLetters.isEmpty() || commitLetters.isEmpty()) return false
+        if (commit.any { it == ' ' }) return typedLetters.length < 6
+        if (commit.firstOrNull { it.isLetter() }?.isUpperCase() != true) return false
+        if (typedLetters.length >= 8 && commitLetters.length == typedLetters.length + 1
+            && commitLetters.startsWith(typedLetters)
+        ) return true
+        if (typed.any { it.isUpperCase() }) return false
+        if (typedLetters.length < 5 || typedLetters.length != commitLetters.length) return false
+        val diffs = typedLetters.indices.filter { typedLetters[it] != commitLetters[it] }
+        return diffs.size == 1
+            && KeyGeometry.qwertyDistance(typedLetters[diffs[0]], commitLetters[diffs[0]]) <= KeyGeometry.ADJACENT
     }
 
     /**
@@ -664,7 +944,7 @@ object ProximityAutocorrect {
             } else if (leftKnown) {
                 continue
             } else {
-                val fixed = correct(glued, words, distance) ?: continue
+                val fixed = correct(glued, words, distance, slips = false) ?: continue
                 val fixedLetters = AutocorrectPolicy.lettersOf(fixed)
                 raw = alignmentCost(glued, fixedLetters, distance, 1.25f)
                 if (raw > 1.20f) continue
@@ -678,6 +958,35 @@ object ProximityAutocorrect {
             }
         }
         return best?.let { applyCase(previous, it, false) }
+    }
+
+    /**
+     * The space bar took the place of c, v, b, n or m right after a short real word:
+     * "o er" → "over", "k ow" → "know". [previous] is a real word of up to three letters and
+     * [fragment] (two to four letters) is not a word. The joined word must be a common
+     * dictionary word, and only one of the five letters may make one.
+     */
+    fun spaceForLetter(
+        previous: String,
+        fragment: String,
+        words: WordSource,
+        distance: (Char, Char) -> Float = KeyGeometry::qwertyDistance,
+    ): String? {
+        val left = AutocorrectPolicy.lettersOf(previous)
+        val right = AutocorrectPolicy.lettersOf(fragment)
+        if (left.length !in 1..3 || right.length !in 2..4) return null
+        if (left.length != previous.length || right.length != fragment.length) return null
+        if (left == "a" || left == "i") return null
+        if (AutocorrectPolicy.isLiteralToken(previous) || AutocorrectPolicy.isLiteralToken(fragment)) return null
+        if (isExactVocabularyWord(fragment, words, distance)) return null
+        var found: Pair<String, Int>? = null
+        for (extra in charArrayOf('c', 'n', 'b', 'v', 'm')) {
+            val entry = knownEntry(left + extra + right, words, distance) ?: continue
+            if (entry.second < SPACE_FOR_LETTER_MIN_PROBABILITY) continue
+            if (found != null) return null
+            found = entry
+        }
+        return found?.let { applyCase(previous, it.first, false) }
     }
 
     /**
@@ -705,9 +1014,13 @@ object ProximityAutocorrect {
         }
         exactThree(letters, words)?.let { return it }
         var best = bestSplit(letters, words)
+        var fuzzyWon = false
         val fuzzyBoth = fuzzyBothSides(letters, words, distance)
         val exactPhrase = best != null && best.first.count { it == ' ' } >= 2
-        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) best = fuzzyBoth
+        if (!exactPhrase && fuzzyBoth != null && (best == null || fuzzyBoth.second > best.second)) {
+            best = fuzzyBoth
+            fuzzyWon = true
+        }
         if (letters.length >= 6) {
             for (i in 1 until letters.lastIndex) {
                 val ch = letters[i]
@@ -715,12 +1028,44 @@ object ProximityAutocorrect {
                 val cut = letters.removeRange(i, i + 1)
                 if (cut in DO_NOT_SPLIT || isExactVocabularyWord(cut, words, distance)) continue
                 val split = bestSplit(cut, words)
-                if (split != null && (best == null || split.second > best.second)) best = split
+                if (split != null && (best == null || split.second > best.second)) {
+                    best = split
+                    fuzzyWon = false
+                }
                 val fuzzy = fuzzyPair(cut, words, distance)
-                if (fuzzy != null && (best == null || fuzzy.second > best.second)) best = fuzzy
+                if (fuzzy != null && (best == null || fuzzy.second > best.second)) {
+                    best = fuzzy
+                    fuzzyWon = true
+                }
             }
         }
+        if (best != null && fuzzyWon && !fuzzySplitAllowed(typed, letters, best.first, words, distance)) return null
+        // Every part of a split must look like a word: "thanks" came out "That ks" (Zen, Nov 28).
+        if (best != null && best.first.split(' ').any { !hasVowel(it) }) return null
         return best?.first
+    }
+
+    private fun hasVowel(part: String): Boolean =
+        part.any { it.lowercaseChar() in "aeiouy" } || part.equals("hmm", ignoreCase = true)
+
+    /**
+     * A split built from guessed halves is a last resort. Zen (Nov 27): a slipped "minutes" came
+     * out "i'm he's", and "thanks" came out "That js". A guessed split never invents
+     * contractions the user did not type, and loses to one common word that is a close match.
+     */
+    private fun fuzzySplitAllowed(
+        typed: String, letters: String, split: String, words: WordSource, distance: (Char, Char) -> Float,
+    ): Boolean {
+        val typedApostrophe = typed.any { it == '\'' || it == '’' }
+        if (!typedApostrophe && split.any { it == '\'' || it == '’' }) return false
+        // "much" must not come out "um u": a guessed half is never slang or a lone letter.
+        if (split.split(' ').any { part -> SlangWords.isSlang(part) || (part.length == 1 && part != "a" && part != "I") }) return false
+        val single = correct(typed, words, distance) ?: return true
+        if (single.any { it == ' ' }) return true
+        val singleLetters = AutocorrectPolicy.lettersOf(single)
+        val probability = words.exact(singleLetters)?.second ?: return true
+        if (probability < 100) return true
+        return alignmentCost(letters, singleLetters, distance, 2.6f) > 2.0f
     }
 
     /**
@@ -825,7 +1170,7 @@ object ProximityAutocorrect {
                 leftProb = leftExact.second
                 raw = 0f
             } else {
-                val fixed = correct(left, words, distance) ?: continue
+                val fixed = correct(left, words, distance, slips = false) ?: continue
                 val fixedLetters = AutocorrectPolicy.lettersOf(fixed)
                 raw = alignmentCost(left, fixedLetters, distance, 2.6f)
                 if (raw > 2.4f || kotlin.math.abs(left.length - fixedLetters.length) > 1) continue
@@ -904,7 +1249,7 @@ object ProximityAutocorrect {
         if (slice == "a") return "a"
         val exact = words.exact(slice)
         if (exact != null && exact.second >= 40 && AutocorrectPolicy.lettersOf(exact.first) == slice) return exact.first
-        val fixed = correct(slice, words, distance) ?: return null
+        val fixed = correct(slice, words, distance, slips = false) ?: return null
         val letters = AutocorrectPolicy.lettersOf(fixed)
         if (kotlin.math.abs(slice.length - letters.length) > 1) return null
         val raw = alignmentCost(slice, letters, distance, 2.6f)

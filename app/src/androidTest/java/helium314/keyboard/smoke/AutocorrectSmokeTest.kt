@@ -85,6 +85,77 @@ class AutocorrectSmokeTest {
         assertTrue(text.get()!!.isNotBlank())
     }
 
+    /** Zen's own sentences, typed through the real keyboard and dictionary. Logs what each becomes. */
+    @Test fun zenSentencesOnDevice() {
+        val cases = listOf(
+            "i went to the stroe yesterday and bought some grocreies. " to "I went to the store yesterday and bought some groceries.",
+            "we should go to the oark after lunch. " to "We should go to the park after lunch.",
+            "we should go to the park after lynch. " to "We should go to the park after lunch.",
+            "please send me the reoirt today. " to "Please send me the report today.",
+            "please send me the reprot today. " to "Please send me the report today.",
+            "i went to the store this morning. " to "I went to the store this morning.",
+            "i went yi the store this morning. " to "I went to the store this morning.",
+            "i bought some milk. " to "I bought some milk.",
+            "do you want to meet. " to "Do you want to meet.",
+            "are yo coming. " to "Are you coming.",
+            "i need a massage today. " to "I need a massage today.",
+            "will it cone soon. " to "Will it come soon.",
+            "i need a massage after work. " to "I need a massage after work.",
+            "i need a masage today. " to "I need a massage today.",
+            "i need a massge today. " to "I need a massage today.",
+            "i need a massagr today. " to "I need a massage today.",
+            "the weaponary is old. " to "The weaponry is old.",
+            "that is a priveleges issue. " to "That is a privileges issue.",
+        )
+        open(KeyboardTestActivity.FIELD_PLAIN)
+        val ime = ime()
+        var good = 0
+        for ((typed, want) in cases) {
+            instrumentation.runOnMainSync { KeyboardTestActivity.instance?.field?.setText("") }
+            Thread.sleep(150)
+            for (token in typed.split(" ").filter { it.isNotEmpty() }) {
+                type(ime, token.removeSuffix("."))
+                if (token.endsWith(".")) {
+                    instrumentation.runOnMainSync {
+                        ime.onEvent(Event.createEventForCodePointFromUnknownSource('.'.code))
+                    }
+                    Thread.sleep(30)
+                }
+                space(ime)
+                Thread.sleep(120)
+            }
+            Thread.sleep(200)
+            val text = java.util.concurrent.atomic.AtomicReference<String>()
+            instrumentation.runOnMainSync {
+                text.set(KeyboardTestActivity.instance?.field?.text?.toString().orEmpty())
+            }
+            val got = text.get()!!.trim()
+            val ok = got.equals(want, ignoreCase = true)
+            if (ok) good++
+            println("ZEN_SENTENCE ok=$ok typed='${typed.trim()}' got='$got' want='$want'")
+            android.util.Log.i("ZenSentence", "ZEN_SENTENCE ok=$ok typed='${typed.trim()}' got='$got'")
+        }
+        println("ZEN_SENTENCES passed=$good of ${cases.size}")
+        android.util.Log.i("ZenSentence", "ZEN_SENTENCES passed=$good of ${cases.size}")
+    }
+
+    /** Real dictionary numbers for the pairs the sentence cases depend on. */
+    @Test fun pairScoresOnDevice() {
+        open(KeyboardTestActivity.FIELD_PLAIN)
+        val ime = ime()
+        val pairs = listOf(
+            "are" to "you", "are" to "yo", "went" to "to", "went" to "yi", "after" to "lunch", "after" to "lynch",
+            "the" to "report", "the" to "relrit", "a" to "massage", "a" to "massacre", "need" to "a",
+            "to" to "the", "park" to "after", "go" to "to",
+        )
+        for ((a, b) in pairs) {
+            android.util.Log.i("ZenSentence", "PAIR $a $b score=${ime.pairScoreForTest(a, b)}")
+        }
+        for (w in listOf("yo", "yi", "lynch", "lunch", "massage", "massacre", "masage", "relrit", "report", "you")) {
+            android.util.Log.i("ZenSentence", "WORD $w valid=${ime.validWordForTest(w)}")
+        }
+    }
+
     @Test fun bottomRowAndHugEmoji() {
         open(KeyboardTestActivity.FIELD_PLAIN)
         shot("bottom-letters")
@@ -111,6 +182,79 @@ class AutocorrectSmokeTest {
         assertTrue(shown.get(), shown.get()!!.contains("🤗"))
         assertTrue(field.get(), field.get()!!.contains("hug", ignoreCase = true))
         assertFalse(field.get()!!.contains("🤗"))
+    }
+
+    /** Zen, Nov 30: tap or space-drag back onto a slip, the fix shows, a tap on it replaces the whole word. */
+    @Test fun movingBackOntoASlipOffersTheFix() {
+        open(KeyboardTestActivity.FIELD_PLAIN)
+        val ime = ime()
+        // A tap into the word.
+        setField("ocet the lazy dog", 2)
+        val strip = waitForStrip(ime, "over")
+        println("RESUME_TAP strip=${strip.replace('\n', '|')}")
+        shot("resume-tap")
+        assertTrue("strip after a tap into ocet: $strip", strip.split('\n').contains("over"))
+        pick(ime, "over")
+        assertEquals("over the lazy dog", fieldText())
+        // A space-bar drag that ends on the word.
+        setField("I left it ocet", 14)
+        drag(ime, -12f)
+        val dragged = waitForStrip(ime, "over")
+        println("RESUME_DRAG strip=${dragged.replace('\n', '|')} field=${fieldText()}")
+        assertTrue("strip after a drag onto ocet: $dragged", dragged.split('\n').contains("over"))
+        pick(ime, "over")
+        assertEquals("I left it over", fieldText())
+        // Typed again, the slip becomes the picked word.
+        setField("over the lazy dog ", 18)
+        type(ime, "ocet")
+        space(ime)
+        Thread.sleep(300)
+        assertEquals("over the lazy dog over ", fieldText())
+    }
+
+    private fun setField(value: String, cursor: Int) {
+        instrumentation.runOnMainSync {
+            val field = KeyboardTestActivity.instance!!.field!!
+            field.setText(value)
+            field.setSelection(cursor)
+        }
+        Thread.sleep(600)
+    }
+
+    private fun fieldText(): String {
+        val text = java.util.concurrent.atomic.AtomicReference("")
+        instrumentation.runOnMainSync { text.set(KeyboardTestActivity.instance?.field?.text?.toString().orEmpty()) }
+        return text.get()!!
+    }
+
+    private fun waitForStrip(ime: LatinIME, word: String): String {
+        val shown = java.util.concurrent.atomic.AtomicReference("")
+        val end = System.currentTimeMillis() + 8000
+        while (System.currentTimeMillis() < end) {
+            instrumentation.runOnMainSync { shown.set(ime.joinedSuggestionsForTest()) }
+            if (shown.get()!!.split('\n').contains(word)) break
+            Thread.sleep(150)
+        }
+        return shown.get()!!
+    }
+
+    private fun pick(ime: LatinIME, word: String) {
+        var picked = false
+        instrumentation.runOnMainSync { picked = ime.pickSuggestionForTest(word) }
+        assertTrue("$word is not in the strip", picked)
+        Thread.sleep(400)
+    }
+
+    private fun drag(ime: LatinIME, dx: Float) {
+        instrumentation.runOnMainSync {
+            ime.mKeyboardActionListener.onCustomRequest(helium314.keyboard.keyboard.KeyboardActionListener.CustomAction.TOUCHPAD_ON)
+            ime.mKeyboardActionListener.onTouchpadDelta(dx, 0f, System.nanoTime())
+        }
+        Thread.sleep(200)
+        instrumentation.runOnMainSync {
+            ime.mKeyboardActionListener.onCustomRequest(helium314.keyboard.keyboard.KeyboardActionListener.CustomAction.TOUCHPAD_OFF)
+        }
+        Thread.sleep(300)
     }
 
     private fun fix(typed: String): String =

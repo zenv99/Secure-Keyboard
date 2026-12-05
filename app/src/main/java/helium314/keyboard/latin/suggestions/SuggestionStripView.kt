@@ -589,6 +589,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         } else {
             toolbarExpandKey.setImageDrawable(plusIcon ?: toolbarArrowIcon)
             toolbarExpandKey.isVisible = toolbarIsExpandable
+                    && context.prefs().getBoolean(Settings.PREF_SHOW_PLUS_BUTTON, Defaults.PREF_SHOW_PLUS_BUTTON)
         }
 
         toolbarExpandKey.setOnClickListener(if (!toolbarIsExpandable) null else this)
@@ -684,6 +685,30 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         // This button does not follow that icon. The face comes only from whether the field has text.
         if (send) view.setImageResource(R.drawable.sym_keyboard_send_lxx) else view.setImageDrawable(micIcon)
         view.contentDescription = context.getString(if (send) R.string.label_send_key else R.string.voice)
+    }
+
+    private var finishingPulse: android.animation.ObjectAnimator? = null
+
+    /**
+     * After the finger comes up, the last words are still being turned into text. The key pulses
+     * until they are in, so it is clear when the message is complete (Zen, Nov 29).
+     */
+    fun setVoiceKeyFinishing(finishing: Boolean) {
+        val view = voiceKeyView ?: return
+        finishingPulse?.cancel()
+        finishingPulse = null
+        if (finishing) {
+            finishingPulse = android.animation.ObjectAnimator.ofFloat(view, "alpha", 1f, 0.4f).apply {
+                duration = 350
+                repeatMode = android.animation.ValueAnimator.REVERSE
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                start()
+            }
+            view.contentDescription = context.getString(R.string.voice_finishing)
+        } else {
+            view.alpha = 1f
+            view.contentDescription = context.getString(if (sendMode) R.string.label_send_key else R.string.voice)
+        }
     }
 
     /** Big hold-to-talk mic: press starts recording, release transcribes. */

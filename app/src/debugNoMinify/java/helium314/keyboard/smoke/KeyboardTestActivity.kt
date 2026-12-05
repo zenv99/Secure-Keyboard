@@ -34,6 +34,8 @@ class KeyboardTestActivity : Activity() {
     var silent: SilentEditor? = null
     @Volatile var webLoaded: Boolean = false
     val editorActions = java.util.Collections.synchronizedList(mutableListOf<Int>())
+    /** The second field of [FIELD_FORM] (Done). */
+    var formSecond: EditText? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +45,15 @@ class KeyboardTestActivity : Activity() {
                     inputType = InputType.TYPE_CLASS_TEXT or
                         InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                         InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                    imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                }
+                FIELD_MESSAGE -> {
+                    // A Messages-style compose box.
+                    inputType = InputType.TYPE_CLASS_TEXT or
+                        InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE or
+                        InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                         InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
                     imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 }
@@ -61,6 +72,11 @@ class KeyboardTestActivity : Activity() {
                 FIELD_SEARCH -> {
                     inputType = InputType.TYPE_CLASS_TEXT
                     imeOptions = EditorInfo.IME_ACTION_SEARCH
+                }
+                FIELD_FORM -> {
+                    // Step one of a two-field form: a name, then Next to the second field.
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+                    imeOptions = EditorInfo.IME_ACTION_NEXT
                 }
                 FIELD_PLAIN, FIELD_SINGLE -> {
                     inputType = InputType.TYPE_CLASS_TEXT
@@ -127,7 +143,8 @@ class KeyboardTestActivity : Activity() {
                 if (actionId == EditorInfo.IME_ACTION_SEND && (kindNow == FIELD_X_DM || kindNow == FIELD_WHATSAPP)) {
                     setText("")
                 }
-                true
+                // The form lets the framework move focus to the second field on Next.
+                !(kindNow == FIELD_FORM && actionId == EditorInfo.IME_ACTION_NEXT)
             }
         }
         val kind = intent.getStringExtra(EXTRA_FIELD)
@@ -209,6 +226,19 @@ world</textarea>
                     field.setBackgroundColor(android.graphics.Color.BLACK)
                 }
                 addView(field)
+                if (kind == FIELD_FORM) {
+                    val second = EditText(this@KeyboardTestActivity).apply {
+                        inputType = InputType.TYPE_CLASS_TEXT
+                        imeOptions = EditorInfo.IME_ACTION_DONE
+                        contentDescription = "smoke-field-2"
+                        setOnEditorActionListener { _, actionId, _ ->
+                            editorActions.add(actionId)
+                            true
+                        }
+                    }
+                    formSecond = second
+                    addView(second)
+                }
             })
         }
         instance = this
@@ -292,6 +322,7 @@ world</textarea>
         const val FIELD_DONE = "done"
         const val FIELD_URL = "url"
         const val FIELD_SEARCH = "search"
+        const val FIELD_FORM = "form"
         const val FIELD_PLAIN = "plain"
         const val FIELD_PASSWORD = "password"
         const val FIELD_EMAIL = "email"
@@ -309,6 +340,7 @@ world</textarea>
         const val FIELD_TELEGRAM = "telegram"
         const val FIELD_SIGNAL = "signal"
         const val FIELD_SMS = "sms"
+        const val FIELD_MESSAGE = "message"
         const val FIELD_GMAIL = "gmail"
         const val FIELD_K9 = "k9"
         const val FIELD_FIREFOX = "firefox"

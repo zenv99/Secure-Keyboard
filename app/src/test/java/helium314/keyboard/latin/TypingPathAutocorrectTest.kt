@@ -31,6 +31,7 @@ import org.robolectric.shadows.ShadowLooper
 import java.util.ArrayList
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,8 +58,15 @@ class TypingPathAutocorrectTest {
             return field.get(latinIME) as DictionaryFacilitator
         }
 
+    @AfterTest fun restoreTypingAddons() {
+        TypingAddons.setDefaults()
+    }
+
     @BeforeTest fun loadEnglishMainDictionary() {
         ShadowLog.stream = System.out
+        // These cases exercise the fork autocorrect add-ons, most of which are off in the shipped build.
+        TypingAddons.autocorrect = true
+        TypingAddons.hitTesting = true
         // Other tests in this process can turn revert-on-backspace off. This class needs it on.
         latinIME.prefs().edit { putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, true) }
         Settings.getInstance().loadSettings(latinIME)
@@ -536,6 +544,67 @@ class TypingPathAutocorrectTest {
         assertEquals("put it over there", words(typeFresh("put it over their ")))
     }
 
+    // Zen, 1.0.15: "Jackdaws love my big sojimx of quartz." The dictionary's answer for such a
+    // slip is the capital "Sphinx", and the name rule kept the typo. The common word is taken in
+    // lowercase; a real name one key from the typed word still stays as typed.
+    @Test fun aCommonWordWhoseGuessIsCapitalisedIsCorrectedInLowercase() {
+        TypingAddons.setDefaults() // the shipped set, where the name rule runs
+        installDictionary(CapitalGuessDictionary(corpusWords()))
+        assertEquals("my big sphinx of", words(typeFresh("my big sohinx of ")))
+        assertEquals("jalan", words(typeFresh("jalan ")))
+    }
+
+    private fun typeMore(text: String) {
+        val settings = Settings.getValues()
+        for (ch in text) {
+            if (!ch.isLetter() && ch != '\'') {
+                latinIME.mInputLogic.performUpdateSuggestionStripSync(settings, InputStyle.TYPING)
+                ShadowLooper.idleMainLooper()
+            }
+            latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(ch.code))
+            ShadowLooper.idleMainLooper()
+        }
+    }
+
+    private fun backspace() {
+        latinIME.onEvent(Event.createSoftwareKeypressEvent(
+            Event.NOT_A_CODE_POINT, KeyCode.DELETE, 0,
+            Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false,
+        ))
+        ShadowLooper.idleMainLooper()
+    }
+
+    private fun forgetUndoneWords() {
+        val dir = latinIME.filesDir
+        java.io.File(dir, helium314.keyboard.latin.autocorrect.AcceptedTypedWords.FILE_NAME).delete()
+        helium314.keyboard.latin.autocorrect.AcceptedTypedWords.reload(dir)
+    }
+
+    // Zen, 1.0.15: a backspace that undid a correction taught the typo even when he then
+    // deleted it and typed the word again, so the same typo was never corrected after that.
+    @Test fun anUndoneCorrectionThatIsThenDeletedTeachesNothing() {
+        forgetUndoneWords()
+        assertEquals("good", word(typeFresh("gpod ")).lowercase())
+        backspace()
+        assertTrue(ShadowInputMethodService.text.contains("gpod"), "undo left '${ShadowInputMethodService.text}'")
+        var guard = 0
+        while (ShadowInputMethodService.text.isNotEmpty() && guard++ < 10) backspace()
+        assertTrue(!helium314.keyboard.latin.autocorrect.AcceptedTypedWords.remembers("gpod"))
+        assertEquals("good", word(typeFresh("gpod ")).lowercase())
+        forgetUndoneWords()
+    }
+
+    @Test fun anUndoneCorrectionKeptByTypingOnStaysAsTyped() {
+        forgetUndoneWords()
+        assertEquals("good", word(typeFresh("gpod ")).lowercase())
+        backspace()
+        typeMore("is ")
+        assertEquals("gpod is", words(ShadowInputMethodService.text))
+        assertTrue(helium314.keyboard.latin.autocorrect.AcceptedTypedWords.remembers("gpod"))
+        assertEquals("gpod", word(typeFresh("gpod ")).lowercase())
+        forgetUndoneWords()
+    }
+
     @Test fun learnedChoiceIsNotAppliedInANoLearningField() {
         val dir = latinIME.filesDir
         java.io.File(dir, helium314.keyboard.latin.autocorrect.CorrectionChoices.FILE_NAME).delete()
@@ -635,6 +704,39 @@ private class CaseSensitiveThinkingDictionary(words: Map<String, Int>) : Diction
         return arrayListOf(SuggestedWordInfo(
             "thing", "", 1_800_000,
             SuggestedWordInfo.KIND_WHITELIST or SuggestedWordInfo.KIND_FLAG_APPROPRIATE_FOR_AUTO_CORRECTION,
+            this, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE,
+        ))
+    }
+
+    override fun isInDictionary(word: String) = entries.containsKey(word)
+
+    override fun getFrequency(word: String) = entries[word] ?: NOT_A_PROBABILITY
+
+    override fun forEachWord(visitor: WordVisitor) {
+        for ((word, prob) in entries) visitor.visit(word, prob)
+    }
+}
+
+/** The release dictionary's answer for a fat-fingered common word that is also a name: "sohinx" -> "Sphinx". */
+private class CapitalGuessDictionary(words: Map<String, Int>) : Dictionary(TYPE_MAIN, Locale.US) {
+    private val entries = words.mapKeys { it.key.lowercase(Locale.US) }.toMutableMap().apply {
+        put("sphinx", 120)
+    }
+    private val guesses = mapOf("sohinx" to "Sphinx", "jalan" to "Japan")
+
+    override fun getSuggestions(
+        composedData: ComposedData,
+        ngramContext: helium314.keyboard.latin.NgramContext,
+        proximityInfoHandle: Long,
+        settingsValuesForSuggestion: SettingsValuesForSuggestion,
+        sessionId: Int,
+        weightForLocale: Float,
+        inOutWeightOfLangModelVsSpatialModel: FloatArray,
+    ): ArrayList<SuggestedWordInfo> {
+        val guess = guesses[composedData.mTypedWord.lowercase(Locale.US)] ?: return ArrayList()
+        return arrayListOf(SuggestedWordInfo(
+            guess, "", 1_800_000,
+            SuggestedWordInfo.KIND_CORRECTION or SuggestedWordInfo.KIND_FLAG_APPROPRIATE_FOR_AUTO_CORRECTION,
             this, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE,
         ))
     }

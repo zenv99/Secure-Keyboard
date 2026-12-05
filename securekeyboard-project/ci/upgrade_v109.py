@@ -268,8 +268,13 @@ def main() -> None:
     code, name = badging(new_apk)
     if int(code) <= 4484:
         raise RuntimeError(f"versionCode {code} is not above 4484")
-    if name != "1.0.13":
-        raise RuntimeError(f"versionName is {name}, expected 1.0.13")
+    # The name is set per build (test branches carry their own). It must be a plain x.y.z above
+    # the published 1.0.9; SK_EXPECT_VERSION_NAME pins it exactly when the workflow knows it.
+    expected = os.environ.get("SK_EXPECT_VERSION_NAME", "").strip()
+    if expected and name != expected:
+        raise RuntimeError(f"versionName is {name}, expected {expected}")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", name or "") or tuple(map(int, name.split("."))) <= (1, 0, 9):
+        raise RuntimeError(f"versionName {name} is not a release name above 1.0.9")
     cert_of(new_apk)
     old = download_v109(folder)
     old_code, old_name = badging(old)

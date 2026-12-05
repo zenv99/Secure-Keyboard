@@ -32,6 +32,10 @@ android {
                     "-DWHISPER_BUILD_EXAMPLES=OFF",
                     "-DWHISPER_BUILD_SERVER=OFF",
                 )
+                // CI only: the arm64 translator on the x86_64 emulator has no dot-product or fp16
+                // instructions. SK_ARM64_BASELINE=1 builds a test APK with a plain armv8-a library so
+                // the arm64 code path can run there. Shipped builds never set it.
+                if (System.getenv("SK_ARM64_BASELINE") == "1") arguments += "-DSK_ARM64_BASELINE=ON"
             }
         }
     }

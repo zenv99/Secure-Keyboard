@@ -76,6 +76,11 @@
     <string name="language_switch_key_switch_both">Switch both</string>
     <!-- Option to show language switch key -->
     <string name="show_language_switch_key">Language switch key</string>
+    <!-- Preferences item: the Enter key always adds a new line -->
+    <string name="enter_inserts_newline">Enter key adds a new line</string>
+    <string name="enter_inserts_newline_summary">Hold Enter to send, search, go or move to the next field</string>
+    <!-- Shown when Enter is tapped in a one-line box where a new line cannot go. %s is Send, Go, Search, Next or Done -->
+    <string name="enter_hold_for_action">Hold Enter for %s</string>
     <!-- Option for setting whether language switch key should switch internal layouts only, or also to other keyboards -->
     <string name="language_switch_key_behavior">Language switch key behavior</string>
     <!-- Option to show shortcut key to emoji palettes -->
@@ -247,6 +252,11 @@
     <string name="save_copy_summary">Words you type, shortcuts, the + menu, and settings. A file you choose on this phone. Nothing is uploaded.</string>
     <!-- Message for backup and restore dialog -->
     <string name="backup_restore_message">Saves the words you have typed, your personal dictionary, text shortcuts, the + menu, and every setting. Loading a copy replaces what is on this phone. Nothing is uploaded.</string>
+    <string name="show_plus_button">Show the (+) menu button</string>
+    <string name="show_plus_button_summary">The round (+) beside the emoji button. It opens photo, camera, contact, document, autofill, clipboard, text shortcuts and settings.</string>
+    <string name="keyboard_look">Keyboard look</string>
+    <string name="restore_confirm_title">Replace what is on this phone?</string>
+    <string name="restore_confirm_message">Loading a copy replaces your typed words, personal dictionary, text shortcuts and settings with the ones in the file. Only continue if you meant to load a copy.</string>
     <!-- Error message for backup -->
     <string name="backup_error">Backup error: %s</string>
     <!-- Error message for restore, %s is replaced by the error message -->
@@ -257,11 +267,6 @@
     <string name="button_restore">Load</string>
     <!-- Message when backup is restored successfully -->
     <string name="backup_restored">Copy loaded</string>
-    <string name="backup_saved_confirmation">Your data is saved. Keep the file somewhere safe, and use Load to bring it back.</string>
-    <plurals name="backup_loaded_confirmation">
-        <item quantity="one">Your data is loaded: %d text shortcut, your learned words and your settings.</item>
-        <item quantity="other">Your data is loaded: %d text shortcuts, your learned words and your settings.</item>
-    </plurals>
     <!-- Preferences item for format for timestamp keycode -->
     <string name="timestamp_format_title">Format for timestamp key</string>
     <!-- Message in preferences how to get timestamp key -->
@@ -735,6 +740,10 @@ New dictionary:
     <string name="delete">Delete</string>
     <!-- Text for application version -->
     <string name="version_text">Version %s</string>
+    <!-- Settings row under the version. Opens the releases page in the browser; the keyboard itself does no network. -->
+    <string name="check_for_updates">Check for updates</string>
+    <string name="check_for_updates_summary">Opens the releases page in your browser</string>
+    <string name="check_for_updates_no_browser">No browser found to open the releases page</string>
     <!-- User dictionary settings. Label to put before the shortcut field (once a shortcut is registered, the user can type the shortcut and get the word it points to in the suggestions). -->
     <string name="user_dict_settings_add_shortcut_option_name">Shortcut:</string>
     <!-- User dictionary settings. Label to put before the weight field -->
@@ -1069,4 +1078,83 @@ New dictionary:
     <string name="wipe_learned_message">This permanently deletes every word, correction and habit the keyboard learned from your typing. It cannot be undone. Your backups and settings are not touched.</string>
     <string name="wipe_learned_button">Wipe</string>
     <string name="wipe_learned_done">Everything learned has been wiped.</string>
+    <!-- What the keyboard learns and keeps: one page in settings (Zen, Nov 27) -->
+    <string name="learning_info_title" translatable="false">What this keyboard learns</string>
+    <string name="learning_info_summary" translatable="false">Everything stays on your phone. Read what it keeps, and how to back it up or wipe it.</string>
+    <string name="learning_info_body" translatable="false">Everything stays on this phone. Secure Keyboard has no internet permission, so it cannot send anything anywhere, and it never shows ads or collects data.
+
+WHAT IT LEARNS
+• Words you use often, including names and slang, so it stops correcting them and starts suggesting them.
+• Which word you usually type next, to suggest it.
+• Your corrections. Pick a different word from the suggestions, or delete a wrong word and type the right one, and it uses your word for that typo from then on.
+• Corrections you undo. Put your word back with backspace and it will not make that change again.
+• How you tap, so it can make up for where your thumbs land.
+• Your text shortcuts.
+
+WHAT IT DOES NOT KEEP
+• It does not keep a record of your messages. It keeps single words, how often you use them, and which word tends to follow which.
+• It never writes the words you type into the phone\'s system log.
+• Dictation is turned into text on the phone. The recording is not saved.
+• Password boxes and incognito mode learn nothing.
+
+UPDATES AND BACKUPS
+• Updating keeps everything it learned. Uninstalling deletes it, so update over the old version instead.
+• Save/Load Your Data makes a backup file you keep. Loading a backup adds what is in the file and keeps the rest.
+
+YOUR CONTROLS
+• Text correction > Wipe everything learned deletes all of it.
+• Text correction > Personalized suggestions turns learning off.</string>
+    <string name="voice_finishing" translatable="false">Finishing dictation</string>
+    <!-- Voice dictation languages -->
+    <string name="voice_languages_title">Voice dictation languages</string>
+    <string name="voice_languages_summary">Choose the dictation language and add voice packs</string>
+    <string name="voice_languages_intro">English voice is built in and free. For other languages, add the free voice pack once. It stays on your phone.</string>
+    <string name="voice_language_choice_title">Dictate in</string>
+    <string name="voice_language_keyboard">Same as the keyboard (follows the globe key)</string>
+    <string name="voice_language_english">English (built in)</string>
+    <string name="voice_language_auto">Detect the language automatically</string>
+    <string name="voice_pack_add">Add a voice language</string>
+    <string name="voice_packs_installed_title">Voice packs on this phone</string>
+    <string name="voice_packs_none">None yet.</string>
+    <string name="voice_pack_multilingual">Multilingual voice pack (Indonesian, Spanish, French and about 96 more)</string>
+    <string name="voice_pack_size_mb">about %1$d MB</string>
+    <string name="voice_pack_remove">Remove</string>
+    <string name="voice_pack_remove_confirm">Remove this voice pack? You can add it again any time. English stays.</string>
+    <string name="voice_pack_removed">The voice pack was removed.</string>
+    <string name="voice_pack_locked_note">Your free dictation trial has ended. A one-time unlock brings dictation back. Typing stays free.</string>
+    <string name="voice_pack_get_title">Get a voice pack</string>
+    <string name="voice_pack_explainer">Your keyboard can\'t reach the internet, which keeps your typing private. We\'ll open your browser to download the voice pack, then you bring it back here.</string>
+    <string name="voice_pack_option_browser">I\'ll download it in my browser (most private)</string>
+    <string name="voice_pack_option_browser_hint">Your browser saves the file in Downloads. Then come back and tap \"I\'ve downloaded it\".</string>
+    <string name="voice_pack_copy_link">Copy link</string>
+    <string name="voice_pack_link_copied">Link copied</string>
+    <string name="voice_pack_downloaded">I\'ve downloaded it</string>
+    <string name="voice_pack_back">Back</string>
+    <string name="voice_pack_no_picker">No file picker found on this phone.</string>
+    <string name="voice_pack_checking">Checking the voice pack…</string>
+    <string name="voice_pack_ready">Your multilingual voice is ready. You can delete the downloaded copy now.</string>
+    <string name="voice_pack_rejected">This file isn\'t a Secure Keyboard voice pack, or it changed during the download. Nothing was installed. Please download it again in your browser.</string>
+    <string name="voice_pack_low_storage">Your phone needs %1$s free to add this voice pack. Free up some space and try again.</string>
+    <string name="voice_pack_failed">The voice pack couldn\'t be copied. Please try again.</string>
+    <string name="voice_pack_delete_download">Delete the downloaded copy</string>
+    <string name="voice_pack_download_deleted">The downloaded copy was deleted.</string>
+    <string name="voice_pack_download_not_deleted">The downloaded copy couldn\'t be deleted here. You can delete it in your Downloads.</string>
+    <!-- Unlock for dictation in downloaded languages -->
+    <string name="unlock_title" translatable="false">Support Secure Keyboard 💙</string>
+    <string name="unlock_story" translatable="false">We spent months building a keyboard that never sends a word off your phone, and it was harder than we ever imagined. One $2.99 payment keeps it private, ad-free and growing. No subscription, ever.</string>
+    <string name="unlock_free_note" translatable="false">Typing is always free. Dictation is free for 7 days or 20 dictations, whichever comes first. Nothing leaves your phone: no internet access, no tracking, no ads.</string>
+    <string name="unlock_trial_not_started" translatable="false">Your free trial starts with your first dictation: 7 days or 20 dictations.</string>
+    <string name="unlock_trial_left" translatable="false">Free trial: %1$d of 20 dictations and %2$d days left.</string>
+    <string name="unlock_trial_over" translatable="false">Your free trial has ended. We hope dictation earned its place on your keyboard.</string>
+    <string name="unlock_buy" translatable="false">Unlock dictation for $2.99, one time</string>
+    <string name="unlock_open" translatable="false">Unlock dictation / enter key</string>
+    <string name="unlock_thanks_line" translatable="false">Thank you for supporting us.</string>
+    <string name="unlock_not_now" translatable="false">Not now</string>
+    <string name="unlock_restore_title" translatable="false">Already paid, or reinstalled? Paste your key to restore:</string>
+    <string name="unlock_paste_label" translatable="false">Paste your unlock key here:</string>
+    <string name="unlock_paste_clipboard" translatable="false">Paste from clipboard</string>
+    <string name="unlock_button" translatable="false">Unlock</string>
+    <string name="unlock_done" translatable="false">Dictation is unlocked for good. Thank you for supporting Secure Keyboard 💙</string>
+    <string name="unlock_success" translatable="false">Thank you. You just helped a small team keep Secure Keyboard private, ad-free and growing. Dictation is unlocked for good 💙</string>
+    <string name="unlock_bad_key" translatable="false">That key is not valid. Paste the whole key, starting with SK1-.</string>
 </resources>

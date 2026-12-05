@@ -11,7 +11,7 @@ object SlangWords {
         "idk", "idc", "smh", "tbh", "ngl", "istg", "irl", "rn", "af", "bc", "cuz",
         "tho", "gonna", "wanna", "gotta", "kinda", "sorta", "ya", "yall", "yeah",
         "yea", "yup", "nah", "ok", "okay", "bro", "fam", "fr", "sus", "lit", "vibe",
-        "cap", "slay", "yeet", "lowkey", "highkey", "aint",
+        "cap", "slay", "yeet", "lowkey", "highkey", "aint", "bruh",
     ).toSet()
 
     fun isSlang(word: String): Boolean {

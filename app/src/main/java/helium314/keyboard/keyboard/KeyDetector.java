@@ -68,13 +68,17 @@ public class KeyDetector {
     }
 
     public int getTouchX(final int x) {
-        final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetX(mKeyboard.mMostCommonKeyWidth) : 0;
+        final boolean learn = mAdaptive && mKeyboard != null
+                && helium314.keyboard.latin.TypingAddons.hitTesting();
+        final int learned = learn ? TouchAdapter.offsetX(mKeyboard.mMostCommonKeyWidth) : 0;
         return getLayoutX(x) + learned;
     }
 
     // TODO: Remove vertical correction.
     public int getTouchY(final int y) {
-        final int learned = (mAdaptive && mKeyboard != null) ? TouchAdapter.offsetY(mKeyboard.mMostCommonKeyHeight) : 0;
+        final boolean learn = mAdaptive && mKeyboard != null
+                && helium314.keyboard.latin.TypingAddons.hitTesting();
+        final int learned = learn ? TouchAdapter.offsetY(mKeyboard.mMostCommonKeyHeight) : 0;
         return getLayoutY(y) + learned;
     }
 
@@ -84,6 +88,29 @@ public class KeyDetector {
 
     public boolean alwaysAllowsKeySelectionByDraggingFinger() {
         return false;
+    }
+
+    /** Stock HeliBoard hit test: proximity cell, no learned shift, no space or next-key rules. */
+    private Key detectHitKeyStock(final int x, final int y) {
+        final int touchX = getTouchX(x);
+        final int touchY = getTouchY(y);
+        int minDistance = Integer.MAX_VALUE;
+        Key primaryKey = null;
+        for (final Key key: mKeyboard.getNearestKeys(touchX, touchY)) {
+            if (!key.isOnKey(touchX, touchY)) {
+                continue;
+            }
+            final int distance = key.squaredDistanceToEdge(touchX, touchY);
+            if (distance > minDistance) {
+                continue;
+            }
+            if (primaryKey == null || distance < minDistance
+                    || key.getCode() > primaryKey.getCode()) {
+                minDistance = distance;
+                primaryKey = key;
+            }
+        }
+        return primaryKey;
     }
 
     /**
@@ -97,8 +124,19 @@ public class KeyDetector {
         if (mKeyboard == null) {
             return null;
         }
+        if (!helium314.keyboard.latin.TypingAddons.hitTesting()) {
+            return detectHitKeyStock(x, y);
+        }
         final int touchX = getTouchX(x);
         final int touchY = getTouchY(y);
+        // A finger that is on the space bar is a space. The learned tap shift is for letters and
+        // must never push a space tap up into c, v, b, n or m.
+        final Key spaceUnderFinger = mKeyboard.getKey(helium314.keyboard.latin.common.Constants.CODE_SPACE);
+        if (spaceUnderFinger != null && spaceUnderFinger.isOnKey(getLayoutX(x), getLayoutY(y))
+                && spaceUnderFinger.squaredDistanceToEdge(getLayoutX(x), getLayoutY(y)) == 0) {
+            // Mid-word, the top edge of the space bar under a likely next letter is that letter.
+            return SpaceBoundary.adjust(mKeyboard, spaceUnderFinger, getLayoutX(x), getLayoutY(y));
+        }
 
         int minDistance = Integer.MAX_VALUE;
         Key primaryKey = null;
@@ -134,6 +172,10 @@ public class KeyDetector {
         // Likely next letters claim the gap. A tap still inside its own key is left alone.
         if (primaryKey != null) {
             primaryKey = NextKeyBias.prefer(mKeyboard, primaryKey, touchX, touchY);
+        }
+        // After a complete word, the bottom edge of c, v, b, n or m is the space bar.
+        if (primaryKey != null) {
+            primaryKey = SpaceBoundary.adjust(mKeyboard, primaryKey, getLayoutX(x), getLayoutY(y));
         }
         return primaryKey;
     }

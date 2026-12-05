@@ -58,6 +58,8 @@ fun AppearanceScreen(
     val dayNightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)
     val items = listOf(
         R.string.settings_screen_theme,
+        Settings.PREF_KEYBOARD_LOOK,
+        Settings.PREF_SHOW_PLUS_BUTTON,
         Settings.PREF_THEME_STYLE,
         Settings.PREF_ICON_STYLE,
         Settings.PREF_ACCENT_SHIFTED_ICON,
@@ -109,7 +111,67 @@ private val dictationColorChoices = listOf(
     "Blue" to "blue", "White" to "white", "Purple" to "purple"
 )
 
+private val keyboardLooks = listOf(
+    "iOS dark" to "ios_dark",
+    "iOS light" to "ios_light",
+    "iOS, follows the phone" to "ios_auto",
+    "Flat dark (classic)" to "flat_dark",
+)
+
+/** One tap sets style, colours, key borders and day/night together. Each is still adjustable below. */
+private fun applyKeyboardLook(prefs: android.content.SharedPreferences, look: String) {
+    prefs.edit {
+        when (look) {
+            "ios_light" -> {
+                putString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_ROUNDED)
+                putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_LIGHT)
+                putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_LIGHT)
+                putBoolean(Settings.PREF_THEME_KEY_BORDERS, true)
+                putBoolean(Settings.PREF_THEME_DAY_NIGHT, false)
+            }
+            "ios_dark" -> {
+                putString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_ROUNDED)
+                putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_DARK)
+                putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_DARK)
+                putBoolean(Settings.PREF_THEME_KEY_BORDERS, true)
+                putBoolean(Settings.PREF_THEME_DAY_NIGHT, false)
+            }
+            "flat_dark" -> {
+                putString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_MATERIAL)
+                putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_DARK)
+                putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_DARK)
+                putBoolean(Settings.PREF_THEME_KEY_BORDERS, false)
+                putBoolean(Settings.PREF_THEME_DAY_NIGHT, false)
+            }
+            "ios_auto" -> {
+                putString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_ROUNDED)
+                putString(Settings.PREF_THEME_COLORS, KeyboardTheme.THEME_LIGHT)
+                putString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.THEME_DARK)
+                putBoolean(Settings.PREF_THEME_KEY_BORDERS, true)
+                putBoolean(Settings.PREF_THEME_DAY_NIGHT, true)
+            }
+            else -> {
+                remove(Settings.PREF_THEME_STYLE)
+                remove(Settings.PREF_THEME_COLORS)
+                remove(Settings.PREF_THEME_COLORS_NIGHT)
+                remove(Settings.PREF_THEME_KEY_BORDERS)
+                remove(Settings.PREF_THEME_DAY_NIGHT)
+            }
+        }
+    }
+}
+
 fun createAppearanceSettings(context: Context) = listOf(
+    Setting(context, Settings.PREF_SHOW_PLUS_BUTTON, R.string.show_plus_button, R.string.show_plus_button_summary) {
+        SwitchPreference(it, Defaults.PREF_SHOW_PLUS_BUTTON) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    },
+    Setting(context, Settings.PREF_KEYBOARD_LOOK, R.string.keyboard_look) { setting ->
+        val ctx = LocalContext.current
+        ListPreference(setting, keyboardLooks, "ios_dark") {
+            applyKeyboardLook(ctx.prefs(), it)
+            KeyboardSwitcher.getInstance().setThemeNeedsReload()
+        }
+    },
     Setting(context, Settings.PREF_THEME_STYLE, R.string.theme_style) { setting ->
         val ctx = LocalContext.current
         val prefs = ctx.prefs()

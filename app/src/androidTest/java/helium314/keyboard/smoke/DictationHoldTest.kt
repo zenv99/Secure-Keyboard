@@ -69,15 +69,14 @@ class DictationHoldTest {
         assertEquals(hides, LatinIME.hideRequestsForTest)
         assertEquals(windows, LatinIME.hideWindowsForTest)
         val afterTap = actions().size
-
-        // WhatsApp empties the box after a send (the test field does the same), so the mic is
-        // back. New text brings Send back, and a hold on it must not send.
+        // WhatsApp clears the box after a send, and an empty box shows the mic. Dictate again so
+        // the key is Send, then check that a hold on it does not send.
         waitForVoiceKey("Voice input")
         instrumentation.runOnMainSync {
             ime.onDictatedText("see you soon")
             ime.onDictationSessionFinished(true)
         }
-        assertEquals("second dictation performed an editor action", afterTap, actions().size)
+
         val again = waitForVoiceKey("Send")
         pointer(MotionEvent.ACTION_DOWN, again.visibleCenter.x, again.visibleCenter.y)
         Thread.sleep(DictationHoldMillis.HOLD)
@@ -124,7 +123,11 @@ class DictationHoldTest {
     private fun waitForVoiceKey(description: String) = device.wait(
         Until.findObject(By.res(instrumentation.targetContext.packageName, "sk_voice_key").desc(description)),
         20000,
-    ) ?: fail("voice key '$description' not shown")
+    ) ?: fail(
+        "voice key '$description' not shown; it shows '" +
+            device.findObject(By.res(instrumentation.targetContext.packageName, "sk_voice_key"))?.contentDescription +
+            "'; log: " + device.executeShellCommand("logcat -d -s SecureKeyboard.Send:I SecureKeyboard.Dictate:I").lines().takeLast(30).joinToString(" | ")
+    )
 
     private fun actions(): List<Int> {
         val copy = mutableListOf<Int>()

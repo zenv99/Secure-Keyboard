@@ -27,6 +27,7 @@ import helium314.keyboard.latin.define.DecoderSpecificConstants.SHOULD_REMOVE_PR
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
+import helium314.keyboard.latin.TypingAddons
 import helium314.keyboard.latin.autocorrect.AutocorrectPolicy
 import helium314.keyboard.latin.autocorrect.EnglishVariants
 import helium314.keyboard.latin.autocorrect.LearnedWords
@@ -180,7 +181,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         }
 
         useDefaultEmojiSkinTone(suggestionsList)
-        promoteOftenTypedWords(typedWordString, suggestionsList)
+        if (TypingAddons.on(TypingAddons.promotions)) promoteOftenTypedWords(typedWordString, suggestionsList)
 
         // If there is an incoming autocorrection, make sure typed word is shown, so user is able to override it.
         // Otherwise, if the relevant setting is enabled, show the typed word in the middle.
@@ -224,8 +225,9 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
 
     private fun mustKeepTypedWord(word: String): Boolean {
         if (word.isEmpty()) return false
-        if (SlangWords.isSlang(word) || EnglishVariants.isVariant(word)) return true
-        if (AutocorrectPolicy.isLiteralToken(word)) return true
+        if (TypingAddons.on(TypingAddons.slangKeep) && SlangWords.isSlang(word)) return true
+        if (TypingAddons.on(TypingAddons.variantKeep) && EnglishVariants.isVariant(word)) return true
+        if (TypingAddons.on(TypingAddons.literalTokens) && AutocorrectPolicy.isLiteralToken(word)) return true
         return try {
             mDictionaryFacilitator.mustKeepTypedWord(word)
         } catch (_: Throwable) {
@@ -358,6 +360,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         typedWordInfo: SuggestedWordInfo?,
         results: SuggestionResults?,
     ): Pair<Boolean, Boolean> {
+        if (!TypingAddons.on(TypingAddons.realWordKeep)) return allows to has
         if (!has) return allows to false
         val candidate = suggestion?.word ?: return allows to has
         val forced = suggestion.isKindOf(SuggestedWordInfo.KIND_WHITELIST)
