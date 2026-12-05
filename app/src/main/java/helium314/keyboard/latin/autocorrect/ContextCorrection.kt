@@ -97,8 +97,8 @@ object ContextCorrection {
         return typed <= RARE_MAX && better >= typed + RARE_GAIN
     }
 
-    private const val RARE_MAX = 75
-    private const val RARE_GAIN = 50
+    private const val RARE_MAX = 90
+    private const val RARE_GAIN = 70
 
     /**
      * Two-slip misses: "do you want to meet" came out "i'd yi what to net" (Zen, Nov 27). The

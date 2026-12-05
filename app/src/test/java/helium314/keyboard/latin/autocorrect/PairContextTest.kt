@@ -12,7 +12,7 @@ class PairContextTest {
     }
 
     private val ngram = ContextCorrection.NgramScore { left, right -> CommonPairs.score(left, right) }
-    private val frequency = mapOf("yo" to 59, "you" to 171, "lynch" to 41, "lunch" to 135, "places" to 120, "place" to 130, "cone" to 45, "come" to 190)
+    private val frequency = mapOf("yo" to 59, "you" to 171, "lynch" to 41, "lunch" to 135, "places" to 120, "place" to 130, "cone" to 84, "come" to 160)
     private val freq: (String) -> Int = { frequency[it] ?: -1 }
 
     @Test fun aRareWordIsRepairedFromTheWordBefore() {

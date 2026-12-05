@@ -99,6 +99,8 @@ class AutocorrectSmokeTest {
             "do you want to meet. " to "Do you want to meet.",
             "are yo coming. " to "Are you coming.",
             "i need a massage today. " to "I need a massage today.",
+            "will it cone soon. " to "Will it come soon.",
+            "i need a massage after work. " to "I need a massage after work.",
             "i need a masage today. " to "I need a massage today.",
             "i need a massge today. " to "I need a massage today.",
             "i need a massagr today. " to "I need a massage today.",
